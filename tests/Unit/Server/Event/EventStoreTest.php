@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Server\Event;
 
+use Buggregator\Trap\Module\Profiler\Frame as ProfilerFrame;
+use Buggregator\Trap\Module\Profiler\Frame\Payload;
+use Buggregator\Trap\Module\Profiler\Frame\Type;
+use Buggregator\Trap\Module\Profiler\InterimFrame;
+use Buggregator\Trap\Module\Profiler\Stacks\ProfileBuilder;
+use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Config\Events as Config;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -312,6 +318,37 @@ final class EventStoreTest
 
         Assert::null($record->event->replaceKey);
         Assert::same($store->get('d')?->uuid, 'c');
+    }
+
+    public function testSnapshotReplacesTheStoredFrames(): void
+    {
+        $store = self::store();
+        $store->keepFrames();
+        $built = (new ProfileBuilder())->phpspy("0 a /x:1\n\n");
+        $profile = static fn(): Profile => $built;
+        [$first, $second] = [
+            new InterimFrame(Payload::new(Type::Phpspy, $profile)),
+            new ProfilerFrame(Payload::new(Type::Phpspy, $profile)),
+        ];
+
+        $store->add($this->createEvent('a'), $first);
+        $record = $store->add($this->createEvent('a'), $second);
+
+        Assert::same($record->frames, [$second]);
+    }
+
+    public function testSnapshotTakesItsOwnReplaceKey(): void
+    {
+        $store = self::store();
+        $built = (new ProfileBuilder())->phpspy("0 a /x:1\n\n");
+        $payload = Payload::new(Type::Phpspy, static fn(): Profile => $built);
+        $store->add(self::keyed('a', 'live'), new InterimFrame($payload));
+
+        $record = $store->add($this->createEvent('a', type: 'monolog'), new ProfilerFrame($payload));
+        $store->add(self::keyed('b', 'live'));
+
+        Assert::null($record->event->replaceKey);
+        Assert::count($store, 2);
     }
 
     public function testChangedSinceListsChangesAfterTheCursorInOrder(): void

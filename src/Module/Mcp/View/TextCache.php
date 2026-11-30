@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Mcp\View;
 
 use Buggregator\Trap\Server\Config\Events as Config;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\InterimSnapshot;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
 use Buggregator\Trap\Support\Json;
@@ -231,6 +232,11 @@ final class TextCache implements StoreListener
         $size = 0;
         try {
             foreach ($record->frames as $frame) {
+                // A snapshot of an event still being made, as a growing profile, is replaced soon and measures as
+                // nothing: rendered on demand
+                if ($frame instanceof InterimSnapshot) {
+                    return true;
+                }
                 $size += $frame->getSize();
                 if ($size > self::MAX_WARMED_BYTES) {
                     return true;

@@ -11,6 +11,7 @@ use Buggregator\Trap\Module\HttpDump\Http\Dump;
 use Buggregator\Trap\Module\Mailer\Traffic\Dispatcher as MailerDispatcher;
 use Buggregator\Trap\Module\Mcp\Http\TokenGuard;
 use Buggregator\Trap\Module\Monolog\Traffic\Dispatcher as MonologDispatcher;
+use Buggregator\Trap\Module\Profiler\Config\Phpspy;
 use Buggregator\Trap\Module\Profiler\Config\SPX;
 use Buggregator\Trap\Module\Profiler\Config\XDebug;
 use Buggregator\Trap\Module\Profiler\Config\XHProf;
@@ -20,6 +21,7 @@ use Buggregator\Trap\Module\Profiler\Http\SPXTrap;
 use Buggregator\Trap\Module\Profiler\Http\StacksTrap;
 use Buggregator\Trap\Module\Profiler\Http\XDebugTrap;
 use Buggregator\Trap\Module\Profiler\Http\XHProfTrap;
+use Buggregator\Trap\Module\Profiler\Module as ProfilerModule;
 use Buggregator\Trap\Module\Profiler\Traffic\BlackfireDispatcher;
 use Buggregator\Trap\Module\Ray\Http\RayTrap;
 use Buggregator\Trap\Module\Sentry\Http\CronTrap;
@@ -44,6 +46,7 @@ use Testo\Codecov\Covers;
 use Testo\Test;
 
 #[Covers(Modules::class)]
+#[Covers(ProfilerModule::class)]
 #[Test]
 final class ModulesTest
 {
@@ -135,7 +138,7 @@ final class ModulesTest
                 Dump::class,
             ],
         );
-        Assert::same($configs, [XHProf::class, XDebug::class, SPX::class, TraceDirectory::class]);
+        Assert::same($configs, [XHProf::class, XDebug::class, SPX::class, Phpspy::class, TraceDirectory::class]);
     }
 
     /**

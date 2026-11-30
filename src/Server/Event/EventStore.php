@@ -92,7 +92,9 @@ final class EventStore implements \IteratorAggregate, \Countable
      * Adds the event, or updates a stored one in place:
      *
      * - the stored event of its UUID: the frames are added to the stored ones, as a Ray request adds payloads to its
-     *   event; the event keeps the replace key and the stickiness it came with first;
+     *   event; the event keeps the replace key and the stickiness it came with first. Frames that are all
+     *   {@see Snapshot}s carry the whole event: they take the place of the stored ones, and the event keeps its own
+     *   replace key and stickiness, as a profile still being built has a key that its last update drops;
      * - else the stored event of the same project, type and {@see Event::$replaceKey}: the event takes its UUID, and
      *   its frames take the place of the stored ones. Its own UUID leads to the event of the same project and type
      *   from then on, as the links in its payload and the next requests of a Ray client have it, up to
@@ -105,9 +107,10 @@ final class EventStore implements \IteratorAggregate, \Countable
         $uuid = $this->aliasOf($event) ?? $event->uuid;
         $stored = $this->records[$uuid] ?? null;
         $frames = \array_values($frames);
+        $whole = $frames !== [] && \array_filter($frames, static fn(Frame $f): bool => !$f instanceof Snapshot) === [];
         if ($stored !== null) {
-            $event = $event->withReplace($stored->event->replaceKey, $stored->event->sticky);
-            $frames = [...$stored->frames, ...$frames];
+            $whole or $event = $event->withReplace($stored->event->replaceKey, $stored->event->sticky);
+            $whole or $frames = [...$stored->frames, ...$frames];
         } elseif ($event->replaceKey !== null && isset($this->records[$this->byKey[self::keyOf($event)] ?? ''])) {
             $uuid = $this->byKey[self::keyOf($event)];
             $stored = $this->records[$uuid];

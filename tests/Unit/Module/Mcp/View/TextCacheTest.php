@@ -6,6 +6,11 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
 
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
+use Buggregator\Trap\Module\Profiler\Frame\Payload;
+use Buggregator\Trap\Module\Profiler\Frame\Type;
+use Buggregator\Trap\Module\Profiler\InterimFrame;
+use Buggregator\Trap\Module\Profiler\Stacks\ProfileBuilder;
+use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Config\Events;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
@@ -259,6 +264,21 @@ final class TextCacheTest
         Assert::false($left);
         Assert::same($warmed, [1, 1]);
         Assert::same($cache->count(), 2);
+    }
+
+    /**
+     * A profile still being built measures as nothing in the buffer, and is replaced soon.
+     */
+    public function testWarmLeavesEventsOfInterimSnapshotsToTheTools(): void
+    {
+        $trap = new Trap();
+        $cache = $trap->get(TextCache::class);
+        $profile = (new ProfileBuilder())->phpspy("0 a /x:1\n\n");
+        $trap->add(new InterimFrame(Payload::new(Type::Phpspy, static fn(): Profile => $profile)));
+
+        $cache->warm(10.0);
+
+        Assert::same($cache->count(), 0);
     }
 
     public function testWarmLeavesEventsOfLargeFramesToTheTools(): void

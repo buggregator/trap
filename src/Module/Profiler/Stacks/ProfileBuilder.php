@@ -17,7 +17,7 @@ use Buggregator\Trap\Support\TimeSlice;
  * (folded) stacks.
  *
  * phpspy writes a sample as its frames from the leaf, `<depth> <function> <file>:<line>` each, and the end
- * of the sample, see {@see self::records()}. Records starting with `#` are metadata, and
+ * of the sample, see {@see PhpspyTrace}. Records starting with `#` are metadata, and
  * `# trace_id = <trace>.<chunk>~` ends a chunk of a sample longer than the output buffer (`-b`): `!` in place of `~`
  * ends its last chunk. reli-prof's `phpspy_with_opcode` template adds the opcode after the line.
  *
@@ -40,12 +40,6 @@ final class ProfileBuilder
     /** Size limit of the decompressed text in bytes: phpspy repeats every frame of every sample. */
     public const MAX_INFLATED_SIZE = 32 * 1024 * 1024;
 
-    /** Name phpspy gives file-scope code. */
-    private const MAIN = '<main>';
-
-    /** Files phpspy gives frames that have none. */
-    private const NO_FILE = ['', '<internal>', '<elided>'];
-
     /** Limit of the frames of a sample. */
     public const MAX_DEPTH = 10_000;
 
@@ -67,9 +61,6 @@ final class ProfileBuilder
      * Twice the frames leave room for an end and a few metadata records per sample.
      */
     public const MAX_RECORDS = 2 * self::MAX_FRAMES;
-
-    /** Limit of the frames in the chunks of unfinished samples, in the deepest samples. */
-    private const PENDING_SAMPLES = 10;
 
     /** Limit of the summed counts: floats hold integers exactly up to 2^53. */
     private const MAX_VALUE = 2 ** 53;
@@ -115,7 +106,8 @@ final class ProfileBuilder
      *        `compacted` when the tree was over the node limit, as {@see Report::toArray()} tells, with the `limit`.
      * @param array<non-empty-string, non-empty-string> $tags
      * @param non-empty-string|null $name Profile name, goes to the `name` tag.
-     * @param float|null $period Sampling period in seconds.
+     * @param float|null $period Sampling period in seconds; by default, the one the timestamps of the samples
+     *        measure, see {@see PhpspyTrace::period()}.
      *
      * @throws \InvalidArgumentException When the text is not a phpspy trace or has no samples.
      */
@@ -128,48 +120,66 @@ final class ProfileBuilder
         ?float $period = null,
         ?TimeSlice $timeSlice = null,
     ): Profile {
-        // The node keys take the number of functions: they are counted before the samples are read
-        /** @var array<string, array<string, true>> $files Files by names */
-        $files = [];
-        $count = 0;
-        $limit = $this->functionLimit();
-        $this->traces($content, static function (array $frames) use (&$files, &$count, $limit): void {
-            foreach ($frames as [$function, $file]) {
-                if (!isset($files[$function][$file])) {
-                    $files[$function][$file] = true;
-                    ++$count <= $limit or throw self::tooManyFunctions($limit);
-                }
-            }
-        }, $timeSlice);
+        $trace = $this->phpspyTrace($timeSlice);
+        $trace->read($content);
+        $trace->finish();
 
-        $functions = new Functions();
-        /** @var array<string, array<string, int<0, max>>> $ids Function IDs by names and files */
-        $ids = [];
-        $fileScope = [];
-        foreach ($files as $function => $byFile) {
-            $function = (string) $function;
-            $real = \array_diff_key($byFile, \array_flip(self::NO_FILE));
-            foreach ($byFile as $file => $_) {
-                $file = (string) $file;
-                $label = $function === '' ? StackTree::UNKNOWN : $function;
-                \count($real) > 1 && isset($real[$file]) and $label .= " ($file)";
-                $ids[$function][$file] = $functions->id($label);
-                $function === self::MAIN and $fileScope[$label] = true;
-            }
-        }
-        unset($files);
+        return $this->phpspyProfile($trace, $trace->nodes, $date, $metadata, $tags, $name, $period, $timeSlice);
+    }
 
-        $nodes = $this->nodes($functions, $timeSlice);
-        $samplePeriod = self::microseconds($period);
-        $this->traces($content, static function (array $frames) use ($ids, $nodes, $samplePeriod): void {
-            $path = [];
-            for ($i = \count($frames) - 1; $i >= 0; --$i) {
-                $path[] = $ids[$frames[$i][0]][$frames[$i][1]];
-            }
-            self::sample($nodes, $path, 1, $samplePeriod);
-        }, $timeSlice);
+    /**
+     * A phpspy trace to read as it comes, with the limits of this builder.
+     *
+     * @param positive-int $share Traces read at once, this one too, that share the memory left.
+     * @param bool $live Whether the trace is read as it grows, beside the server: its memory is measured as it is,
+     *        as a collection of the cycles would stall the server.
+     * @param SamplingPeriod|null $sampling The period measured by the profiles of the trace before.
+     */
+    public function phpspyTrace(
+        ?TimeSlice $timeSlice = null,
+        int $share = 1,
+        bool $live = false,
+        ?SamplingPeriod $sampling = null,
+    ): PhpspyTrace {
+        // The functions too: their tables grow beside the nodes
+        $nodes = NodeBudget::nodes(usage: $live ? \max(0, \memory_get_usage()) : null, share: $share);
 
-        return $this->profile($nodes, $functions, $fileScope, $date, $metadata, $tags, $name, $period, false, $timeSlice);
+        return new PhpspyTrace(
+            $this->maxNodes ?? $nodes,
+            $this->maxFunctions ?? self::functionsOf($nodes),
+            $this->maxDepth,
+            $this->maxSamples,
+            $this->maxFrames,
+            $this->maxRecords,
+            $timeSlice,
+            $sampling,
+        );
+    }
+
+    /**
+     * The profile of the samples of the trace read so far, which may be read on after.
+     *
+     * The node limit is what the memory left affords now, as the trace and the profiles built before take memory
+     * meanwhile; at most the limit of the trace.
+     *
+     * @param Metadata $metadata See {@see self::phpspy()}.
+     * @param float|null $period See {@see self::phpspy()}.
+     *
+     * @throws \InvalidArgumentException When there are no samples, or the period is too long for them.
+     */
+    public function phpspySnapshot(
+        PhpspyTrace $trace,
+        \DateTimeInterface $date,
+        array $metadata = [],
+        ?float $period = null,
+        ?TimeSlice $timeSlice = null,
+    ): Profile {
+        // The usage as it is: a live trace is built every few seconds, and a collection of the cycles stalls the server
+        $nodes = $trace->nodes->copy(
+            $this->maxNodes ?? \min($trace->nodes->maxNodes, NodeBudget::nodes(usage: \max(0, \memory_get_usage()))),
+        );
+
+        return $this->phpspyProfile($trace, $nodes, $date, $metadata, [], null, $period, $timeSlice);
     }
 
     /**
@@ -197,107 +207,43 @@ final class ProfileBuilder
             foreach ($stack as $function) {
                 $functions->id($function);
             }
-            $functions->count() <= $limit or throw self::tooManyFunctions($limit);
+            $functions->count() <= $limit
+                or throw new \InvalidArgumentException("The profile has more than $limit functions.");
         }, $timeSlice);
 
-        $nodes = $this->nodes($functions, $timeSlice);
+        $nodes = new Nodes($this->maxNodes ?? NodeBudget::nodes(), $functions->count(), timeSlice: $timeSlice);
         $samplePeriod = self::microseconds($period);
         $this->stacks($content, static function (array $stack, int $count) use ($functions, $nodes, $samplePeriod): void {
             $path = [];
             foreach ($stack as $function) {
                 $path[] = $functions->id($function);
             }
-            self::sample($nodes, $path, $count, $samplePeriod);
+            $nodes->sample($path, (float) $count * $samplePeriod, $count);
+            $nodes->timeSlice?->tick();
         }, $timeSlice);
 
-        $fileScope = [self::MAIN => true];
+        $fileScope = [PhpspyTrace::MAIN => true];
         // Excimer names file-scope code by the path of its file, which a function name can't be
         foreach ($functions->names as $function) {
             \str_ends_with($function, '.php') and $fileScope[$function] = true;
         }
-        return $this->profile($nodes, $functions, $fileScope, $date, $metadata, $tags, $name, $period, $cpuClock, $timeSlice);
+        return $this->profile($nodes, $functions->names, $fileScope, $date, $metadata, $tags, $name, $period, $cpuClock, $timeSlice);
     }
 
     /**
-     * phpspy ends a frame or a metadata record with the frame delimiter, and a sample with the trace delimiter:
-     * a line break each by default, a tab and a line break in single-line mode (`-1`). The first line with a frame
-     * tells the mode: a peeked value in a metadata record may end with a tab in the default mode too, and the
-     * records of `-e` come before the frame they peek into, so a single line may start with metadata.
-     *
-     * @return \Generator<positive-int, string|null> Records by their line numbers, empty ones too; null ends a sample.
-     */
-    private static function records(string $content): \Generator
-    {
-        $single = null;
-        // A text cut off at its end, as by `head -c`, ends in a record cut off
-        foreach (self::lines($content, complete: true) as $number => $line) {
-            if ($line === '') {
-                yield $number => null;
-                continue;
-            }
-            $single ??= match (true) {
-                \str_ends_with($line, "\t") && \preg_match('/(?:^|\t)\d+ /', $line) === 1 => true,
-                $line[0] !== '#' => false,
-                default => null,
-            };
-            if ($single !== true) {
-                yield $number => $line;
-                continue;
-            }
-
-            // Walked, not exploded: a line of millions of empty records would take gigabytes as an array
-            for ($offset = 0, $length = \strlen($line); $offset < $length; $offset = $end + 1) {
-                $end = \strpos($line, "\t", $offset);
-                $end === false and $end = $length;
-                yield $number => \substr($line, $offset, $end - $offset);
-            }
-            yield $number => null;
-        }
-    }
-
-    /**
-     * @return array{string, string} The function and the file.
-     */
-    private static function frame(string $text, int $number): array
-    {
-        // The function is the second word, as phpspy's flame graph tool takes it; the file may have spaces,
-        // and so may the PHP 8.4 name of a closure, which has its file
-        \preg_match('/^\d+ (\S*?\{closure:.*?\}|\S*) (.*):-?\d+(?::\w+)?$/', $text, $match) === 1
-            or throw new \InvalidArgumentException(\sprintf(
-                'Line %d is not a phpspy frame `<depth> <function> <file>:<line>`: `%s`.',
-                $number,
-                self::cut($text),
-            ));
-
-        return [$match[1], $match[2]];
-    }
-
-    /**
-     * @param bool $complete Skip the text after the last line break.
-     *
      * @return \Generator<positive-int, string> Lines without the line break, by their numbers.
      */
-    private static function lines(string $content, bool $complete = false): \Generator
+    private static function lines(string $content): \Generator
     {
         $number = 0;
         $offset = 0;
         $length = \strlen($content);
         while ($offset < $length) {
             $end = \strpos($content, "\n", $offset);
-            if ($end === false) {
-                if ($complete) {
-                    return;
-                }
-                $end = $length;
-            }
+            $end === false and $end = $length;
             yield ++$number => \rtrim(\substr($content, $offset, $end - $offset), "\r");
             $offset = $end + 1;
         }
-    }
-
-    private static function cut(string $text): string
-    {
-        return \mb_strimwidth($text, 0, 80, '...');
     }
 
     private static function microseconds(?float $period): float
@@ -309,113 +255,11 @@ final class ProfileBuilder
     }
 
     /**
-     * @param list<int<0, max>> $path
-     * @param positive-int $count
+     * @return positive-int
      */
-    private static function sample(Nodes $nodes, array $path, int $count, float $period): void
+    private static function functionsOf(int $nodes): int
     {
-        $nodes->sample($path, (float) $count * $period, $count);
-        $nodes->timeSlice?->tick();
-    }
-
-    private static function tooManyFunctions(int $limit): \InvalidArgumentException
-    {
-        return new \InvalidArgumentException("The profile has more than $limit functions.");
-    }
-
-    private function tooManyRecords(): \InvalidArgumentException
-    {
-        return new \InvalidArgumentException("The profile has more than {$this->maxRecords} lines or records.");
-    }
-
-    /**
-     * Passes each phpspy sample to the callback, with its chunks put together.
-     *
-     * @param \Closure(non-empty-list<array{string, string}>): void $onSample Gets the functions and files
-     *        of the frames, from the leaf.
-     *
-     * @throws \InvalidArgumentException When a line is neither a frame nor metadata, or there are no samples.
-     */
-    private function traces(string $content, \Closure $onSample, ?TimeSlice $timeSlice): void
-    {
-        $samples = 0;
-        $read = 0;
-        $emit = function (array $frames) use ($onSample, &$samples, &$read): void {
-            if ($frames === []) {
-                return;
-            }
-            \count($frames) <= $this->maxDepth or throw new \InvalidArgumentException(
-                "A sample has more than {$this->maxDepth} frames.",
-            );
-            ++$samples <= $this->maxSamples or throw new \InvalidArgumentException(
-                "The trace has more than {$this->maxSamples} samples.",
-            );
-            $read += \count($frames);
-            $read <= $this->maxFrames or throw new \InvalidArgumentException(
-                "The samples have more than {$this->maxFrames} frames.",
-            );
-            /** @var non-empty-list<array{string, string}> $frames */
-            $onSample($frames);
-        };
-
-        /** @var list<array{string, string}> $frames */
-        $frames = [];
-        /** @var array<string, array<int, list<array{string, string}>>> $chunks Chunks by traces and indexes */
-        $chunks = [];
-        // A chunk with no frames takes memory too
-        $weight = static fn(array $chunk): int => \max(1, \count($chunk));
-        $pending = 0;
-        $maxPending = self::PENDING_SAMPLES * $this->maxDepth;
-        $records = 0;
-        foreach (self::records($content) as $number => $record) {
-            $timeSlice?->tick();
-            ++$records <= $this->maxRecords or throw $this->tooManyRecords();
-            if ($record === '') {
-                continue;
-            }
-            if ($record === null) {
-                $emit($frames);
-                $frames = [];
-                continue;
-            }
-
-            if ($record[0] === '#') {
-                if (\preg_match('/^# trace_id = (\d+)\.(\d+)([~!])$/', $record, $match) !== 1) {
-                    continue;
-                }
-                // The chunks of a sample may have the samples of other processes between them
-                [, $trace, $index] = $match;
-                $index = (int) $index;
-                $pending += $weight($frames) - (isset($chunks[$trace][$index]) ? $weight($chunks[$trace][$index]) : 0);
-                $chunks[$trace][$index] = $frames;
-                $frames = [];
-                $pending <= $maxPending or throw new \InvalidArgumentException(
-                    "More than $maxPending frames wait in the chunks of unfinished samples.",
-                );
-                if ($match[3] === '!') {
-                    $parts = $chunks[$trace];
-                    unset($chunks[$trace]);
-                    $pending -= \array_sum(\array_map($weight, $parts));
-                    \ksort($parts);
-                    // A lost chunk drops the sample, as phpspy's own `stackcollapse-phpspy.pl` does
-                    \count($parts) === $index + 1 && \array_key_last($parts) === $index
-                        and $emit(\array_merge(...$parts));
-                }
-                continue;
-            }
-
-            $frames[] = self::frame($record, $number);
-            \count($frames) <= $this->maxDepth or throw new \InvalidArgumentException(
-                "A sample has more than {$this->maxDepth} frames.",
-            );
-        }
-
-        // The frames left have no end of their sample: it was cut off
-        $samples > 0 or throw new \InvalidArgumentException(
-            $frames === []
-                ? 'The trace has no samples.'
-                : 'The trace has no complete samples: a sample ends with a blank line, or a line break in single-line mode.',
-        );
+        return \max(1, \min(self::MAX_FUNCTIONS, \intdiv($nodes, 2)));
     }
 
     /**
@@ -429,12 +273,18 @@ final class ProfileBuilder
         $total = 0;
         $read = 0;
         foreach (self::lines($content) as $number => $line) {
-            $number <= $this->maxRecords or throw $this->tooManyRecords();
+            $number <= $this->maxRecords or throw new \InvalidArgumentException(
+                "The profile has more than {$this->maxRecords} lines or records.",
+            );
             if (\trim($line) === '') {
                 continue;
             }
             \preg_match('/^(.*\S)\s+(\d+)$/', $line, $match) === 1 or throw new \InvalidArgumentException(
-                \sprintf('Line %d is not a collapsed stack `frame;frame;frame count`: `%s`.', $number, self::cut($line)),
+                \sprintf(
+                    'Line %d is not a collapsed stack `frame;frame;frame count`: `%s`.',
+                    $number,
+                    \mb_strimwidth($line, 0, 80, '...'),
+                ),
             );
             $count = (int) $match[2];
             if ($count <= 0) {
@@ -468,15 +318,42 @@ final class ProfileBuilder
      */
     private function functionLimit(): int
     {
-        return $this->maxFunctions ?? \max(1, \min(self::MAX_FUNCTIONS, \intdiv(NodeBudget::nodes(), 2)));
-    }
-
-    private function nodes(Functions $functions, ?TimeSlice $timeSlice): Nodes
-    {
-        return new Nodes($this->maxNodes ?? NodeBudget::nodes(), $functions->count(), timeSlice: $timeSlice);
+        return $this->maxFunctions ?? self::functionsOf(NodeBudget::nodes());
     }
 
     /**
+     * @param Nodes $nodes The nodes of the trace, or a copy of them: the build changes them.
+     * @param Metadata $metadata
+     * @param array<non-empty-string, non-empty-string> $tags
+     * @param non-empty-string|null $name
+     */
+    private function phpspyProfile(
+        PhpspyTrace $trace,
+        Nodes $nodes,
+        \DateTimeInterface $date,
+        array $metadata,
+        array $tags,
+        ?string $name,
+        ?float $period,
+        ?TimeSlice $timeSlice,
+    ): Profile {
+        $period ??= $trace->period();
+        $samplePeriod = self::microseconds($period);
+        // A sample weighs 1 in the trace, as the period may be measured later
+        if ($period !== null) {
+            foreach ($nodes->tree->value as $node => $value) {
+                $timeSlice?->tick();
+                $nodes->tree->value[$node] = $value * $samplePeriod;
+            }
+        }
+
+        [$names, $fileScope, $frames] = $trace->names();
+        $frames === null or $nodes->relabel($frames);
+        return $this->profile($nodes, $names, $fileScope, $date, $metadata, $tags, $name, $period, false, $timeSlice);
+    }
+
+    /**
+     * @param list<non-empty-string> $names Function names by frames.
      * @param array<non-empty-string, true> $fileScope
      * @param Metadata $metadata
      * @param array<non-empty-string, non-empty-string> $tags
@@ -484,7 +361,7 @@ final class ProfileBuilder
      */
     private function profile(
         Nodes $nodes,
-        Functions $functions,
+        array $names,
         array $fileScope,
         \DateTimeInterface $date,
         array $metadata,
@@ -505,7 +382,7 @@ final class ProfileBuilder
             or throw new \InvalidArgumentException('The wall time is too large: the `period` is too long.');
 
         $nodes->compact();
-        [$root, $rootName] = StackTree::root($nodes, $functions->names, $fileScope)
+        [$root, $rootName] = StackTree::root($nodes, $names, $fileScope)
             ?? throw new \InvalidArgumentException('The profile has no samples.');
         if (!$nodes->report->isEmpty()) {
             $nodes->report->measure($nodes->tree);
@@ -517,7 +394,7 @@ final class ProfileBuilder
             $cpuClock => ['wt' => 'value', 'cpu' => 'value'],
             default => ['wt' => 'value'],
         };
-        $tree = StackTree::build($nodes, $root, $rootName, $functions->names, $metrics);
+        $tree = StackTree::build($nodes, $root, $rootName, $names, $metrics);
         unset($nodes);
 
         /** @var Metadata $metadata */

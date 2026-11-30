@@ -24,6 +24,17 @@ final class NodeBudgetTest
         Assert::same($nodes, \intdiv($free, NodeBudget::BYTES_PER_NODE));
     }
 
+    /**
+     * A share is taken of the free memory, not of the node limit: a large limit gives each share the most nodes.
+     */
+    public function testShareIsOfTheFreeMemory(): void
+    {
+        $usage = 40 << 20;
+
+        Assert::same(NodeBudget::nodes('512M', $usage, share: 8), \intdiv(NodeBudget::nodes('512M', $usage), 8));
+        Assert::same(NodeBudget::nodes('64G', 0, share: 8), NodeBudget::MAX_NODES);
+    }
+
     public function testGivesMinimumWhenMemoryIsShort(): void
     {
         Assert::same(NodeBudget::nodes('128M', 120 << 20), NodeBudget::MIN_NODES);

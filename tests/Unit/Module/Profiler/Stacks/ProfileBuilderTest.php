@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Profiler\Stacks;
 use Buggregator\Trap\Module\Profiler\Compaction\Nodes;
 use Buggregator\Trap\Module\Profiler\Compaction\StackTree;
 use Buggregator\Trap\Module\Profiler\Stacks\Functions;
+use Buggregator\Trap\Module\Profiler\Stacks\PhpspyTrace;
 use Buggregator\Trap\Module\Profiler\Stacks\ProfileBuilder;
 use Buggregator\Trap\Module\Profiler\Struct\Branch;
 use Buggregator\Trap\Module\Profiler\Struct\Edge;
@@ -22,6 +23,7 @@ use Testo\Test;
 #[Covers(Functions::class)]
 #[Covers(Nodes::class)]
 #[Covers(StackTree::class)]
+#[Covers(PhpspyTrace::class)]
 #[Test]
 final class ProfileBuilderTest
 {

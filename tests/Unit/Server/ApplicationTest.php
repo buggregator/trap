@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Server;
 
 use Buggregator\Trap\Module\HttpDump\Module as HttpDumpModule;
+use Buggregator\Trap\Module\Profiler\Frame as ProfilerFrame;
+use Buggregator\Trap\Module\Profiler\Frame\Payload;
+use Buggregator\Trap\Module\Profiler\Frame\Type;
+use Buggregator\Trap\Module\Profiler\InterimFrame;
+use Buggregator\Trap\Module\Profiler\Stacks\ProfileBuilder;
+use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Application;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Bootstrap;
@@ -13,6 +19,8 @@ use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Proto\Buffer;
+use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Sender;
 use Buggregator\Trap\Server\Sender\HttpEndpoint;
 use Buggregator\Trap\Server\Sender\ObservesHttpHost;
@@ -35,6 +43,7 @@ use Testo\Test;
 
 #[Test]
 #[Covers(Application::class)]
+#[Covers(InterimFrame::class)]
 final class ApplicationTest
 {
     private BufferedOutput $output;
@@ -150,6 +159,56 @@ final class ApplicationTest
         $this->application([], [$observer])->destroy();
 
         Assert::same($observer->hosts, ['127.0.0.1']);
+    }
+
+    public function testSendersGetNoInterimSnapshot(): void
+    {
+        $sender = new class implements Sender {
+            /** @var list<Frame> */
+            public array $frames = [];
+
+            public function send(iterable $frames): void
+            {
+                foreach ($frames as $frame) {
+                    $this->frames[] = $frame;
+                }
+            }
+        };
+        $app = $this->application([], [$sender]);
+        $built = (new ProfileBuilder())->phpspy("0 a /x:1\n\n");
+        $profile = static fn(): Profile => $built;
+        $final = new ProfilerFrame(Payload::new(Type::Phpspy, $profile));
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new InterimFrame(Payload::new(Type::Phpspy, $profile)));
+        $buffer->addFrame($final);
+
+        (new \ReflectionMethod($app, 'sendBuffer'))->invoke($app, [$sender]);
+        foreach (self::read($app, 'fibers') as $fiber) {
+            $fiber->start();
+        }
+        $app->destroy();
+
+        Assert::same($sender->frames, [$final]);
+    }
+
+    /**
+     * A file sender would write an empty file on every update of a growing profile.
+     */
+    public function testSendersAreNotCalledForInterimSnapshotsAlone(): void
+    {
+        $app = $this->application([], []);
+        $built = (new ProfileBuilder())->phpspy("0 a /x:1\n\n");
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new InterimFrame(Payload::new(Type::Phpspy, static fn(): Profile => $built)));
+        $fibers = \count(self::read($app, 'fibers'));
+
+        (new \ReflectionMethod($app, 'sendBuffer'))->invoke($app, [new EventSender()]);
+        $after = \count(self::read($app, 'fibers'));
+        $app->destroy();
+
+        Assert::same($after, $fibers);
     }
 
     public function testEventMapperConflictFailsAtStartup(): never
