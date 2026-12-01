@@ -96,6 +96,21 @@ final class TraceStorageTest
         $this->storage($config)->store(self::open(TraceReaderTest::MAIN));
     }
 
+    public function testKeepsTracesWithNoEventToTheLimit(): void
+    {
+        $config = new Traces();
+        $config->keep = 2;
+        $storage = $this->storage($config);
+
+        $traces = [];
+        for ($i = 0; $i < 3; ++$i) {
+            $traces[] = $storage->store(self::open(TraceReaderTest::MID));
+        }
+
+        Assert::null($storage->path($traces[0]->uuid));
+        Assert::count(self::traceFiles($this->base), 2);
+    }
+
     public function testDropsOldestTracesWithTheirEvents(): void
     {
         $config = new Traces();
@@ -132,6 +147,57 @@ final class TraceStorageTest
         $events->clear();
 
         Assert::false(\is_file($kept->path));
+    }
+
+    public function testTraceReplacingAnotherTakesItsEventAndDeletesItsFile(): void
+    {
+        $events = new EventStore();
+        $storage = $this->storage(events: $events);
+        $old = $storage->store(self::open(TraceReaderTest::MID));
+        $new = $storage->store(self::open(TraceReaderTest::MID));
+        $events->add(new Event($old->uuid, 'xdebug-trace', ['file' => \basename($old->path)], 1.0, replaceKey: 'k'));
+
+        $events->add(new Event($new->uuid, 'xdebug-trace', ['file' => \basename($new->path)], 2.0, replaceKey: 'k'));
+
+        Assert::same($storage->path($old->uuid), $new->path);
+        Assert::null($storage->path($new->uuid));
+        Assert::false(\is_file($old->path));
+
+        $events->delete($old->uuid);
+
+        Assert::false(\is_file($new->path));
+    }
+
+    public function testTraceReplacingAnotherAtTheLimitPushesNoOtherOut(): void
+    {
+        $config = new Traces();
+        $config->keep = 2;
+        $events = new EventStore();
+        $storage = $this->storage($config, $events);
+        $keyed = $storage->store(self::open(TraceReaderTest::MID));
+        $events->add(new Event($keyed->uuid, 'xdebug-trace', ['file' => \basename($keyed->path)], 1.0, replaceKey: 'k'));
+        $other = $storage->store(self::open(TraceReaderTest::MID));
+        $events->add(new Event($other->uuid, 'xdebug-trace', [], 2.0));
+
+        $new = $storage->store(self::open(TraceReaderTest::MID));
+        $events->add(new Event($new->uuid, 'xdebug-trace', ['file' => \basename($new->path)], 3.0, replaceKey: 'k'));
+
+        Assert::same($storage->path($other->uuid), $other->path);
+        Assert::same($storage->path($keyed->uuid), $new->path);
+        Assert::count(self::traceFiles($this->base), 2);
+    }
+
+    public function testUpdateWhoseFileIsGoneLeavesNoOldFile(): void
+    {
+        $events = new EventStore();
+        $storage = $this->storage(events: $events);
+        $old = $storage->store(self::open(TraceReaderTest::MID));
+        $events->add(new Event($old->uuid, 'xdebug-trace', ['file' => \basename($old->path)], 1.0, replaceKey: 'k'));
+
+        $events->add(new Event('d7a5f2c1-0000-4000-8000-000000000001', 'xdebug-trace', ['file' => 'd7a5f2c1-0000-4000-8000-000000000001.xt'], 2.0, replaceKey: 'k'));
+
+        Assert::null($storage->path($old->uuid));
+        Assert::false(\is_file($old->path));
     }
 
     public function testRemovesDirectoryOfGoneProcess(): void

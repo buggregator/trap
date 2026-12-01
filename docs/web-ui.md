@@ -61,10 +61,10 @@ A pinned event is pushed out last: only when all the kept events are pinned. A c
 the UI asks so; [`clear_events`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
 tab shows a pin made in this one when it loads the event list again, e.g. on a reload.
 The «Keep on top of the list» button of a card, or the `t` key, keeps the event in a block above the feed while new
-events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events stay on top is
-kept in the browser, not in Trap. An event that Trap updates, such as a Ray dump sent in parts, keeps its place in
-the feed, and its page, when open, shows the update by itself. Trap takes no replace key and no `is_sticky` from
-the application, which Buggregator Server 2.17 does: no card shows the «live» marker.
+events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events the button
+keeps on top is kept in the browser, not in Trap. An event that Trap updates, such as a Ray dump sent in parts, keeps its place in
+the feed, and its page, when open, shows the update by itself. The application can update an event in place and
+keep it on top as well: see [Events updated in place](#events-updated-in-place).
 The events live in the memory of Trap and are gone when it stops. The [MCP server](mcp.md) works with the same
 events: an event deleted in the UI is gone for it too.
 
@@ -77,6 +77,25 @@ The UI has pages for features of the Buggregator Server that Trap has not: metri
 They show no data, and the menu of the mock server stays while HTTP dumps are on: hide it in Settings › Menu.
 Other features of the server stay hidden, as Trap answers 404 to their endpoints: the Broadcast page, the «Send to
 inbox» button of an email (Settings › Email relay says the server can't send email), sign-in and the audit log.
+
+## Events updated in place
+
+An event with a replace key updates the stored event of the same project, type and key instead of adding a new
+one, as in Buggregator Server 2.17: a state reported every few seconds stays one card with its latest value.
+
+- The key: the `X-Buggregator-Replace-Key` header of any HTTP request Trap takes (Ray, Sentry, profiles, HTTP
+  dumps, Xdebug traces, HTML pages, CSP reports), or of an email; `replace_key` at the top of a Ray request (the
+  header wins); `replace_key` in `context`, `extra` or at the top of a Monolog record; the `replace_key` tag of a
+  Sentry event (it wins over the header). A key is trimmed and cut to 200 bytes. `dump()` and `trap()` dumps have
+  no place for one.
+- The updated event keeps its ID, its pin and its stickiness; an open UI keeps its card in place and marks it
+  «live», and a reload lists it by its new time. The payload, the time and the files of the event (attachments,
+  Xdebug trace files) are the new ones. The ID the new event came with leads to the same event, so the links in
+  its payload work and the next requests of a Ray client add to it; they don't change its key.
+- `"is_sticky": true` at the top of a Monolog record, a Ray request or a Sentry event keeps the event on top of the
+  UI list; other values do nothing. A Ray event takes it from its first request only.
+- A key of the HTTP header goes no further than this Trap: a [remote sender](senders.md) sends the event on
+  without it.
 
 ## Logs and feed filters
 

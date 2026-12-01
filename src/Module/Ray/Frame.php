@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Ray;
 
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Proto\Frame as ProtoFrame;
 use Buggregator\Trap\Server\Sender\LocalOnlyFrame;
 use Buggregator\Trap\Support\Json;
@@ -69,7 +70,9 @@ final class Frame extends ProtoFrame implements LocalOnlyFrame
         $meta = $data['meta'] ?? [];
         \is_array($meta) or throw new \InvalidArgumentException('Ray meta must be an object.');
 
-        return new self($uuid, $payloads, $meta, $time);
+        return (new self($uuid, $payloads, $meta, $time))
+            ->withReplaceKey(ReplaceKey::of($data['replace_key'] ?? null))
+            ->withSticky(ReplaceKey::isSticky($data['is_sticky'] ?? null));
     }
 
     /**

@@ -65,6 +65,25 @@ final class EnvelopeMapperTest
         ]);
     }
 
+    public function testReplaceKeyTagAndStickyAtTheTop(): void
+    {
+        $mapper = new EnvelopeMapper(new TelemetryStore());
+
+        $object = $mapper->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'event'], [
+            'tags' => ['replace_key' => 'health'],
+            'is_sticky' => true,
+        ])]));
+        $pairs = $mapper->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'event'], [
+            'tags' => [['feature', 'x'], ['replace_key', 'queue']],
+            'is_sticky' => 'yes',
+        ])]));
+
+        Assert::same($object?->replaceKey, 'health');
+        Assert::true($object?->sticky);
+        Assert::same($pairs?->replaceKey, 'queue');
+        Assert::false($pairs?->sticky);
+    }
+
     public function testTransactionBecomesATraceWithoutAFeedEvent(): void
     {
         $store = new TelemetryStore();

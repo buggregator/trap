@@ -84,12 +84,22 @@ final class GetEvent implements Tool
         );
 
         $event = $record->event;
+        $state = \implode('', [
+            // A key from a log context or a JSON body may hold line breaks or backticks: the header stays one line
+            $event->replaceKey === null ? '' : \sprintf(
+                ', updated in place by replace key `%s`',
+                (string) \preg_replace('/[\x00-\x1F\x7F`]+/', ' ', $event->replaceKey),
+            ),
+            $event->sticky ? ', sticky' : '',
+            $this->store->isPinned($event->uuid) ? ', pinned' : '',
+        ]);
         $header = \sprintf(
-            "%s event %s at %s, project %s\n%s\n\n",
+            "%s event %s at %s, project %s%s\n%s\n\n",
             $event->type,
             $event->uuid,
             Time::format($event->timestamp),
             $event->projectKey(),
+            $state,
             $this->texts->summary($record),
         );
         $headerLength = \mb_strlen($header);

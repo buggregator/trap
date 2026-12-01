@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Sentry\Frontend;
 
 use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 
 /**
  * The filter values of a Sentry feed event: the machine, environment, level, logger as the channel,
@@ -28,6 +29,32 @@ final class EventFacets
             ->add(Facets::USER, self::user($payload['user'] ?? null))
             ->addTags($payload['tags'] ?? null)
             ->toArray();
+    }
+
+    /**
+     * The `replace_key` tag, see {@see ReplaceKey}: tags come as an object or as a list of name and value pairs.
+     *
+     * @return non-empty-string|null
+     */
+    public static function replaceKey(array $payload): ?string
+    {
+        /** @var mixed $tags */
+        $tags = $payload['tags'] ?? null;
+        if (!\is_array($tags)) {
+            return null;
+        }
+        if (!\array_is_list($tags)) {
+            return ReplaceKey::of($tags['replace_key'] ?? null);
+        }
+
+        /** @var mixed $pair */
+        foreach ($tags as $pair) {
+            if (\is_array($pair) && ($pair[0] ?? null) === 'replace_key') {
+                return ReplaceKey::of($pair[1] ?? null);
+            }
+        }
+
+        return null;
     }
 
     /**

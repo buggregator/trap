@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Frontend\UiChannel;
 use Buggregator\Trap\Module\Ray\Frame;
 use Buggregator\Trap\Module\Ray\Http\RayTrap;
 use Buggregator\Trap\Module\Ray\Lock\Locks;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Tests\Unit\Module\Ray\FrameTest;
@@ -49,6 +50,21 @@ final class RayTrapTest
         Assert::instanceOf($frames[0], Frame::class);
         Assert::same($frames[0]->time, $time);
         Assert::true($locks->poll(self::LOCK)?->isPending());
+    }
+
+    public function testReplaceKeyOfTheHeaderWinsOverTheBody(): void
+    {
+        $body = \substr(FrameTest::REQUEST, 0, -1) . ',"replace_key":"body","is_sticky":true}';
+
+        [, $byBody] = self::handle(new RayTrap(new Locks(), self::ui()), new ServerRequest('POST', '/', self::CLIENT, $body));
+        [, $byHeader] = self::handle(
+            new RayTrap(new Locks(), self::ui()),
+            new ServerRequest('POST', '/', self::CLIENT + [ReplaceKey::HEADER => 'header'], $body),
+        );
+
+        Assert::same($byBody[0]->replaceKey(), 'body');
+        Assert::true($byBody[0]->isSticky());
+        Assert::same($byHeader[0]->replaceKey(), 'header');
     }
 
     /**

@@ -31,7 +31,7 @@ final class EventPusher implements StoreListener
      * The UI replaces the event of the same UUID.
      */
     #[\Override]
-    public function updated(Record $record): void
+    public function updated(Record $record, Record $previous): void
     {
         $this->push($record);
     }

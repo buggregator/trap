@@ -73,6 +73,22 @@ final class ListEventsTest
         Assert::same(self::summaries($tool->call(['since' => $cursor])), ['once']);
     }
 
+    public function testEventShowsItsReplaceKeyStickinessAndPin(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListEvents::class);
+        $record = $trap->add(Trap::log('health', context: ['replace_key' => 'health']));
+        $trap->add(Trap::dump('plain'));
+        $trap->store->pin($record->event->uuid);
+
+        [$keyed, $plain] = $tool->call([])['events'];
+
+        Assert::same($keyed['replace_key'], 'health');
+        Assert::same($keyed['pinned'], true);
+        Assert::false(isset($keyed['sticky']));
+        Assert::false(isset($plain['replace_key']) || isset($plain['pinned']));
+    }
+
     #[DataSet(['0123abcd:1'], 'of another process')]
     #[DataSet([''], 'empty')]
     #[DataSet(['garbage'], 'no sequence number')]

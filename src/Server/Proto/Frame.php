@@ -12,6 +12,11 @@ namespace Buggregator\Trap\Server\Proto;
  */
 abstract class Frame implements \Stringable, \JsonSerializable
 {
+    /** @var non-empty-string|null */
+    private ?string $replaceKey = null;
+
+    private bool $sticky = false;
+
     /**
      * @param non-empty-string $type
      */
@@ -21,6 +26,42 @@ abstract class Frame implements \Stringable, \JsonSerializable
     ) {}
 
     abstract public static function fromString(string $payload, \DateTimeImmutable $time): static;
+
+    /**
+     * @return non-empty-string|null The replace key the frame came with, as an HTTP or mail header;
+     *         see {@see \Buggregator\Trap\Server\Event\ReplaceKey}. Not sent on by a sender.
+     */
+    public function replaceKey(): ?string
+    {
+        return $this->replaceKey;
+    }
+
+    /**
+     * Whether the frame came marked to keep its event on top of the UI list.
+     */
+    public function isSticky(): bool
+    {
+        return $this->sticky;
+    }
+
+    /**
+     * @param non-empty-string|null $key
+     */
+    public function withReplaceKey(?string $key): static
+    {
+        $frame = clone $this;
+        $frame->replaceKey = $key;
+
+        return $frame;
+    }
+
+    public function withSticky(bool $sticky): static
+    {
+        $frame = clone $this;
+        $frame->sticky = $sticky;
+
+        return $frame;
+    }
 
     /**
      * @return int<0, max>

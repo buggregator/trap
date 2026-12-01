@@ -90,6 +90,230 @@ final class EventStoreTest
         Assert::count($store, 1);
     }
 
+    public function testEventWithReplaceKeyUpdatesTheStoredOneInPlace(): void
+    {
+        $store = self::store();
+        $store->keepFrames();
+        $listener = new RecordingListener();
+        $store->listen($listener);
+        [$first, $second] = [self::frame(), self::frame()];
+        $store->add(self::keyed('a', 'health', ['n' => 1]), $first);
+        $store->pin('a');
+
+        $record = $store->add(self::keyed('b', 'health', ['n' => 2]), $second);
+
+        Assert::same($record->event->uuid, 'a');
+        Assert::same($record->event->payload, ['n' => 2]);
+        Assert::same($record->frames, [$second]);
+        Assert::count($store, 1);
+        Assert::true($store->isPinned('a'));
+        Assert::same($listener->calls, ['added:a', 'updated:a']);
+    }
+
+    public function testUuidOfTheReplacingEventLeadsToTheStoredOne(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health', ['n' => 1]));
+        $store->add(self::keyed('b', 'health', ['n' => 2]));
+
+        Assert::same($store->get('b')?->uuid, 'a');
+        Assert::same($store->record('b')?->event->payload, ['n' => 2]);
+        Assert::true($store->pin('b'));
+        Assert::true($store->isPinned('a'));
+    }
+
+    public function testNextRequestOfTheReplacingEventAddsToTheStoredOne(): void
+    {
+        $store = self::store();
+        $store->keepFrames();
+        [$first, $second, $third] = [self::frame(), self::frame(), self::frame()];
+        $store->add(self::keyed('a', 'health', sticky: true), $first);
+        $store->add(self::keyed('b', 'health'), $second);
+
+        $record = $store->add($this->createEvent('b', type: 'monolog', payload: ['more' => true]), $third);
+
+        Assert::same($record->event->uuid, 'a');
+        Assert::same($record->frames, [$second, $third]);
+        Assert::same($record->event->replaceKey, 'health');
+        Assert::true($record->event->sticky);
+        Assert::count($store, 1);
+    }
+
+    public function testStoredEventOfTheUuidWinsOverAnAlias(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('b', 'health'));
+        $store->add($this->createEvent('b', type: 'sentry'));
+
+        Assert::same($store->get('b')?->type, 'sentry');
+        Assert::same($store->get('a')?->type, 'monolog');
+    }
+
+    public function testEventKeepsTheStickinessItCameWith(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health', sticky: true));
+
+        $record = $store->add($this->createEvent('a', type: 'monolog'));
+
+        Assert::true($record->event->sticky);
+        Assert::same($record->event->replaceKey, 'health');
+    }
+
+    public function testReplaceKeyMatchesWithinProjectAndType(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+
+        $store->add(self::keyed('b', 'health', type: 'sentry'));
+        $store->add(self::keyed('c', 'health', project: 'other'));
+        $store->add(self::keyed('d', 'other key'));
+
+        Assert::count($store, 4);
+    }
+
+    public function testDeletedEventIsNotReplaced(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('b', 'health'));
+        $store->delete('b');
+
+        $store->add(self::keyed('c', 'health'));
+
+        Assert::null($store->get('a'));
+        Assert::null($store->get('b'));
+        Assert::same($store->get('c')?->uuid, 'c');
+    }
+
+    public function testClearForgetsTheKeys(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->clear();
+
+        $store->add(self::keyed('b', 'health'));
+
+        Assert::same($store->get('b')?->uuid, 'b');
+    }
+
+    public function testEveryReplacingUuidLeadsToTheEvent(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('b', 'health'));
+        $store->add(self::keyed('c', 'health'));
+
+        Assert::same($store->get('b')?->uuid, 'a');
+        Assert::same($store->get('c')?->uuid, 'a');
+    }
+
+    public function testOldestAliasGoesPastTheLimit(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        for ($i = 0; $i <= EventStore::MAX_ALIASES; ++$i) {
+            $store->add(self::keyed("r$i", 'health'));
+        }
+
+        Assert::null($store->get('r0'));
+        Assert::same($store->get('r1')?->uuid, 'a');
+    }
+
+    /**
+     * The payload of the event has the UUID it came with in its links, as of the attachments of a mail.
+     */
+    public function testLastUuidOfAStoredEventStaysPastTheLimit(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'report'));
+        $store->add(self::keyed('c', 'report'));
+        $store->add(self::keyed('h', 'health'));
+        for ($i = 0; $i <= EventStore::MAX_ALIASES; ++$i) {
+            $store->add(self::keyed("h$i", 'health'));
+        }
+
+        Assert::same($store->get('c')?->uuid, 'a');
+        Assert::null($store->get('h0'));
+    }
+
+    public function testDigitsOnlyUuidIsPushedOut(): void
+    {
+        $store = self::store(maxEvents: 1);
+        $store->add($this->createEvent('123', timestamp: 1.0));
+
+        $store->add($this->createEvent('b', timestamp: 2.0));
+
+        Assert::null($store->get('123'));
+        Assert::same($store->get('b')?->uuid, 'b');
+    }
+
+    public function testEventOfAnotherTypeUnderTheUuidTakesTheKeyToIt(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'k', type: 'ray'));
+        $store->add(self::keyed('a', 'k'));
+
+        $store->add(self::keyed('b', 'k'));
+
+        Assert::same($store->get('b')?->uuid, 'a');
+        Assert::count($store, 1);
+    }
+
+    public function testEventOfAnotherTypeTakesTheUuidOfAnAliasForItself(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'k'));
+        $store->add(self::keyed('b', 'k'));
+        $store->add($this->createEvent('b', type: 'sentry'));
+
+        $store->delete('b');
+        $store->delete('b');
+
+        Assert::same($store->get('a')?->type, 'monolog');
+        Assert::null($store->get('b'));
+    }
+
+    public function testDeletedEventTakesItsUuidsAlong(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('b', 'health'));
+        $store->add(self::keyed('c', 'health'));
+
+        $store->delete('c');
+
+        Assert::null($store->get('a'));
+        Assert::null($store->get('b'));
+        Assert::count($store, 0);
+    }
+
+    public function testRequestOfAnotherTypeIsNotTakenByTheAlias(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('b', 'health'));
+
+        $record = $store->add($this->createEvent('b', type: 'sentry'));
+
+        Assert::same($record->event->uuid, 'b');
+        Assert::count($store, 2);
+    }
+
+    public function testNextRequestTakesNoKeyOfItsOwn(): void
+    {
+        $store = self::store();
+        $store->add(self::keyed('c', 'health'));
+        $store->add($this->createEvent('a', type: 'monolog'));
+
+        $record = $store->add(self::keyed('a', 'health'));
+        $store->add(self::keyed('d', 'health'));
+
+        Assert::null($record->event->replaceKey);
+        Assert::same($store->get('d')?->uuid, 'c');
+    }
+
     public function testChangedSinceListsChangesAfterTheCursorInOrder(): void
     {
         $store = self::store();
@@ -209,7 +433,7 @@ final class EventStoreTest
                 throw new \RuntimeException('Listener broke.');
             }
 
-            public function updated(Record $record): void {}
+            public function updated(Record $record, Record $previous): void {}
 
             public function deleted(Record $record): void {}
 
@@ -264,6 +488,21 @@ final class EventStoreTest
     private static function uuids(array $records): array
     {
         return \array_map(static fn(Record $record): string => $record->event->uuid, $records);
+    }
+
+    /**
+     * @param non-empty-string $uuid
+     * @param non-empty-string $key
+     */
+    private static function keyed(
+        string $uuid,
+        string $key,
+        array $payload = [],
+        string $type = 'monolog',
+        ?string $project = null,
+        bool $sticky = false,
+    ): Event {
+        return new Event($uuid, $type, $payload, \microtime(true), $project, replaceKey: $key, sticky: $sticky);
     }
 
     /**

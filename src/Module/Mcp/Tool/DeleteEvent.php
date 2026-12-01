@@ -113,15 +113,21 @@ final class DeleteEvent implements Tool
             \count($ids) === 1 ? 'it may have been' : 'they may have been',
         ));
 
+        // An event updated in place has the ID it came with too: two IDs of one event delete it once
+        $events = [];
         foreach ($found as $id) {
-            $this->store->delete($id);
+            $events[(string) $this->store->record($id)?->event->uuid] = true;
+        }
+        foreach ($events as $uuid => $_) {
+            /** @psalm-suppress RedundantCast A digits-only UUID is an integer key */
+            $this->store->delete((string) $uuid);
         }
 
         $missing = \array_values(\array_diff($ids, $found));
 
         return $missing === []
-            ? ['deleted' => \count($found)]
-            : ['deleted' => \count($found), 'not_found' => $missing];
+            ? ['deleted' => \count($events)]
+            : ['deleted' => \count($events), 'not_found' => $missing];
     }
 
     /**

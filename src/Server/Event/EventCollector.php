@@ -31,7 +31,11 @@ final class EventCollector
         foreach ($frames as $frame) {
             try {
                 $event = $this->mapper->map($frame);
-                $event === null or $this->store->add($event, $frame);
+                // A key the mapper found in the event, as a Sentry tag, wins over one of the transport
+                $event === null or $this->store->add(
+                    $event->withReplace($event->replaceKey ?? $frame->replaceKey(), $event->sticky || $frame->isSticky()),
+                    $frame,
+                );
             } catch (\Throwable $e) {
                 $this->logger->error('Mapping frame failed: %s', $e->getMessage());
             }

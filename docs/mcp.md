@@ -41,6 +41,10 @@ the agent deletes is gone from the UI on its next load; a page already open keep
   matching events were left out, and `cursor` still points at the latest change: the next call with it gets only
   the events changed after this one.
 - `fields` of an event are the ones [`where`](#filters) filters by; an event without fields has no `fields`.
+- `replace_key` is the key an event is [updated in place](web-ui.md#events-updated-in-place) by; `sticky: true`
+  marks one that came to stay on top of the web UI list, `pinned: true` a pinned one. Each is absent otherwise.
+  The header line of `get_event` tells the same, with the line breaks, other control characters and backticks of
+  the key as spaces. A pin or unpin does not list the event again with `since`.
 - `include: text` adds `text` to each event: its text as `get_event` gives it, without the header line, cut to
   `max_length` characters, 2 000 by default and 50 000 at most. The texts of one response take 500 000 characters
   at most: the call stops before the event that would exceed that, with `has_more: true`. With `order: oldest`

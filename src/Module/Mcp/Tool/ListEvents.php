@@ -21,6 +21,9 @@ use Buggregator\Trap\Server\Event\Record;
  *     project: non-empty-string,
  *     time: string,
  *     summary: non-empty-string,
+ *     replace_key?: non-empty-string,
+ *     sticky?: true,
+ *     pinned?: true,
  *     fields?: array<non-empty-string, scalar|list<scalar>>,
  *     text?: string,
  * }
@@ -146,6 +149,20 @@ final class ListEvents implements Tool
                             'project' => ['type' => 'string'],
                             'time' => ['type' => 'string', 'description' => 'When the event was caught, ISO 8601.'],
                             'summary' => ['type' => 'string'],
+                            'replace_key' => [
+                                'type' => 'string',
+                                'description' => 'The key the event is updated in place by: an event of the same type '
+                                    . 'and key takes its place, and the event is listed again.',
+                            ],
+                            'sticky' => [
+                                'type' => 'boolean',
+                                'description' => 'Present when the event came marked to stay on top of the web UI list.',
+                            ],
+                            'pinned' => [
+                                'type' => 'boolean',
+                                'description' => 'Present when the event is pinned: a clear keeps it. A pin or '
+                                    . 'unpin does not list the event again.',
+                            ],
                             'fields' => [
                                 'type' => 'object',
                                 'description' => 'The fields to filter by with `where`; absent when the event has none.',
@@ -253,6 +270,8 @@ final class ListEvents implements Tool
             }
 
             $last = $record->seq;
+            // Not memoized: a pin leaves the record as it is
+            $this->store->isPinned($record->event->uuid) and $event['pinned'] = true;
             $events[] = $event;
         }
 
@@ -294,6 +313,8 @@ final class ListEvents implements Tool
             'time' => Time::format($event->timestamp),
             'summary' => $this->texts->summary($record),
         ];
+        $event->replaceKey === null or $result['replace_key'] = $event->replaceKey;
+        $event->sticky and $result['sticky'] = true;
         $fields = $this->views->fields($event);
         // An empty array is encoded as a JSON list, not as the object the schema declares
         $fields === [] or $result['fields'] = $fields;

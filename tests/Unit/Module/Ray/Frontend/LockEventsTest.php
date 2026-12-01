@@ -66,7 +66,7 @@ final class LockEventsTest
 
             public function added(Record $record): void {}
 
-            public function updated(Record $record): void
+            public function updated(Record $record, Record $previous): void
             {
                 ++$this->count;
             }

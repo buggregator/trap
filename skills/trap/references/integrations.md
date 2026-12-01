@@ -164,6 +164,17 @@ An event joins the request view of a Sentry or OpenTelemetry trace by the trace 
 of a Monolog record, or a `sentry-trace`, `traceparent` or `X-Trace-Id` header on an HTTP dump or a mail. To show the
 logs, mails and webhooks of one request beside its spans, put the trace ID there.
 
+## Events updated in place
+
+A replace key turns a stream of reports into one event that holds the latest: the event of the same project, type
+and key is updated, keeps its ID and pin, and `list_events` with `since` lists it again at each update. The key
+comes from the `X-Buggregator-Replace-Key` header of any HTTP request or email; `replace_key` at the top of a
+Ray request (the header wins), in `context`, `extra` or at the top of a Monolog record, or as a Sentry tag (wins
+over the header). Dumps take none. `"is_sticky": true` at the top of a Monolog record, Ray request or Sentry event
+keeps it on top of the UI list. `list_events` shows them as `replace_key`, `sticky: true`, and a pin as
+`pinned: true`; the header line of `get_event` too. The ID the update came with leads to the same event in
+`get_event`.
+
 ## Verify side effects
 
 To check what a scenario sends out, rather than to debug it: point the channels at Trap, take a cursor, run the

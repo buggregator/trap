@@ -20,7 +20,7 @@ final class RecordingListener implements StoreListener
         $this->calls[] = 'added:' . $record->event->uuid;
     }
 
-    public function updated(Record $record): void
+    public function updated(Record $record, Record $previous): void
     {
         $this->calls[] = 'updated:' . $record->event->uuid;
     }

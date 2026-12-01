@@ -31,6 +31,27 @@ final class GetEventTest
             ->notContains("\e[");
     }
 
+    public function testHeaderTellsTheReplaceKeyAndPin(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(Trap::log('health', context: ['replace_key' => 'health']));
+        $trap->store->pin($record->event->uuid);
+
+        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+
+        Assert::string($text)->contains(', updated in place by replace key `health`, pinned' . "\n");
+    }
+
+    public function testKeyWithLineBreaksKeepsTheHeaderOneLine(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(Trap::log('health', context: ['replace_key' => "a\nb`c"]));
+
+        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+
+        Assert::string($text)->contains(', updated in place by replace key `a b c`' . "\n");
+    }
+
     public function testLongTextIsTruncated(): void
     {
         $trap = new Trap();

@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\Ray\Http;
 use Buggregator\Trap\Module\Frontend\UiChannel;
 use Buggregator\Trap\Module\Ray\Frame;
 use Buggregator\Trap\Module\Ray\Lock\Locks;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Support\Json;
@@ -129,7 +130,9 @@ final class RayTrap implements Middleware
 
         $this->holdLocks($frame);
 
-        \Fiber::suspend($frame);
+        // The header wins over the key in the body
+        $header = ReplaceKey::of($request->getHeaderLine(ReplaceKey::HEADER));
+        \Fiber::suspend($header === null ? $frame : $frame->withReplaceKey($header));
 
         return new Response(200);
     }
