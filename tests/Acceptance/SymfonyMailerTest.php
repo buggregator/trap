@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Tests\Acceptance;
 use Buggregator\Trap\Tests\Acceptance\Support\SymfonyMailer;
 use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
 use Testo\Assert;
+use Testo\Data\DataSet;
 use Testo\Lifecycle\AfterTest;
 use Testo\Lifecycle\BeforeTest;
 use Testo\Test;
@@ -285,15 +286,20 @@ final class SymfonyMailerTest
     }
 
     /**
-     * With a username in the DSN the client authenticates by the first mechanism `EHLO` advertises that it
-     * knows, `LOGIN`. Each mail of the session carries the credentials.
+     * With a username in the DSN the client authenticates by each mechanism `EHLO` advertises. Each mail of the
+     * session carries the credentials and the mechanism.
+     *
+     * @param 'PLAIN'|'LOGIN' $mechanism
      */
-    public function testAuthenticatedSession(): void
+    #[DataSet(['PLAIN'], 'plain')]
+    #[DataSet(['LOGIN'], 'login')]
+    public function testAuthenticatedSession(string $mechanism): void
     {
         SymfonyMailer::require();
-        $trap = $this->startTrap('symfony-mailer-auth');
+        $trap = $this->startTrap('symfony-mailer-auth-' . \strtolower($mechanism));
 
-        $result = SymfonyMailer::send(
+        $result = SymfonyMailer::sendAuthenticatedBy(
+            $mechanism,
             "smtp://john%40acceptance.test:p%40ss%20word@127.0.0.1:$this->port",
             [
                 'from' => 'sender@acceptance.test',
@@ -311,16 +317,16 @@ final class SymfonyMailerTest
 
         Assert::same($result['error'], null, "{$result['error']}\n{$result['debug']}");
         Assert::same($result['sent'], 2);
-        Assert::string($result['debug'])->contains('> AUTH LOGIN')->contains('< 235');
+        Assert::string($result['debug'])->contains("> AUTH $mechanism")->contains('< 235');
         foreach (['Symfony first auth subject', 'Symfony second auth subject'] as $subject) {
             $protocol = $this->waitForDumpedMail($trap, $subject)['protocol'];
-            Assert::same($protocol['AUTH'], ['LOGIN']);
+            Assert::same($protocol['AUTH'], [$mechanism]);
             Assert::same($protocol['USERNAME'], ['john@acceptance.test']);
             Assert::same($protocol['PASSWORD'], ['p@ss word']);
         }
         $event = $trap->waitForUiEvent($this->uiPort, 'smtp');
         Assert::same($event['payload']['auth'], [
-            'mechanism' => 'LOGIN',
+            'mechanism' => $mechanism,
             'username' => 'john@acceptance.test',
             'password' => 'p@ss word',
             'authzid' => null,

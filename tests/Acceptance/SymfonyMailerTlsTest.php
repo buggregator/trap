@@ -113,7 +113,8 @@ final class SymfonyMailerTlsTest
         self::requireTls();
         $trap = $this->startTrap('symfony-mailer-starttls-auth', self::CERTIFICATE_ENV);
 
-        $result = SymfonyMailer::send(
+        $result = SymfonyMailer::sendAuthenticatedBy(
+            'LOGIN',
             "smtp://john:s3cret@127.0.0.1:$this->port?require_tls=1&" . self::pinnedPeer(),
             ['subject' => 'Symfony STARTTLS auth subject'] + self::MAIL,
         );
@@ -121,6 +122,7 @@ final class SymfonyMailerTlsTest
         Assert::same($result['error'], null, "{$result['error']}\n{$result['debug']}");
         Assert::string($result['debug'])->matchesRegex('/> STARTTLS.*> EHLO.*> AUTH LOGIN/s');
         $mail = $this->waitForDumpedMail($trap, 'Symfony STARTTLS auth subject');
+        Assert::same($mail['protocol']['AUTH'], ['LOGIN']);
         Assert::same([$mail['protocol']['USERNAME'], $mail['protocol']['PASSWORD']], [['john'], ['s3cret']]);
     }
 
