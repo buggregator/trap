@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.44.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.45.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -60,6 +60,11 @@ The UI keeps the last 200 events; `/trap/events/@maxEvents` in [`trap.xml`](conf
 A pinned event is pushed out last: only when all the kept events are pinned. A clear keeps the pinned events when
 the UI asks so; [`clear_events`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
 tab shows a pin made in this one when it loads the event list again, e.g. on a reload.
+The «Keep on top of the list» button of a card, or the `t` key, keeps the event in a block above the feed while new
+events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events stay on top is
+kept in the browser, not in Trap. An event that Trap updates, such as a Ray dump sent in parts, keeps its place in
+the feed, and its page, when open, shows the update by itself. Trap takes no replace key and no `is_sticky` from
+the application, which Buggregator Server 2.17 does: no card shows the «live» marker.
 The events live in the memory of Trap and are gone when it stops. The [MCP server](mcp.md) works with the same
 events: an event deleted in the UI is gone for it too.
 
