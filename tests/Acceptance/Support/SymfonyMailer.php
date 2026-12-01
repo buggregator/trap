@@ -35,6 +35,19 @@ final class SymfonyMailer
     }
 
     /**
+     * Sends as {@see send()}, authenticating by the mechanism only. Otherwise Symfony Mailer takes the first one of
+     * its own list that `EHLO` offers, which differs by version: `LOGIN` up to 8.1, `PLAIN` from 8.2.
+     *
+     * @param 'PLAIN'|'LOGIN' $mechanism
+     * @param array{from: string, subject: string, ...} ...$mails
+     * @return array{sent: int, error: string|null, debug: string}
+     */
+    public static function sendAuthenticatedBy(string $mechanism, string $dsn, array ...$mails): array
+    {
+        return self::run([$dsn, $mechanism], $mails);
+    }
+
+    /**
      * Sends the mails one after another over one connection.
      *
      * @param array{
@@ -52,6 +65,16 @@ final class SymfonyMailer
      */
     public static function send(string $dsn, array ...$mails): array
     {
+        return self::run([$dsn], $mails);
+    }
+
+    /**
+     * @param list<string> $arguments Of the client script: the DSN, and the mechanism.
+     * @param array<array-key, array> $mails
+     * @return array{sent: int, error: string|null, debug: string}
+     */
+    private static function run(array $arguments, array $mails): array
+    {
         self::require();
         $env = ['XDEBUG_MODE' => 'off'];
         $keep = \PHP_OS_FAMILY === 'Windows' ? ['PATH', 'SystemRoot', 'SystemDrive', 'windir', 'TEMP', 'TMP'] : ['PATH'];
@@ -67,7 +90,7 @@ final class SymfonyMailer
                 '-d',
                 'display_errors=stdout',
                 Info::TRAP_ROOT . '/tests/Stub/mailer/symfony-mailer.php',
-                $dsn,
+                ...$arguments,
             ],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
             $pipes,
