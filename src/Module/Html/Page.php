@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Html;
 
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Support\Charset;
 use Buggregator\Trap\Support\HtmlText;
 use Buggregator\Trap\Support\Json;
@@ -44,6 +45,30 @@ final class Page
         $title === '' and $title = self::pageTitle($html);
 
         return [HtmlText::cut($title, self::MAX_TITLE), $html];
+    }
+
+    /**
+     * `"is_sticky": true` and `"replace_key"` of a JSON body, as a Ray request takes them: a page an agent shows
+     * the user may stay on top of the list, and be updated in place.
+     *
+     * @return array{bool, non-empty-string|null} Whether the page is sticky, and its replace key.
+     */
+    public static function marks(string $contentType, string $body): array
+    {
+        $mediaType = \strtolower(\trim(\explode(';', $contentType)[0]));
+        if ($mediaType !== 'application/json') {
+            return [false, null];
+        }
+        try {
+            /** @var mixed $data */
+            $data = Json::decode($body);
+        } catch (\JsonException) {
+            return [false, null];
+        }
+
+        return \is_array($data)
+            ? [ReplaceKey::isSticky($data['is_sticky'] ?? null), ReplaceKey::of($data['replace_key'] ?? null)]
+            : [false, null];
     }
 
     /**

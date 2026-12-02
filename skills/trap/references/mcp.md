@@ -44,6 +44,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `get_event`       | One event as plain text: the full dump, log record, exception, mail, request, CSP report, HTML page   |
 | `delete_event`    | Deletes events by `id` or `ids`                                                                       |
 | `clear_events`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
+| `pin_event`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
 | `list_traces`     | Sentry and OpenTelemetry traces; filters by project, source, service, name, duration, errors          |
 | `get_trace`       | One trace as a tree of its spans and transactions, under its findings such as N+1 queries             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |

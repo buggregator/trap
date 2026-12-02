@@ -84,16 +84,16 @@ An event with a replace key updates the stored event of the same project, type a
 one, as in Buggregator Server 2.17: a state reported every few seconds stays one card with its latest value.
 
 - The key: the `X-Buggregator-Replace-Key` header of any HTTP request Trap takes (Ray, Sentry, profiles, HTTP
-  dumps, Xdebug traces, HTML pages, CSP reports), or of an email; `replace_key` at the top of a Ray request (the
-  header wins); `replace_key` in `context`, `extra` or at the top of a Monolog record; the `replace_key` tag of a
-  Sentry event (it wins over the header). A key is trimmed and cut to 200 bytes. `dump()` and `trap()` dumps have
-  no place for one.
+  dumps, Xdebug traces, HTML pages, CSP reports), or of an email; `replace_key` at the top of a Ray request or of
+  the JSON body of an [HTML page](html.md) (the header wins); `replace_key` in `context`, `extra` or at the top of
+  a Monolog record; the `replace_key` tag of a Sentry event (it wins over the header). A key is trimmed and cut to
+  200 bytes. `dump()` and `trap()` dumps have no place for one.
 - The updated event keeps its ID, its pin and its stickiness; an open UI keeps its card in place and marks it
   «live», and a reload lists it by its new time. The payload, the time and the files of the event (attachments,
   Xdebug trace files) are the new ones. The ID the new event came with leads to the same event, so the links in
   its payload work and the next requests of a Ray client add to it; they don't change its key.
-- `"is_sticky": true` at the top of a Monolog record, a Ray request or a Sentry event keeps the event on top of the
-  UI list; other values do nothing. A Ray event takes it from its first request only.
+- `"is_sticky": true` at the top of a Monolog record, a Ray request, a Sentry event or the JSON body of an HTML page
+  keeps the event on top of the UI list; other values do nothing. A Ray event takes it from its first request only.
 - A key of the HTTP header goes no further than this Trap: a [remote sender](senders.md) sends the event on
   without it.
 

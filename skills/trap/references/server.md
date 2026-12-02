@@ -21,7 +21,7 @@ vendor/bin/trap --mcp -s         # no console output: the agent reads only throu
 ```
 
 Run it as a background process and keep it for the session: events live in its memory and a restart drops them.
-The buffer keeps the last 200 events (`maxEvents` of `trap.xml`); an event pinned in the web UI is pushed out last.
+The buffer keeps the last 200 events (`maxEvents` of `trap.xml`); a pinned event is pushed out last.
 Sentry and OpenTelemetry traces are kept apart from the events, up to 10 000 spans and transactions
 (`TRAP_TELEMETRY_MAX_SPANS`), see [mcp.md](mcp.md#traces). Keep the process ID to stop it later:
 `vendor/bin/trap --mcp & echo $!` and `kill <pid>` in a POSIX shell; in PowerShell see

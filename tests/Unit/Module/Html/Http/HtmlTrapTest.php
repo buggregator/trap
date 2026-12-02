@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Html\Http;
 
 use Buggregator\Trap\Module\Html\Frame;
 use Buggregator\Trap\Module\Html\Http\HtmlTrap;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Tests\Unit\Module\Html\PageTest;
 use Nyholm\Psr7\Response;
@@ -41,6 +42,26 @@ final class HtmlTrapTest
         Assert::same($frames[0]->title, 'Nightly & report');
         Assert::same($frames[0]->html, PageTest::PAGE);
         Assert::same($frames[0]->time, $time);
+    }
+
+    public function testJsonPageIsStickyAndKeyedTheHeaderWinning(): void
+    {
+        $body = '{"title": "Agent notes", "html": "<p>x</p>", "is_sticky": true, "replace_key": "notes"}';
+
+        [, $byBody] = self::handle(new ServerRequest('POST', '/html', ['Content-Type' => 'application/json'], $body));
+        [, $byHeader] = self::handle(new ServerRequest(
+            'POST',
+            '/html',
+            ['Content-Type' => 'application/json', ReplaceKey::HEADER => 'header'],
+            $body,
+        ));
+        [, $markup] = self::handle(new ServerRequest('POST', '/html', ['Content-Type' => 'text/html'], $body));
+
+        Assert::true($byBody[0]->isSticky());
+        Assert::same($byBody[0]->replaceKey(), 'notes');
+        Assert::same($byHeader[0]->replaceKey(), 'header');
+        Assert::false($markup[0]->isSticky());
+        Assert::null($markup[0]->replaceKey());
     }
 
     #[DataSet(['GET', '/html', []], 'GET of the UI page')]

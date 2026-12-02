@@ -161,6 +161,7 @@ final class McpServerTest
     #[DataSet(['get_event', ['id' => 'abc', 'max_lenght' => 100]], 'get_event')]
     #[DataSet(['delete_event', ['idz' => ['abc']]], 'delete_event')]
     #[DataSet(['clear_events', ['sinse' => 'abc:1']], 'clear_events')]
+    #[DataSet(['pin_event', ['id' => 'abc', 'pin' => true]], 'pin_event')]
     #[DataSet(['profile_summary', ['id' => 'abc', 'metric' => 'wt']], 'profile_summary')]
     #[DataSet(['profile_top', ['id' => 'abc', 'sort_by' => 'inclusive']], 'profile_top')]
     #[DataSet(['profile_calls', ['id' => 'abc', 'fn' => 'main()']], 'profile_calls')]
