@@ -14,9 +14,12 @@ interface StoreListener
     public function added(Record $record): void;
 
     /**
-     * An event replaced the stored one of the same UUID, as a Ray request adding payloads to its event.
+     * An event updated the stored one in place: a Ray request adding payloads to its event, or an event with
+     * the same replace key, see {@see EventStore::add()}. The UUID is the stored one's.
+     *
+     * @param Record $previous The stored record before the update: what it held is gone unless the new one holds it.
      */
-    public function updated(Record $record): void;
+    public function updated(Record $record, Record $previous): void;
 
     /**
      * Also called for the oldest event pushed out by a new one.

@@ -20,6 +20,12 @@ use Buggregator\Trap\Server\Proto\Frame;
 final class EventStore implements \IteratorAggregate, \Countable
 {
     /**
+     * UUIDs of replacing events kept to lead to the events they updated, see {@see add()}; the oldest go first,
+     * but never the last of a stored event: its payload has it.
+     */
+    public const MAX_ALIASES = 4096;
+
+    /**
      * A random ID of the store, and so of the Trap process: cursors of another process mean nothing here.
      * @var non-empty-string
      */
@@ -36,6 +42,21 @@ final class EventStore implements \IteratorAggregate, \Countable
      * @var array<non-empty-string, true>
      */
     private array $pinned = [];
+
+    /** @var array<string, non-empty-string> Events by their projects, types and replace keys, see {@see self::keyOf()} */
+    private array $byKey = [];
+
+    /** @var array<non-empty-string, string> Keys of the events in {@see self::$byKey}, by the events */
+    private array $keyOf = [];
+
+    /** @var array<non-empty-string, non-empty-string> Stored events by the UUIDs of the events that replaced them */
+    private array $aliases = [];
+
+    /** @var array<non-empty-string, array<non-empty-string, true>> The UUIDs in {@see self::$aliases} by stored events */
+    private array $aliasesOf = [];
+
+    /** @var array<non-empty-string, non-empty-string> The UUID of the last event that replaced a stored event */
+    private array $lastAlias = [];
 
     private bool $sorted = false;
     private bool $keepFrames = false;
@@ -68,23 +89,50 @@ final class EventStore implements \IteratorAggregate, \Countable
     }
 
     /**
-     * Adds the event, or replaces the stored one of its UUID: then the frames are added to the stored ones.
+     * Adds the event, or updates a stored one in place:
+     *
+     * - the stored event of its UUID: the frames are added to the stored ones, as a Ray request adds payloads to its
+     *   event; the event keeps the replace key and the stickiness it came with first;
+     * - else the stored event of the same project, type and {@see Event::$replaceKey}: the event takes its UUID, and
+     *   its frames take the place of the stored ones. Its own UUID leads to the event of the same project and type
+     *   from then on, as the links in its payload and the next requests of a Ray client have it, up to
+     *   {@see self::MAX_ALIASES} such UUIDs. The pin stays with the UUID.
      *
      * @param Frame ...$frames Frames the event is made of; kept only after {@see keepFrames()}.
      */
     public function add(Event $event, Frame ...$frames): Record
     {
-        $stored = $this->records[$event->uuid] ?? null;
-        $record = new Record(
-            $event,
-            ++$this->seq,
-            $this->keepFrames ? [...$stored?->frames ?? [], ...\array_values($frames)] : [],
-        );
-        $this->records[$event->uuid] = $record;
+        $uuid = $this->aliasOf($event) ?? $event->uuid;
+        $stored = $this->records[$uuid] ?? null;
+        $frames = \array_values($frames);
+        if ($stored !== null) {
+            $event = $event->withReplace($stored->event->replaceKey, $stored->event->sticky);
+            $frames = [...$stored->frames, ...$frames];
+        } elseif ($event->replaceKey !== null && isset($this->records[$this->byKey[self::keyOf($event)] ?? ''])) {
+            $uuid = $this->byKey[self::keyOf($event)];
+            $stored = $this->records[$uuid];
+            // Sticky stays sticky, as the UI keeps it on top
+            $event = $event->withReplace($event->replaceKey, $event->sticky || $stored->event->sticky);
+            $this->alias($event->uuid, $uuid);
+        }
+
+        /** @var non-empty-string $uuid */
+        $uuid === $event->uuid or $event = $event->withUuid($uuid);
+        $record = new Record($event, ++$this->seq, $this->keepFrames ? $frames : []);
+        $this->records[$uuid] = $record;
         $this->sorted = false;
 
         if ($stored !== null) {
-            $this->notify(static fn(StoreListener $listener) => $listener->updated($record));
+            // An event of another type or project under the same UUID moves the key to its own
+            $key = $event->replaceKey === null ? null : self::keyOf($event);
+            if ($key !== ($this->keyOf[$uuid] ?? null)) {
+                unset($this->byKey[$this->keyOf[$uuid] ?? ''], $this->keyOf[$uuid]);
+                if ($key !== null) {
+                    $this->byKey[$key] = $uuid;
+                    $this->keyOf[$uuid] = $key;
+                }
+            }
+            $this->notify(static fn(StoreListener $listener) => $listener->updated($record, $stored));
             return $record;
         }
 
@@ -99,6 +147,18 @@ final class EventStore implements \IteratorAggregate, \Countable
             $this->delete($oldest);
         }
 
+        if ($event->replaceKey !== null) {
+            $this->byKey[self::keyOf($event)] = $uuid;
+            $this->keyOf[$uuid] = self::keyOf($event);
+        }
+        // An event of another type that came with the UUID of an alias: the UUID is its own from now on
+        $to = $this->aliases[$uuid] ?? null;
+        if ($to !== null) {
+            unset($this->aliases[$uuid], $this->aliasesOf[$to][$uuid]);
+            if (($this->lastAlias[$to] ?? null) === $uuid) {
+                unset($this->lastAlias[$to]);
+            }
+        }
         $this->notify(static fn(StoreListener $listener) => $listener->added($record));
 
         return $record;
@@ -108,6 +168,11 @@ final class EventStore implements \IteratorAggregate, \Countable
     {
         $this->records = [];
         $this->pinned = [];
+        $this->byKey = [];
+        $this->keyOf = [];
+        $this->aliases = [];
+        $this->aliasesOf = [];
+        $this->lastAlias = [];
 
         $this->notify(static fn(StoreListener $listener) => $listener->cleared());
     }
@@ -117,6 +182,7 @@ final class EventStore implements \IteratorAggregate, \Countable
      */
     public function pin(string $uuid, bool $pinned = true): bool
     {
+        $uuid = $this->resolve($uuid);
         if ($uuid === '' || !isset($this->records[$uuid])) {
             return false;
         }
@@ -132,7 +198,7 @@ final class EventStore implements \IteratorAggregate, \Countable
 
     public function isPinned(string $uuid): bool
     {
-        return isset($this->pinned[$uuid]);
+        return isset($this->pinned[$this->resolve($uuid)]);
     }
 
     public function hasPinned(): bool
@@ -142,24 +208,41 @@ final class EventStore implements \IteratorAggregate, \Countable
 
     public function delete(string $uuid): void
     {
+        $uuid = $this->resolve($uuid);
         $record = $this->records[$uuid] ?? null;
         if ($record === null) {
             return;
         }
 
         unset($this->records[$uuid], $this->pinned[$uuid]);
+        $key = $this->keyOf[$uuid] ?? null;
+        if ($key !== null) {
+            unset($this->byKey[$key], $this->keyOf[$uuid]);
+        }
+        foreach ($this->aliasesOf[$uuid] ?? [] as $alias => $_) {
+            unset($this->aliases[$alias]);
+        }
+        unset($this->aliasesOf[$uuid], $this->lastAlias[$uuid]);
 
         $this->notify(static fn(StoreListener $listener) => $listener->deleted($record));
     }
 
+    /**
+     * @param string $uuid The UUID of the event, or of an event that replaced it, see {@see add()}.
+     */
     public function get(string $uuid): ?Event
     {
-        return $this->records[$uuid]->event ?? null;
+        return $this->record($uuid)?->event;
     }
 
+    /**
+     * @param string $uuid See {@see get()}.
+     */
     public function record(string $uuid): ?Record
     {
-        return $this->records[$uuid] ?? null;
+        $uuid = $this->resolve($uuid);
+
+        return $uuid === '' ? null : $this->records[$uuid] ?? null;
     }
 
     /**
@@ -214,6 +297,65 @@ final class EventStore implements \IteratorAggregate, \Countable
         return \count($this->records);
     }
 
+    private static function keyOf(Event $event): string
+    {
+        return $event->projectKey() . "\0" . $event->type . "\0" . (string) $event->replaceKey;
+    }
+
+    /**
+     * @return string The UUID of a stored event: the UUID itself, or the event it leads to, see {@see add()}.
+     */
+    private function resolve(string $uuid): string
+    {
+        return isset($this->records[$uuid]) ? $uuid : $this->aliases[$uuid] ?? $uuid;
+    }
+
+    /**
+     * Makes the UUID lead to the stored event, and drops the oldest UUID past {@see self::MAX_ALIASES} that is not
+     * the last of its event.
+     *
+     * @param non-empty-string $alias
+     * @param non-empty-string $to
+     */
+    private function alias(string $alias, string $to): void
+    {
+        $previous = $this->aliases[$alias] ?? null;
+        if ($previous !== null) {
+            // Taken out first, so that it goes to the end of the order
+            unset($this->aliases[$alias], $this->aliasesOf[$previous][$alias]);
+            if (($this->lastAlias[$previous] ?? null) === $alias) {
+                unset($this->lastAlias[$previous]);
+            }
+        }
+        $this->aliases[$alias] = $to;
+        $this->aliasesOf[$to][$alias] = true;
+        $this->lastAlias[$to] = $alias;
+
+        if (\count($this->aliases) <= self::MAX_ALIASES) {
+            return;
+        }
+        foreach ($this->aliases as $old => $target) {
+            // Not shifted: a digits-only UUID is an integer key, which a shift would renumber
+            if (($this->lastAlias[$target] ?? null) !== (string) $old) {
+                unset($this->aliases[$old], $this->aliasesOf[$target][$old]);
+                return;
+            }
+        }
+    }
+
+    /**
+     * @return non-empty-string|null The stored event the UUID of the event leads to, of the same project and type.
+     */
+    private function aliasOf(Event $event): ?string
+    {
+        // A stored event of the UUID itself wins, as in {@see self::resolve()}
+        $to = isset($this->records[$event->uuid]) ? null : $this->aliases[$event->uuid] ?? null;
+        $stored = $to === null ? null : $this->records[$to] ?? null;
+
+        return $stored !== null && $stored->event->type === $event->type
+            && $stored->event->projectKey() === $event->projectKey() ? $to : null;
+    }
+
     /**
      * A failing listener is logged: the store and the other listeners go on.
      *
@@ -242,6 +384,8 @@ final class EventStore implements \IteratorAggregate, \Countable
         $time = \INF;
         $pinned = true;
         foreach ($this->records as $key => $record) {
+            // A digits-only UUID is an integer key
+            $key = (string) $key;
             if ($key === $new->uuid) {
                 continue;
             }

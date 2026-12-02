@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Sentry\Telemetry\CheckInReader;
 use Buggregator\Trap\Module\Sentry\Telemetry\ItemReader;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventMapper;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
@@ -96,6 +97,8 @@ final class EnvelopeMapper implements EventMapper
             timestamp: (float) $frame->time->format('U.u'),
             project: $frame->project,
             facets: EventFacets::of($payload),
+            replaceKey: EventFacets::replaceKey($payload),
+            sticky: ReplaceKey::isSticky($payload['is_sticky'] ?? null),
         );
     }
 }

@@ -38,4 +38,22 @@ final class MapperTest
 
         Assert::same($event->facets, ['trace' => ['abc']]);
     }
+
+    public function testReplaceKeyOfContextOrExtraAndStickyAtTheTop(): void
+    {
+        $mapper = new Mapper();
+
+        $context = $mapper->map(new MonologFrame(['message' => 'x', 'context' => ['replace_key' => 'a'], 'extra' => ['replace_key' => 'b'], 'is_sticky' => true]));
+        $extra = $mapper->map(new MonologFrame(['message' => 'x', 'context' => [], 'extra' => ['replace_key' => 'b']]));
+        $nested = $mapper->map(new MonologFrame(['message' => 'x', 'context' => ['is_sticky' => true]]));
+        $top = $mapper->map(new MonologFrame(['message' => 'x', 'replace_key' => 'c']));
+
+        Assert::same($context->replaceKey, 'a');
+        Assert::true($context->sticky);
+        Assert::same($extra->replaceKey, 'b');
+        Assert::false($extra->sticky);
+        Assert::null($nested->replaceKey);
+        Assert::false($nested->sticky);
+        Assert::same($top->replaceKey, 'c');
+    }
 }

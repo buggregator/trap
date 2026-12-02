@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool\DeleteEvent;
 use Buggregator\Trap\Module\Mcp\Tools;
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
@@ -45,6 +46,18 @@ final class DeleteEventTest
 
         Assert::same($result, ['deleted' => 2, 'not_found' => ['nope']]);
         Assert::same(\array_keys(\iterator_to_array($trap->store)), [$records[1]->event->uuid]);
+    }
+
+    public function testTwoIdsOfAnEventUpdatedInPlaceDeleteItOnce(): void
+    {
+        $trap = new Trap();
+        $trap->store->add(new Event('a', 'monolog', [], 1.0, replaceKey: 'k'));
+        $trap->store->add(new Event('b', 'monolog', [], 2.0, replaceKey: 'k'));
+
+        $result = $trap->get(DeleteEvent::class)->call(['ids' => ['a', 'b']]);
+
+        Assert::same($result, ['deleted' => 1]);
+        Assert::count($trap->store, 0);
     }
 
     public function testUnknownIdFails(): never

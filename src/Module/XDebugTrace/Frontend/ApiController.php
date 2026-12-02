@@ -126,7 +126,7 @@ final class ApiController
         if ($event === null || $event->type !== Frame::TYPE) {
             return self::error(404, 'trace not found');
         }
-        $path = $this->storage->path($uuid);
+        $path = $this->storage->path($event->uuid);
         if ($path === null) {
             return self::error(404, 'trace file is gone');
         }

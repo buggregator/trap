@@ -62,6 +62,21 @@ final class EventCollectorTest
         Assert::same($store->record('e2')?->frames, [$frames[1]]);
     }
 
+    public function testEventTakesTheReplaceKeyAndStickinessOfItsFrame(): void
+    {
+        $container = self::container();
+
+        self::flush($container, [new EventSender()], [
+            self::frame()->withReplaceKey('health')->withSticky(true),
+            self::frame()->withReplaceKey('health'),
+        ]);
+
+        $store = $container->get(EventStore::class);
+        Assert::count($store, 1);
+        Assert::same($store->get('e2')?->uuid, 'e1');
+        Assert::same($store->get('e1')?->replaceKey, 'health');
+    }
+
     public function testFramesAreNotMappedWithoutConsumers(): void
     {
         $container = self::container();

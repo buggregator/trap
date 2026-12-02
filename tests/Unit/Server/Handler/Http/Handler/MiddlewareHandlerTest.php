@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Server\Handler\Http\Handler;
 
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Proto\Frame;
@@ -28,10 +29,14 @@ final class MiddlewareHandlerTest
     /** Times the handler gave the control back to the server */
     private int $suspensions = 0;
 
+    /** @var array<string, string> Headers of the request */
+    private array $headers = [];
+
     #[BeforeTest]
     public function resetSent(): void
     {
         $this->sent = '';
+        $this->headers = [];
     }
 
     public function testRequestNoMiddlewareAnswersGets404AndNoFrame(): void
@@ -54,6 +59,24 @@ final class MiddlewareHandlerTest
         Assert::same($frames, [$frame]);
         Assert::string($this->sent)->startsWith('HTTP/1.1 202');
         Assert::string($this->sent)->contains('accepted');
+    }
+
+    public function testFramesTakeTheReplaceKeyOfTheHeader(): void
+    {
+        $frame = new Frame\Binary(Stream::create('payload'));
+        $own = (new Frame\Binary(Stream::create('payload')))->withReplaceKey('own');
+
+        $this->headers = [ReplaceKey::HEADER => '  health  '];
+
+        $frames = $this->handle(self::middleware(static function () use ($frame, $own): ResponseInterface {
+            \Fiber::suspend($frame);
+            \Fiber::suspend($own);
+            return new Response(200);
+        }));
+
+        Assert::same($frames[0]->replaceKey(), 'health');
+        Assert::null($frame->replaceKey());
+        Assert::same($frames[1]->replaceKey(), 'own');
     }
 
     public function testMiddlewareSuspendingWithoutValueIsResumed(): void
@@ -153,7 +176,7 @@ final class MiddlewareHandlerTest
         });
 
         $frames = (new MiddlewareHandler($middlewares))
-            ->handle($client, new ServerRequest('POST', '/v1/traces'), static fn() => []);
+            ->handle($client, new ServerRequest('POST', '/v1/traces', $this->headers), static fn() => []);
         // The handler suspends its fiber between steps.
         $fiber = new \Fiber(static fn(): array => \iterator_to_array($frames, false));
         $fiber->start();

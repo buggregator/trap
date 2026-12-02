@@ -112,7 +112,7 @@ final class TraceStorage implements StoreListener
         }
 
         $this->files[$uuid] = $path;
-        $this->trim();
+        $this->trimUnshown();
 
         return new StoredTrace($uuid, $path, $size, $compressed, $summary);
     }
@@ -127,11 +127,41 @@ final class TraceStorage implements StoreListener
         return $path !== null && \is_file($path) ? $path : null;
     }
 
+    /**
+     * The oldest traces past the limit go with their events once the new one is stored: not when its file is,
+     * as an update in place takes the place of a kept one.
+     */
     #[\Override]
-    public function added(Record $record): void {}
+    public function added(Record $record): void
+    {
+        $record->event->type === Frame::TYPE and $this->trim();
+    }
 
+    /**
+     * An event with a replace key took the UUID of the stored trace event: its file takes the place of the stored
+     * one, which is deleted. The file stays named by the UUID it came with.
+     */
     #[\Override]
-    public function updated(Record $record): void {}
+    public function updated(Record $record, Record $previous): void
+    {
+        if ($record->event->type !== Frame::TYPE) {
+            return;
+        }
+
+        $uuid = $record->event->uuid;
+        /** @var mixed $file */
+        $file = \is_array($record->event->payload) ? $record->event->payload['file'] ?? null : null;
+        $trace = \is_string($file) ? \preg_replace('/\.xt(?:\.gz)?$/', '', $file) : null;
+        if ($trace !== null && $trace !== '' && $trace !== $uuid) {
+            // A file trimmed before its event came is gone: the stored one would show under the new summary
+            $this->remove($uuid);
+            if (isset($this->files[$trace])) {
+                $this->files[$uuid] = $this->files[$trace];
+                unset($this->files[$trace]);
+            }
+        }
+        $this->trim();
+    }
 
     #[\Override]
     public function deleted(Record $record): void
@@ -177,6 +207,22 @@ final class TraceStorage implements StoreListener
             $name === '.' || $name === '..' or @\unlink($dir . \DIRECTORY_SEPARATOR . $name);
         }
         @\rmdir($dir);
+    }
+
+    /**
+     * Keeps as many traces with no event as the limit at most: with no UI or MCP server, no trace gets one, and
+     * an event may be dropped before it is stored. A trace waiting for its event is among the newest.
+     */
+    private function trimUnshown(): void
+    {
+        $unshown = [];
+        foreach ($this->files as $uuid => $_) {
+            $this->events->record($uuid) === null and $unshown[] = $uuid;
+        }
+
+        foreach (\array_slice($unshown, 0, \max(0, \count($unshown) - $this->config->keepCount())) as $uuid) {
+            $this->remove($uuid);
+        }
     }
 
     /**

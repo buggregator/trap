@@ -170,7 +170,7 @@ final class TextCache implements StoreListener
     }
 
     #[\Override]
-    public function updated(Record $record): void
+    public function updated(Record $record, Record $previous): void
     {
         $uuid = $record->event->uuid;
         $this->forget($uuid);

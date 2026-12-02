@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Sentry\Frame\SentryStore as SentryFrame;
 use Buggregator\Trap\Module\Sentry\Telemetry\ItemReader;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventMapper;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
@@ -46,6 +47,8 @@ final class StoreMapper implements EventMapper
             timestamp: (float) $frame->time->format('U.u'),
             project: $frame->project,
             facets: EventFacets::of($frame->message),
+            replaceKey: EventFacets::replaceKey($frame->message),
+            sticky: ReplaceKey::isSticky(\array_key_exists('is_sticky', $frame->message) ? $frame->message['is_sticky'] : null),
         );
     }
 }

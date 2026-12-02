@@ -36,8 +36,11 @@ final class UiEvent implements \JsonSerializable
         $this->preview && $this->event->payload instanceof Previewable
             and $data['payload'] = $this->event->payload->preview();
 
+        // The UI shows a «live» marker on an event with a replace key, and keeps a sticky one on top of its list
         return $data
             + ['is_pinned' => $this->pinned]
-            + ($this->event->facets === [] ? [] : ['facets' => $this->event->facets]);
+            + ($this->event->facets === [] ? [] : ['facets' => $this->event->facets])
+            + ($this->event->replaceKey === null ? [] : ['replace_key' => $this->event->replaceKey])
+            + ($this->event->sticky ? ['is_sticky' => true] : []);
     }
 }

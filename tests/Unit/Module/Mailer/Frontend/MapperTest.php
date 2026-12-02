@@ -89,6 +89,13 @@ final class MapperTest
         Assert::same((new Mapper())->map(new SmtpFrame(SmtpMessage::create(protocol: [], headers: [])))->facets, []);
     }
 
+    public function testReplaceKeyHeader(): void
+    {
+        $message = SmtpMessage::create(protocol: [], headers: ['X-Buggregator-Replace-Key' => ['nightly report']]);
+
+        Assert::same((new Mapper())->map(new SmtpFrame($message))->replaceKey, 'nightly report');
+    }
+
     public function testCredentialsOfSessionGoToAuth(): void
     {
         $message = SmtpMessage::create(

@@ -14,6 +14,7 @@ use Buggregator\Trap\Server\Event\EmbeddedFile;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventMapper;
 use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\Field;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\File;
@@ -64,6 +65,7 @@ final class Mapper implements EventMapper
             timestamp: (float) $frame->time->format('U.u'),
             assets: $assets,
             facets: (new Facets())->add(Facets::TRACE, Facets::traceFromHeaders($message->getHeaderLine(...)))->toArray(),
+            replaceKey: ReplaceKey::of($message->getHeaderLine(ReplaceKey::HEADER)),
         );
     }
 
