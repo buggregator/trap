@@ -38,8 +38,9 @@ final class ClearEvents implements Tool
         return 'Deletes the caught events, all of them or those that match the filter: the same filter as '
             . '`list_events` takes, by type, project, time, text and fields. The Trap web UI drops them on its '
             . 'next load: a page already open keeps showing them. Returns the number of deleted events. The '
-            . 'matching events the user pinned in the web UI stay, counted in `kept_pinned`, unless `include_pinned` '
-            . 'is true. Not needed to see only new events: pass a cursor to `list_events` instead. '
+            . 'matching pinned events, pinned in the web UI or with `pin_event`, stay, counted in `kept_pinned`, '
+            . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `list_events` '
+            . 'instead. '
             . \sprintf(
                 'A call stops checking events after %s seconds, as a text search over many large events may take '
                 . 'longer: then it deletes the matching events found so far and returns `incomplete: true` with '
@@ -64,7 +65,7 @@ final class ClearEvents implements Tool
                 'include_pinned' => [
                     'type' => 'boolean',
                     'default' => false,
-                    'description' => 'Delete the matching events the user pinned in the web UI too. A pin marks an '
+                    'description' => 'Delete the matching pinned events too. A pin marks an '
                         . 'event the user keeps on purpose: set it only when the user asks to delete the pinned events '
                         . 'or all the events with them.',
                 ],
@@ -83,7 +84,7 @@ final class ClearEvents implements Tool
                 'kept_pinned' => [
                     'type' => 'integer',
                     'minimum' => 1,
-                    'description' => 'Present when matching events pinned in the web UI were kept: their number. '
+                    'description' => 'Present when matching pinned events were kept: their number. '
                         . '`include_pinned: true` deletes them too.',
                 ],
                 'incomplete' => [

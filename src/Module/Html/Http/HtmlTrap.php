@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Html\Http;
 
 use Buggregator\Trap\Module\Html\Frame;
 use Buggregator\Trap\Module\Html\Page;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Logger;
 use Nyholm\Psr7\Response;
@@ -51,20 +52,29 @@ final class HtmlTrap implements Middleware
             return $this->reject(413, 'The body is larger than 1 MiB.');
         }
 
+        $contentType = $request->getHeaderLine('Content-Type');
+        $body = (string) $request->getBody();
         try {
-            [$title, $html] = Page::parse($request->getHeaderLine('Content-Type'), (string) $request->getBody());
+            [$title, $html] = Page::parse($contentType, $body);
         } catch (\InvalidArgumentException $e) {
             return $this->reject(400, $e->getMessage());
         }
+        [$sticky, $key] = Page::marks($contentType, $body);
 
         /** @var mixed $time */
         $time = $request->getAttribute('begin_at');
-        \Fiber::suspend(new Frame(
+        $frame = new Frame(
             $title,
             $html,
             self::project($request),
             $time instanceof \DateTimeImmutable ? $time : new \DateTimeImmutable(),
-        ));
+        );
+        // The header wins over the key in the body, as for Ray
+        \Fiber::suspend(
+            $frame
+                ->withSticky($sticky)
+                ->withReplaceKey(ReplaceKey::of($request->getHeaderLine(ReplaceKey::HEADER)) ?? $key),
+        );
 
         return new Response(204);
     }

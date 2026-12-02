@@ -34,6 +34,10 @@ curl -X POST http://127.0.0.1:8000/html/my-app \
 
 - The title is the JSON `title`, else the text of the page's `<title>`, on one line and cut to 300 characters.
   A page may have none.
+- `"is_sticky": true` in the JSON keeps the page on top of the web UI list, and `"replace_key"` updates the page of
+  the same key in place; the `X-Buggregator-Replace-Key` header wins over it. See
+  [Events updated in place](web-ui.md#events-updated-in-place). An AI agent can show the user a status page this
+  way that stays in sight and holds its latest state.
 - The markup is converted to UTF-8 from its byte order mark (UTF-8, UTF-16LE or UTF-16BE), else from the `charset`
   of the content type, else from a `<meta charset>` in the first 1024 bytes of the page, else read as UTF-8; markup
   that is not valid UTF-8 and declares no charset is read as windows-1252, as browsers do.

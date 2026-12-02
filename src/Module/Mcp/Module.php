@@ -10,6 +10,7 @@ use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
 use Buggregator\Trap\Module\Mcp\Tool\DeleteEvent;
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
 use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
+use Buggregator\Trap\Module\Mcp\Tool\PinEvent;
 use Buggregator\Trap\Module\Mcp\Tool\WaitForEvents;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Sender\ProvidesSenders;
@@ -31,7 +32,14 @@ final class Module implements ProvidesSenders, ProvidesMcpTools, ProvidesHttpMid
     #[\Override]
     public function mcpTools(): array
     {
-        return [ListEvents::class, WaitForEvents::class, GetEvent::class, DeleteEvent::class, ClearEvents::class];
+        return [
+            ListEvents::class,
+            WaitForEvents::class,
+            GetEvent::class,
+            DeleteEvent::class,
+            ClearEvents::class,
+            PinEvent::class,
+        ];
     }
 
     /**
