@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Profiler;
 
+use Buggregator\Trap\Server\Event\Snapshot;
 use Buggregator\Trap\Server\Proto\Frame as ProtoFrame;
 use Buggregator\Trap\Support\Json;
 
@@ -13,11 +14,11 @@ use Buggregator\Trap\Support\Json;
  * @internal
  * @psalm-internal Buggregator
  */
-final class Frame extends ProtoFrame
+class Frame extends ProtoFrame implements Snapshot
 {
     public const TYPE = 'profiler';
 
-    public function __construct(
+    final public function __construct(
         public readonly Frame\Payload $payload,
         \DateTimeImmutable $time = new \DateTimeImmutable(),
     ) {
@@ -30,7 +31,7 @@ final class Frame extends ProtoFrame
         /** @var PayloadInput $data */
         $data = Json::decode($payload);
 
-        return new self(Frame\Payload::fromArray($data), $time);
+        return new static(Frame\Payload::fromArray($data), $time);
     }
 
     /**

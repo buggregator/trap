@@ -463,7 +463,7 @@ for it fails with the metrics the profile has:
 
 | Metric | Measures                           | Formats                                                                                                                                                 |
 | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wt`   | Wall time, µs                      | XHProf, Xdebug, SPX, the Blackfire probe, pprof and Speedscope of a CPU or time profile; phpspy and collapsed stacks with `period`                      |
+| `wt`   | Wall time, µs                      | XHProf, Xdebug, SPX, the Blackfire probe, pprof and Speedscope of a CPU or time profile; phpspy with `period` or `-d t`, collapsed stacks with `period` |
 | `cpu`  | CPU time, µs                       | XHProf and SPX when enabled, the Blackfire probe, pprof of a CPU profile, Speedscope with the CPU clock, collapsed stacks with `clock=cpu` and `period` |
 | `mu`   | Memory, bytes                      | XHProf and SPX when enabled, Xdebug, the Blackfire probe, pprof and Speedscope of a memory profile                                                      |
 | `pmu`  | Peak memory, bytes                 | XHProf when enabled, the Blackfire probe                                                                                                                |

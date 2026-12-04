@@ -8,9 +8,12 @@ use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Config\App;
 use Buggregator\Trap\Server\Config\SocketServer;
 use Buggregator\Trap\Server\Event\EventCollector;
+use Buggregator\Trap\Server\Event\EventConsumers;
+use Buggregator\Trap\Server\Event\InterimSnapshot;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\Buffer;
+use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Sender\ServesHttp;
 use Buggregator\Trap\Server\Service\FilesObserver\ProvidesFileObservers;
 use Buggregator\Trap\Server\Socket\Client;
@@ -70,6 +73,7 @@ final class Application implements Processable, Cancellable, Destroyable
         // Here, not at the first frame: a conflict of the modules' event mappers fails the startup
         $this->collector = $consumesEvents ? $this->container->get(EventCollector::class) : null;
         $consumesEvents and $this->processors[] = $this->container->get(Telemetry\TelemetryStore::class);
+        $this->container->set(new EventConsumers($consumesEvents));
 
         $maxInflated = $this->maxInflatedBodySize($this->container->get(App::class)->httpMaxInflatedSize);
         $modules = $this->container->get(Modules::class);
@@ -365,6 +369,15 @@ final class Application implements Processable, Cancellable, Destroyable
         // Out of a fiber, as nothing in mapping suspends: the events are stored before the senders get the frames
         $this->collector?->collect($data);
 
+        $sent = \array_values(\array_filter(
+            $data,
+            static fn(Frame $frame): bool => !$frame instanceof InterimSnapshot,
+        ));
+        // Only interim snapshots: nothing to send, as a file sender would write an empty file
+        if ($sent === [] && $data !== []) {
+            return;
+        }
+        $data = $sent;
         foreach ($senders as $sender) {
             $this->fibers[] = new \Fiber(
                 static fn() => $sender->send($data),

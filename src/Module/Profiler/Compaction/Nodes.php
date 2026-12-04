@@ -78,6 +78,90 @@ final class Nodes
     }
 
     /**
+     * A copy to build a profile from while this tree goes on growing: the build compacts and changes its tree.
+     * The arrays are shared until one of the copies writes.
+     *
+     * @param positive-int $maxNodes Node limit of the profile of the copy.
+     */
+    public function copy(int $maxNodes): self
+    {
+        $copy = new self($maxNodes, $this->frameCount, !$this->tree->inclusiveCounts, $this->timeSlice);
+        $copy->tree->frame = $this->tree->frame;
+        $copy->tree->parent = $this->tree->parent;
+        $copy->tree->value = $this->tree->value;
+        $copy->tree->memory = $this->tree->memory;
+        $copy->tree->cpu = $this->tree->cpu;
+        $copy->tree->count = $this->tree->count;
+        $copy->report->merged = $this->report->merged;
+        $copy->report->collapsed = $this->report->collapsed;
+        $copy->report->pruned = $this->report->pruned;
+        $copy->report->truncated = $this->report->truncated;
+        $copy->report->folded = $this->report->folded;
+        $copy->emptyStacks = $this->emptyStacks;
+        $copy->open = $this->open;
+        $copy->byPath = $this->byPath;
+        $copy->routes = $this->routes;
+        $copy->truncatedOf = $this->truncatedOf;
+        $copy->otherOf = $this->otherOf;
+        $copy->truncating = $this->truncating;
+        $copy->threshold = $this->threshold;
+        $copy->folds = $this->folds;
+
+        return $copy;
+    }
+
+    /**
+     * Gives the nodes other frames, merging the siblings that get the same frame, with their subtrees.
+     * For a tree read to its end: it takes no more samples after.
+     *
+     * @param array<int, int<0, max>> $frames New frames by the old ones.
+     */
+    public function relabel(array $frames): void
+    {
+        $old = $this->tree;
+        $tree = new FlatTree($old->inclusiveCounts);
+        /** @var array<int, int> $nodeOf New nodes by the old ones */
+        $nodeOf = [];
+        /** @var array<string, int> $byPath */
+        $byPath = [];
+        // A node comes after its parent
+        foreach ($old->frame as $node => $frame) {
+            $this->timeSlice?->tick();
+            $parent = $old->parent[$node];
+            $newParent = $parent < 0 ? -1 : $nodeOf[$parent];
+            $newFrame = $frame >= 0 ? $frames[$frame] : $frame;
+            $key = "$newParent:$newFrame";
+            $new = $node === 0 ? null : $byPath[$key] ?? null;
+            if ($new === null) {
+                $nodeOf[$node] = $byPath[$key] = $tree->add(
+                    $newParent,
+                    $newFrame,
+                    $old->value[$node],
+                    $old->count[$node],
+                    $old->memory[$node],
+                    $old->cpu[$node],
+                );
+                continue;
+            }
+
+            $nodeOf[$node] = $new;
+            $tree->value[$new] += $old->value[$node];
+            $tree->count[$new] += $old->count[$node];
+            $tree->memory[$new] += $old->memory[$node];
+            $tree->cpu[$new] += $old->cpu[$node];
+        }
+
+        $old->frame = $tree->frame;
+        $old->parent = $tree->parent;
+        $old->value = $tree->value;
+        $old->memory = $tree->memory;
+        $old->cpu = $tree->cpu;
+        $old->count = $tree->count;
+        $this->routes = [];
+        $this->update($nodeOf);
+    }
+
+    /**
      * @param int $parent A node that is not folded.
      *
      * @return int The child of the frame, added when the parent has none; a folded child past the limits.

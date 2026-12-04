@@ -46,10 +46,12 @@ final class NodeBudget
     /**
      * @param string|null $limit `memory_limit` value; the current one by default.
      * @param int<0, max>|null $usage Bytes in use; the current usage by default.
+     * @param positive-int $share Builds that share the memory left, this one too: each takes its part, up to
+     *        {@see self::MAX_NODES}.
      *
      * @return int<1, max>
      */
-    public static function nodes(?string $limit = null, ?int $usage = null): int
+    public static function nodes(?string $limit = null, ?int $usage = null, int $share = 1): int
     {
         try {
             $bytes = $limit === null ? MemoryLimit::current() : MemoryLimit::parse($limit);
@@ -64,6 +66,6 @@ final class NodeBudget
         // The server collects garbage cycles on a timer only; the ones left since would count as memory in use
         $usage === null && !\gc_enabled() and \gc_collect_cycles();
         $free = $bytes - ($usage ?? \memory_get_usage()) - (int) ((float) $bytes * self::HEADROOM) - self::RESERVE;
-        return \max(self::MIN_NODES, \min(self::MAX_NODES, \intdiv(\max(0, $free), self::BYTES_PER_NODE)));
+        return \max(self::MIN_NODES, \min(self::MAX_NODES, \intdiv(\max(0, $free), self::BYTES_PER_NODE * $share)));
     }
 }

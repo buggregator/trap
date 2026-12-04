@@ -6,9 +6,11 @@ namespace Buggregator\Trap\Tests\Unit\Server\Service\FilesObserver;
 
 use Buggregator\Trap\Client\Profiler\Internal\Model\SpxReport;
 use Buggregator\Trap\Module\Monolog\Frame as MonologFrame;
+use Buggregator\Trap\Module\Profiler\Config\Phpspy as PhpspyConfig;
 use Buggregator\Trap\Module\Profiler\Config\SPX as SpxConfig;
 use Buggregator\Trap\Module\Profiler\Config\XDebug as Config;
 use Buggregator\Trap\Module\Profiler\Frame;
+use Buggregator\Trap\Module\Profiler\InterimFrame;
 use Buggregator\Trap\Server\Config\Files\ObserverConfig;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Service\FilesObserver\Handler;
@@ -31,6 +33,7 @@ final class HandlerTest
     private const SPX_STUB = __DIR__ . '/../../../../Stub/spx/handwritten';
     private const SPX_KEY = 'spx-full-20250518_120000-app-42-1804289383';
     private const SPX_REAL = __DIR__ . '/../../../../Stub/spx/real/default';
+    private const PHPSPY_STUB = __DIR__ . '/../../../../Stub/phpspy/default.txt';
 
     private string $dir;
 
@@ -207,6 +210,25 @@ final class HandlerTest
 
         Assert::same($this->runUntil(static fn(): bool => FakeConverter::$last?->forgotten !== []), true);
         Assert::same(FakeConverter::$last?->forgotten, [$real]);
+    }
+
+    /**
+     * A converter may keep state of a file it converted, as where a trace ended: a file put at the path is new.
+     */
+    public function testConverterForgetsConvertedFileRemovedLater(): void
+    {
+        $path = $this->dir . '/a.fake';
+        \file_put_contents($path, 'startEND');
+        $real = (string) \realpath($path);
+        $config = new FakeConfig();
+        $config->scanInterval = 0.05;
+
+        $this->startHandler(config: $config);
+        $this->runUntil(fn(): bool => $this->fakeFrames !== []);
+        \unlink($path);
+
+        Assert::same($this->runUntil(static fn(): bool => \count(FakeConverter::$last?->forgotten ?? []) > 1), true);
+        Assert::same(FakeConverter::$last?->forgotten, [$real, $real]);
     }
 
     public function testConverterForgetsAbandonedFileAndItIsLogged(): void
@@ -410,6 +432,51 @@ final class HandlerTest
         \rmdir($path);
 
         Assert::same($this->fakeFrames, ['a.fake']);
+    }
+
+    public function testFollowedTraceGetsUpdatesAndEndsWhenUnchanged(): void
+    {
+        $text = (string) \file_get_contents(self::PHPSPY_STUB);
+        $half = (int) \strpos($text, "\n\n", \intdiv(\strlen($text), 2)) + 2;
+        \file_put_contents($this->dir . '/trace.txt', \substr($text, 0, $half));
+        $config = new PhpspyConfig();
+        $config->idleAfter = 0.5;
+        $config->updateInterval = 0.1;
+        $this->startHandler(config: $config);
+
+        Assert::same($this->runUntil(fn(): bool => $this->frames !== []), true);
+        \file_put_contents($this->dir . '/trace.txt', \substr($text, $half), \FILE_APPEND);
+        Assert::same($this->runUntil(fn(): bool => !\end($this->frames) instanceof InterimFrame, 6.0), true);
+
+        $uuids = \array_unique(\array_map(static fn(Frame $f): string => $f->payload->getProfile()->uuid, $this->frames));
+        Assert::count($uuids, 1);
+        Assert::instanceOf($this->frames[0], InterimFrame::class);
+        Assert::same(\end($this->frames)->payload->getProfile()->peaks->ct, 88);
+    }
+
+    public function testFollowedTraceRemovedEndsItsProfile(): void
+    {
+        \file_put_contents($this->dir . '/trace.txt', "0 a /x:1\n\n");
+        $this->startHandler(config: new PhpspyConfig());
+        Assert::same($this->runUntil(fn(): bool => $this->frames !== []), true);
+
+        \unlink($this->dir . '/trace.txt');
+
+        Assert::same($this->runUntil(fn(): bool => !\end($this->frames) instanceof InterimFrame), true);
+        Assert::count($this->frames, 2);
+    }
+
+    public function testFollowedTraceAbandonedEndsItsProfile(): void
+    {
+        \file_put_contents($this->dir . '/trace.txt', "0 a /x:1\n\n");
+        $config = new PhpspyConfig();
+        $config->idleAfter = 60.0;
+        $config->abandonAfter = 0.2;
+        $this->startHandler(config: $config);
+
+        Assert::same($this->runUntil(fn(): bool => \count($this->frames) > 1), true);
+        Assert::instanceOf($this->frames[0], InterimFrame::class);
+        Assert::false($this->frames[1] instanceof InterimFrame);
     }
 
     #[BeforeTest]

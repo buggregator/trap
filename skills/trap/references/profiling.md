@@ -79,7 +79,10 @@ $session->stop();
     dropped with a warning in Trap's console; the probe doesn't send it again.
 - phpspy or reli-prof, sampling a running PHP process with no extension: POST the text trace to
   `/api/profiler/phpspy`. `period` (seconds, `1 / rate`; `0.0101` for phpspy's default 99 Hz) adds the wall time;
-  without it the profile has `ct` only, the samples.
+  without it, the timestamps of `phpspy -d t` give the period (`-d tp` for several processes, `-P`), and a trace
+  with neither has `ct` only, the samples. Give `period` for a process that runs PHP only in moments shorter than
+  two periods, with a filter (`-f`), or when phpspy warns `decrease sample rate`: the timestamps can't tell the
+  period then.
 
   ```bash
   phpspy -p <pid> -o trace.txt        # or: reli inspector:trace -p <pid> -o trace.txt
@@ -87,11 +90,36 @@ $session->stop();
   ```
 
   - Any phpspy output works: the default, `-1`, the chunks of deep samples (`-b`), metadata from `-r`, `-m`, `-d`, `-e`.
+    A sample with a lost chunk is dropped, as is one whose last chunk doesn't come within 1 000 samples.
     A sample cut off at the end of the trace is dropped.
   - The body is up to 8 MB (`413` past it); gzip it for more, up to 32 MB decompressed:
     `gzip -c trace.txt | curl --data-binary @- ...`. `400` names the line Trap couldn't read, or the limit passed:
     10 000 frames in a sample, 500 000 samples, 2 000 000 frames in all, 4 000 000 lines, 100 000 frames waiting
-    in unfinished chunks, 50 000 functions (fewer when Trap's memory runs low). Over a limit, profile a shorter run.
+    in unfinished chunks, a line not ended past 16 MB, 50 000 functions (fewer when Trap's memory runs low).
+    Over a limit, profile a shorter run.
+  - To watch a process while it runs, start Trap with `TRAP_PHPSPY_PATH=<dir>` (and `TRAP_PHPSPY_PERIOD=0.0101`
+    for the wall time, else the timestamps of `phpspy -d t` give it) and write the trace there:
+    `phpspy -p <pid> -o <dir>/trace.txt`. A file is a trace by its first record, a phpspy frame or metadata,
+    whatever its name. The profile is one event, updated in place every 5 to 60 seconds: `get_event` and the
+    `profile_*` tools read its latest state, and its time is of that update; it has a `replace_key`, its own ID,
+    until it ends, and the web UI marks it «live». An event deleted while its trace grows comes back with the next
+    update.
+    - Ten seconds without growth end the profile, and so does removing the trace. phpspy writes nothing while PHP
+      waits, so an idle worker gives an event per burst of work: the next one goes on where the last ended, with
+      the period measured before.
+    - Past the limits of samples, frames, lines or functions, the event ends and the next goes on from there.
+    - A trace written anew or truncated, or moved in the directory, starts a new event from its start (one with
+      the same first bytes and bytes before the old end, as of an idle process without `-d t`, is taken for the
+      old one going on).
+    - At a line that is not phpspy's, past the limits of a sample's frames, a line or the frames waiting in
+      chunks, past a limit before the first sample, or when the profile can't be built (as with a
+      `TRAP_PHPSPY_PERIOD` too long), the trace is no longer read and its event keeps the samples before: restart
+      phpspy for a new trace.
+    - A file Trap can't read (phpspy runs as root) is skipped with a warning; a trace being read ends its event
+      10 seconds later and goes on when it grows and can be read.
+    - Up to 8 traces are followed at once, each with an eighth of the memory left; the others wait, with
+      a warning, until one ends.
+    - Traces older than Trap's start are skipped unless they grow, then read from their start.
   - The `format` is `Phpspy`. Collapsed stacks (`frame;frame count` lines) go to `/api/profiler/collapsed` the same
     way, with the `format` `Collapsed`; there `clock=cpu` with `period` measures CPU time. SPX goes to
     `/api/profiler/spx`: its collapsed stacks count microseconds, not samples. Send reli-prof's trace, not its

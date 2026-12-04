@@ -13,7 +13,8 @@ use Internal\Container\Container;
 /**
  * The handler is responsible for scanning files in a directory and converting them into frames.
  * It does it in a loop with a given interval.
- * A file still being written is followed more often and converted as soon as it is complete.
+ * A file still being written is followed more often and converted as soon as it is complete;
+ * a {@see FollowsFiles} converter reads it on each check.
  *
  * @see Config
  *
@@ -130,7 +131,11 @@ final class Handler implements \IteratorAggregate
             if ($info === null) {
                 // A file put back at the same path is new then, however soon it comes back
                 unset($this->cache[$path]);
-                $this->forget($path);
+                if ($old || !$this->converter instanceof FollowsFiles) {
+                    $this->forget($path);
+                } else {
+                    yield from $this->convert($last);
+                }
                 continue;
             }
 
@@ -141,6 +146,10 @@ final class Handler implements \IteratorAggregate
             // The state the file is left in: a scan takes a later change for a file written anew
             $this->cache[$path] = $info;
 
+            if (!$old && $this->converter instanceof FollowsFiles) {
+                yield from $this->converter->follow($info);
+            }
+
             if ($this->converter->isReady($info)) {
                 if ($old) {
                     $this->forget($path);
@@ -148,7 +157,12 @@ final class Handler implements \IteratorAggregate
                     yield from $this->convert($info);
                 }
             } elseif (!$changed && $this->isAbandoned($changedAt)) {
-                $this->abandon($info, log: !$old);
+                // A followed file has frames out already: its event ends with what is read
+                if (!$old && $this->converter instanceof FollowsFiles) {
+                    yield from $this->convert($info);
+                } else {
+                    $this->abandon($info, log: !$old);
+                }
             } else {
                 $this->pending[$path] = [$info, $changedAt, $old];
             }
@@ -210,6 +224,13 @@ final class Handler implements \IteratorAggregate
             $old = $this->skipBefore !== null && $info->mtime < $this->skipBefore;
             $old && $this->isAbandoned((float) $info->mtime)
                 or $this->pending[$path] = [$info, $old ? (float) $info->mtime : \microtime(true), $old];
+        }
+
+        // A file gone since the last scan: the converter forgets it, so that a file put at the path is new to it
+        if ($this->converter instanceof ForgetsFiles) {
+            foreach ($this->cache as $path => $_) {
+                isset($newState[$path]) || isset($this->pending[$path]) or $this->converter->forget($path);
+            }
         }
 
         $this->skipBefore = null;

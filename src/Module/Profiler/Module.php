@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Frontend\ProvidesUi;
 use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Module\Mcp\ProvidesMcpTools;
+use Buggregator\Trap\Module\Profiler\Config\Phpspy;
 use Buggregator\Trap\Module\Profiler\Config\SPX;
 use Buggregator\Trap\Module\Profiler\Config\XDebug;
 use Buggregator\Trap\Module\Profiler\Config\XHProf;
@@ -71,7 +72,7 @@ final class Module implements
     #[\Override]
     public function fileObserverConfigs(): array
     {
-        return [XHProf::class, XDebug::class, SPX::class];
+        return [XHProf::class, XDebug::class, SPX::class, Phpspy::class];
     }
 
     #[\Override]

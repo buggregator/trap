@@ -1,7 +1,8 @@
 # Receiving profiles
 
 Trap receives profiles of XHProf, Xdebug, Excimer (Speedscope), SPX and pprof, over HTTP or from a directory,
-the stack samples of [phpspy and reli-prof](#phpspy-and-reli-prof) and collapsed stacks over HTTP,
+the stack samples of [phpspy and reli-prof](#phpspy-and-reli-prof) over HTTP or from a directory as they grow,
+collapsed stacks over HTTP,
 and of the [Blackfire probe](blackfire.md) in place of its agent, and shows them in the console and the [web UI](web-ui.md), which also compares two profiles; AI agents analyze them with the [MCP tools](mcp.md#profiles).
 To profile your own code, see [Profiling code](profiling.md). Xdebug function traces, every call with its
 arguments, are a separate kind: see [Xdebug traces](xdebug-traces.md).
@@ -42,12 +43,18 @@ curl --data-binary @trace.txt 'http://127.0.0.1:9912/api/profiler/phpspy?period=
 
 - `ct` counts the samples a function is on the stack in. With `period`, the sampling period in seconds
   (`1 / rate`: `0.0101` for phpspy's default 99 Hz), Trap also shows the wall time: the samples times the period.
+  Without `period`, a trace with the timestamps of `phpspy -d t` gives it: phpspy writes no sample while the
+  process runs no PHP, so Trap takes the shortest time between the successive samples of a process that comes
+  five times (twice in a short trace), as of a worker that waits for work most of the time. That takes a process
+  that runs PHP for two periods in a row now and then: give `period` for one that wakes only for a moment, for
+  a trace of a filter (`-f`), which skips samples, and when phpspy warns `decrease sample rate`.
+  A trace of several processes (`-P`) needs `-d tp`, which tells their samples apart.
 - Trap reads phpspy's default output and its single-line mode (`-1`), with the metadata phpspy adds (`-r`, `-m`,
   `-d`, `-e` and the like) skipped. A sample longer than phpspy's output buffer (`-b`, 4096 bytes by default, which the
   stack of a framework app often passes) comes in chunks, which Trap puts together; a sample with a lost chunk is
-  dropped, and one that phpspy truncated keeps the frames it has, as a root of its own. A sample cut off at the end
-  of the trace, as by `head -c`, is dropped too. reli-prof's `phpspy` and `phpspy_with_opcode` templates are read
-  too.
+  dropped, as is one whose last chunk doesn't come within 1 000 samples, and one that phpspy truncated keeps the
+  frames it has, as a root of its own. A sample cut off at the end of the trace, as by `head -c`, is dropped too.
+  reli-prof's `phpspy` and `phpspy_with_opcode` templates are read too.
 - File-scope code (`<main>`) at the root of every sample is `main()`, as in XHProf; next to other roots, such as of
   truncated samples, it stays a function of its own under a synthetic `main()`. Functions of the same name in
   different files, such as closures before PHP 8.4 or the file-scope code of included files, are told apart by the
@@ -55,8 +62,47 @@ curl --data-binary @trace.txt 'http://127.0.0.1:9912/api/profiler/phpspy?period=
 - A body is up to 8 MB; a gzipped one may decompress to 32 MB: `gzip -c trace.txt | curl --data-binary @- ...`.
   A trace is rejected with `400` past 10 000 frames in a sample, 500 000 samples, 2 000 000 frames in all,
   4 000 000 lines (or records in single-line mode), 100 000 frames waiting in the chunks of unfinished samples,
-  or 50 000 functions; fewer functions when Trap's memory runs low, as a kept profile takes about 2 KB a function.
+  a line not ended past 16 MB, or 50 000 functions; fewer functions when Trap's memory runs low, as a kept profile
+  takes about 2 KB a function.
 - The `format` of the profile in the [MCP tools](mcp.md#profiles) is `Phpspy`.
+
+### Follow the traces as they grow
+
+phpspy and reli-prof write one trace for as long as they run. Trap follows the traces in the `TRAP_PHPSPY_PATH`
+directory as they are written, and shows the profile while the process runs:
+
+```bash
+TRAP_PHPSPY_PATH=/tmp/phpspy TRAP_PHPSPY_PERIOD=0.0101 vendor/bin/trap --ui
+phpspy -p <pid> -o /tmp/phpspy/worker.txt   # or: reli inspector:trace -p <pid> -o /tmp/phpspy/worker.txt
+```
+
+- A file is a trace when its first record is a phpspy frame or metadata; the name doesn't matter.
+- A trace grows into one profile, updated in place in the web UI and the MCP tools every 5 seconds, or longer when
+  its build takes long, up to a minute. Until it ends, the profile has a replace key, its own ID: the web UI marks
+  it «live» (see [Events updated in place](web-ui.md#events-updated-in-place)). The event takes the time of its
+  latest update, so it stays among the newest. A profile deleted while its trace grows comes back with the next
+  update.
+- A trace that grows no more for 10 seconds ends its profile, and the console prints it then; so does a trace
+  removed. phpspy writes nothing while PHP waits, so a worker idle between requests makes a profile of each burst
+  of work: a trace that grows after its end starts a new profile where the last one ended, with the period that
+  `-d t` measured before.
+- A profile past the limits of the endpoint of samples, frames, lines or functions ends, and the next one goes on
+  from there.
+- A trace written anew at its path or truncated starts a new profile from its start; so does a trace moved or
+  renamed in the directory, at its new path. Trap tells a trace written anew by its file and by its bytes at the
+  start and before where it ended: one with the same bytes there, as of a process idle in the same stack without
+  `-d t`, is taken for the old one going on.
+- At a line that is not phpspy's, past the limits of the frames of a sample, of a line or of the frames waiting in
+  chunks, past a limit of the profile before its first sample, or when the profile can't be built, as with
+  a `TRAP_PHPSPY_PERIOD` too long for its samples, Trap stops reading the trace, ends its profile with the samples
+  read before and warns in the console. The trace is not read again until it is written anew.
+- A file Trap can't read, as a trace phpspy writes as root, is skipped with a warning; a trace being read ends its
+  profile 10 seconds later, and goes on where it ended when it grows and can be read.
+- Up to 8 traces are followed at once; the others wait, with a warning, until one of them ends. Each takes
+  an eighth of the memory left when it starts, up to the nodes of a profile sent to the endpoint.
+- `TRAP_PHPSPY_PERIOD` is the sampling period in seconds, as `period` of the endpoint; without it, the timestamps
+  of `-d t` give it.
+- Traces written before Trap started are skipped unless they grow; one that grows is read from its start.
 
 Collapsed stacks, as `stackcollapse-phpspy.pl`, Excimer and other flame graph tools write them, go to
 `/api/profiler/collapsed`: a stack from the root and its count per line. The count is of samples; `period` turns it
@@ -88,6 +134,8 @@ Trap also picks up profiler files from a directory:
   `xdebug.output_dir` while `xdebug.mode` includes `profile`
 - `TRAP_SPX_PATH` - SPX full reports, by default from `spx.data_dir` when ext-spx is loaded in Trap's PHP;
   see [SPX](spx.md#watch-the-data-directory)
+- `TRAP_PHPSPY_PATH` - phpspy and reli-prof traces, followed as they grow; see
+  [Follow the traces as they grow](#follow-the-traces-as-they-grow)
 
 The defaults are the INI settings of the PHP that runs Trap. A file Trap can't read is skipped, and a warning
 in the console tells why.
