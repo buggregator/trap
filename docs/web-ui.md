@@ -34,10 +34,19 @@ Open the UI from Trap itself: it sends no CORS headers, so a frontend served fro
 server of buggregator/frontend, can't call its API. An `OPTIONS` request is an HTTP dump like any other, but one to
 `/csp` or `/csp/...`: it gets the CORS preflight answer [CSP reports](csp.md) need.
 
-A page without an origin (`Origin: null`), such as the sandboxed frame of an [HTML page](html.md) that runs the
-sender's scripts or a page opened from `file://`, gets `403` with `{"code":"origin_null"}` from the `/api/...` routes
-of the UI, the files of its events and its WebSocket. It still sends events: a request no UI route takes, Sentry's
-`/api/{project}/envelope/` included, goes on as before.
+The `/api/...` routes of the UI, the files of its events and its WebSocket answer only the UI's own pages and
+clients that send no `Origin` header, so another site open in your browser can't read or delete the events:
+
+- a page of another origin, another port of the same host included, gets `403` with `{"code":"origin_foreign"}`.
+  The browser's `Sec-Fetch-Site: same-origin` marks the UI's own page. It sends none to an origin that is neither
+  secure nor loopback, as plain HTTP on a LAN or Docker IP: there the `Origin` has to match the `Host` header, so a
+  reverse proxy in front of such a UI keeps the `Host` the browser sent, port included (nginx:
+  `proxy_set_header Host $http_host;`). Otherwise its WebSocket and changes, as clearing the events, get `403`.
+- a page without an origin (`Origin: null`), such as the sandboxed frame of an [HTML page](html.md) that runs the
+  sender's scripts or a page opened from `file://`, gets `403` with `{"code":"origin_null"}`.
+
+Such pages still send events: a request no UI route takes, Sentry's `/api/{project}/envelope/` included, goes on as
+before. Trap checks no `Host` header against DNS rebinding.
 
 The UI asks for no password or token, the [MCP token](mcp.md#security) included: anyone who reaches its port sees
 the caught events. Trap warns at startup when the port listens on a host other than a loopback one.

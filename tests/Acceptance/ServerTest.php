@@ -8,6 +8,7 @@ use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
 use Testo\Assert;
 use Testo\Core\Exception\SkipTest;
+use Testo\Data\DataSet;
 use Testo\Lifecycle\AfterTest;
 use Testo\Lifecycle\BeforeTest;
 use Testo\Test;
@@ -101,11 +102,17 @@ final class ServerTest
     }
 
     /**
-     * The sandboxed frame of an `html` event runs the sender's scripts: they must not reach the events.
+     * A page of any site open in the browser must not read the events, nor the sandboxed frame of an `html` event
+     * that runs the sender's scripts. The UI itself and a client that sends no `Origin` connect.
      */
-    public function testUiWebSocketRefusesPageWithoutOrigin(): void
+    #[DataSet(['null', 'HTTP/1.1 403 Forbidden'], 'a page without an origin')]
+    #[DataSet(['http://evil.test:9000', 'HTTP/1.1 403 Forbidden'], 'a page of another site')]
+    #[DataSet(['http://127.0.0.1:{port}', 'HTTP/1.1 101 Switching Protocols'], 'the UI')]
+    #[DataSet(['', 'HTTP/1.1 101 Switching Protocols'], 'a client other than a browser')]
+    public function testUiWebSocketAnswersByOrigin(string $origin, string $status): void
     {
-        $this->startTrap('ws-null-origin');
+        $this->startTrap('ws-origin');
+        $origin = \str_replace('{port}', (string) $this->uiPort, $origin);
 
         $socket = \stream_socket_client("tcp://127.0.0.1:$this->uiPort", $errno, $error, 5)
             ?: throw new \RuntimeException("Unable to connect: $error");
@@ -114,7 +121,7 @@ final class ServerTest
             TrapProcess::write($socket, \implode("\r\n", [
                 'GET /connection/websocket HTTP/1.1',
                 "Host: 127.0.0.1:$this->uiPort",
-                'Origin: null',
+                ...($origin === '' ? [] : ["Origin: $origin"]),
                 'Upgrade: websocket',
                 'Connection: Upgrade',
                 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
@@ -128,7 +135,7 @@ final class ServerTest
             \fclose($socket);
         }
 
-        Assert::string($head)->startsWith("HTTP/1.1 403 Forbidden\r\n");
+        Assert::string($head)->startsWith("$status\r\n");
     }
 
     public function testUiWebSocketUpgradesOverTls(): void
