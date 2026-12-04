@@ -51,8 +51,9 @@ final class Router implements Middleware
                 return $next($request);
             }
 
-            if (NullOrigin::of($request)) {
-                return NullOrigin::refuse();
+            $refusal = PageOrigin::refusal($request);
+            if ($refusal !== null) {
+                return $refusal;
             }
 
             // Params: the query, and the JSON body of a request other than GET

@@ -101,11 +101,43 @@ final class PipelineTest
     }
 
     /**
-     * A page from `file://` still sends events, Sentry ones to `/api/{project}/envelope/` among them.
+     * Any site open in the browser of the developer. A POST of the pin needs no preflight.
      */
-    public function testIngestionTakesPageWithoutOrigin(): void
+    #[DataSet(['GET', '/api/events'])]
+    #[DataSet(['POST', '/api/event/0198c2d4-7a54-7b81-9b8e-3cf7c6c3a6b1/pin'])]
+    #[DataSet(['DELETE', '/api/events'])]
+    #[DataSet(['GET', '/api/binary/0198c2d4-7a54-7b81-9b8e-3cf7c6c3a6b1'])]
+    public function testUiRefusesPageOfAnotherOrigin(string $method, string $path): void
     {
-        $request = new ServerRequest('POST', '/api/1/envelope/', ['Origin' => 'null', 'Sec-Fetch-Site' => 'cross-site']);
+        $request = new ServerRequest($method, $path, ['Origin' => 'https://evil.test', 'Sec-Fetch-Site' => 'cross-site']);
+
+        $response = self::pipeline()->handle($request, static fn(): Response => new Response(418));
+
+        Assert::same($response->getStatusCode(), 403);
+        Assert::string((string) $response->getBody())->contains('"code":"origin_foreign"');
+    }
+
+    public function testUiApiAnswersItsOwnPage(): void
+    {
+        $request = new ServerRequest(
+            'DELETE',
+            'http://127.0.0.1:8000/api/events',
+            ['Origin' => 'http://127.0.0.1:8000', 'Sec-Fetch-Site' => 'same-origin'],
+        );
+
+        $response = self::pipeline()->handle($request, static fn(): Response => new Response(418));
+
+        Assert::same($response->getStatusCode(), 200);
+    }
+
+    /**
+     * Pages from `file://` and other sites still send events, Sentry ones to `/api/{project}/envelope/` among them.
+     */
+    #[DataSet(['null'])]
+    #[DataSet(['https://app.test'])]
+    public function testIngestionTakesPageOfAnyOrigin(string $origin): void
+    {
+        $request = new ServerRequest('POST', '/api/1/envelope/', ['Origin' => $origin, 'Sec-Fetch-Site' => 'cross-site']);
 
         $response = self::pipeline()->handle($request, static fn(): Response => new Response(418));
 

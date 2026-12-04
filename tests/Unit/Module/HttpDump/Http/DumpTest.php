@@ -51,6 +51,8 @@ final class DumpTest
         Assert::same($response->getStatusCode(), 200);
         Assert::string((string) $response->getBody())->contains('<form');
         Assert::same($frames, []);
+        // Its third-party script runs without the origin of the UI
+        Assert::same($response->getHeaderLine('Content-Security-Policy'), 'sandbox allow-forms allow-scripts');
     }
 
     public function testOtherRequestGoesOnPastDebugPage(): void

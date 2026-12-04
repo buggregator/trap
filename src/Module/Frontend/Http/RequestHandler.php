@@ -36,8 +36,9 @@ final class RequestHandler implements RequestHandlernterace
             return;
         }
 
-        if (NullOrigin::of($request)) {
-            HttpEmitter::emit($streamClient, NullOrigin::refuse());
+        $refusal = PageOrigin::refusal($request);
+        if ($refusal !== null) {
+            HttpEmitter::emit($streamClient, $refusal);
             return;
         }
 

@@ -11,6 +11,7 @@ use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * A test form at any path ending with `_debug`; the form posts to `_debug/bar`, which is dumped.
+ * The page loads a third-party script: the sandbox takes its origin, so the script can't call the UI API.
  *
  * @internal
  * @psalm-internal Buggregator\Trap
@@ -23,7 +24,10 @@ final class DebugPage implements Middleware
         if (\str_ends_with($request->getUri()->getPath(), '_debug')) {
             return new Response(
                 200,
-                ['Content-Type' => ['text/html; charset=UTF-8']],
+                [
+                    'Content-Type' => ['text/html; charset=UTF-8'],
+                    'Content-Security-Policy' => ['sandbox allow-forms allow-scripts'],
+                ],
                 <<<'HTML'
                     <!doctype html>
                     <html>

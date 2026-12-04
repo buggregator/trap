@@ -126,8 +126,9 @@ The debugger reads the variables and the source files of your application and, w
 code in it. Its API asks for no token, as the rest of the [web UI](web-ui.md), so it guards against the other pages
 open in your browser instead:
 
-- it answers only the UI of the same origin: `403 cross_site` for a request the browser marks with a
-  `Sec-Fetch-Site` other than `same-origin` or `none`, so also for another port of the same host;
+- it answers only the UI of the same origin: a page of another origin gets `403 origin_foreign`, as from the
+  [rest of the UI](web-ui.md), and a request without `Origin` that the browser marks with a `Sec-Fetch-Site` other
+  than `same-origin` or `none` gets `403 cross_site`, so also from another port of the same host;
 - changes (`POST`, `PUT`, `PATCH`) take `Content-Type: application/json` only (`415` otherwise), which a page of
   another origin can't send without a preflight, and the UI answers no preflight (it sends no CORS headers);
 - the WebSocket RPC of the UI can't reach it (`403 http_only`);
@@ -135,12 +136,11 @@ open in your browser instead:
 
 Anyone who reaches the port itself, such as from another machine, isn't stopped by these: keep the UI on a
 loopback host. Browsers send no `Sec-Fetch-Site` to an origin that is neither secure nor loopback, as plain HTTP
-on a LAN or Docker IP, and old Safari never sends it: there the check above doesn't apply.
+on a LAN or Docker IP, and old Safari never sends it: there only the `Origin` check applies.
 
-Known limits: the UI's WebSocket checks no `Origin` but `null`, so a page of any other origin can receive the `xdebug`
-channel events (sessions, files and lines, breakpoints, the agents' calls); Trap checks no `Host` header against
-DNS rebinding. Caught emails can't reach the debugger: the UI shows their HTML in a sandboxed frame, and
-`/api/smtp/{uuid}/html` and their inline files come with `Content-Security-Policy: sandbox`.
+Known limits: Trap checks no `Host` header against DNS rebinding. Caught emails can't reach the debugger: the UI
+shows their HTML in a sandboxed frame, and `/api/smtp/{uuid}/html` and their inline files come with
+`Content-Security-Policy: sandbox`.
 
 ## Web UI endpoints
 
@@ -152,5 +152,6 @@ Errors are `{"error", "code", "state"}` with an HTTP status; the codes: `not_pau
 `eval_disabled`, `eval_error` (an error of the expression, as a warning), `not_found`, `xdebug_error`,
 `source_unavailable` (the source at an exception break, with no such file on Trap's host), `timeout`, `session_live`,
 `bad_request`, and those of the
-[guards](#security): `cross_site`, `http_only`, `unsupported_media_type`. Changes come over the
+[guards](#security): `cross_site`, `http_only`, `unsupported_media_type`. A page of another origin or of none gets
+`{"code", "error"}` of the [web UI](web-ui.md) instead: `origin_foreign`, `origin_null`. Changes come over the
 `xdebug` WebSocket channel.
