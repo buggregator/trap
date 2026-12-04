@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.26.0](https://github.com/buggregator/trap/compare/1.25.0...1.26.0) (2026-12-04)
+
+
+### Features
+
+* **html:** keep a page on top of the web UI with `is_sticky`, and update it in place with `replace_key` in its JSON ([ff967bc](https://github.com/buggregator/trap/commit/ff967bcec71351706ca1ca6b5c53e050fcf3fa9c))
+* **mcp:** pin and unpin an event with `pin_event` ([#410](https://github.com/buggregator/trap/issues/410)) ([ff967bc](https://github.com/buggregator/trap/commit/ff967bcec71351706ca1ca6b5c53e050fcf3fa9c))
+* **profiler:** follow a directory of phpspy and reli-prof traces and update their profiles as they grow ([#404](https://github.com/buggregator/trap/issues/404)) ([a289972](https://github.com/buggregator/trap/commit/a2899729dc23bb3276900f4db38e0c1af9d11501))
+* **profiler:** measure the sampling period of a phpspy trace by the timestamps of `-d t` ([a289972](https://github.com/buggregator/trap/commit/a2899729dc23bb3276900f4db38e0c1af9d11501)), closes [#401](https://github.com/buggregator/trap/issues/401)
+* **server:** update a stored event in place by its replace key, and send `is_sticky` to the web UI ([#406](https://github.com/buggregator/trap/issues/406)) ([d536b50](https://github.com/buggregator/trap/commit/d536b508364cabe1f8b31a01dbed02d105b39791))
+* **ui:** update the web UI to buggregator/frontend 1.45.0 ([#405](https://github.com/buggregator/trap/issues/405)) ([35694dc](https://github.com/buggregator/trap/commit/35694dc329809782fac1bc8fd5becd8921281328))
+
+
+### Bug Fixes
+
+* **http-dump:** serve the `_debug` test form as a sandboxed page ([2d3f677](https://github.com/buggregator/trap/commit/2d3f67790b7f1cb88136074a826c20f8f8b6d778))
+* **ui:** refuse the web UI API, event files and WebSocket to pages of another origin ([#411](https://github.com/buggregator/trap/issues/411)) ([2d3f677](https://github.com/buggregator/trap/commit/2d3f67790b7f1cb88136074a826c20f8f8b6d778))
+
 ## [1.25.0](https://github.com/buggregator/trap/compare/1.24.0...1.25.0) (2026-11-27)
 
 
