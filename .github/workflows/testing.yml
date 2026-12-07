@@ -29,6 +29,37 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  compression:
+    name: Content codings (PHP 8.4, ext-brotli, ext-zstd)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📦 Check out the codebase
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 🛠️ Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sockets, zlib, brotli, zstd
+          ini-values: error_reporting=E_ALL
+          coverage: none
+        env:
+          fail-fast: true
+
+      - name: 📥 Install dependencies with composer
+        uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda  # 4.0.0
+        with:
+          dependency-versions: locked
+
+      # The tests of br and zstd fail rather than skip without the extensions
+      - name: 🧪 Run the content coding tests
+        run: vendor/bin/testo --path=tests/Unit/Server/Traffic --path=tests/Unit/Support
+        env:
+          TRAP_TEST_COMPRESSION: '1'
+
   acceptance-windows:
     name: Acceptance (PHP 8.4, windows-latest)
     timeout-minutes: 10

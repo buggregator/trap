@@ -1,0 +1,25 @@
+<?php
+
+// Signatures of the optional ext-brotli and ext-zstd decompressors used by the server, for static analysis only.
+
+namespace Brotli\UnCompress {
+    final class Context {}
+}
+
+namespace Zstd\UnCompress {
+    final class Context {}
+}
+
+namespace {
+    const BROTLI_PROCESS = 0;
+    const BROTLI_FLUSH = 1;
+    const BROTLI_FINISH = 2;
+
+    function brotli_uncompress_init(?string $dict = null): Brotli\UnCompress\Context|false {}
+
+    function brotli_uncompress_add(Brotli\UnCompress\Context $context, string $data, int $mode = BROTLI_FLUSH): string|false {}
+
+    function zstd_uncompress_init(?string $dict = null): Zstd\UnCompress\Context|false {}
+
+    function zstd_uncompress_add(Zstd\UnCompress\Context $context, string $data): string|false {}
+}

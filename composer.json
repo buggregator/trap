@@ -77,13 +77,15 @@
         "testo/testo": "^0.10.56"
     },
     "suggest": {
+        "ext-brotli": "To accept HTTP request bodies with Content-Encoding: br, as sentry-python sends with brotli installed",
         "ext-excimer": "To profile code with trap()::profile() using the Excimer sampling profiler",
         "ext-openssl": "To accept TLS connections (HTTPS, SMTPS, STARTTLS) and to connect over TLS",
         "ext-simplexml": "To load trap.xml and to run the Xdebug debugger",
         "ext-spx": "To profile code with trap()::profile() using the SPX profiler",
         "ext-tideways_xhprof": "To profile code with trap()::profile() using XHProf",
         "ext-xhprof": "To profile code with trap()::profile() using XHProf",
-        "ext-zlib": "To accept gzip-compressed HTTP request bodies and profiles",
+        "ext-zlib": "To accept gzip- and deflate-compressed HTTP request bodies and profiles",
+        "ext-zstd": "To accept HTTP request bodies with Content-Encoding: zstd",
         "google/protobuf": "To receive OpenTelemetry traces encoded as OTLP/HTTP protobuf (with open-telemetry/gen-otlp-protobuf)",
         "llm/skills": "To install the `trap` AI-agent skill into your project: debugging, profiling and the MCP tools",
         "open-telemetry/gen-otlp-protobuf": "To receive OpenTelemetry traces encoded as OTLP/HTTP protobuf",

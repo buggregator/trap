@@ -36,6 +36,7 @@
     </projectFiles>
     <stubs>
         <file name="tests/Stubs/profilers.phpstub"/>
+        <file name="tests/Stubs/compression.phpstub"/>
     </stubs>
     <forbiddenFunctions>
         <function name="dd"/>

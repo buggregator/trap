@@ -17,6 +17,7 @@ use Buggregator\Trap\Server\Bootstrap;
 use Buggregator\Trap\Server\Config\SocketServer;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
+use Buggregator\Trap\Server\Handler\Http\Middleware\UndecodedBodyGuard;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Buffer;
@@ -326,7 +327,12 @@ final class ApplicationTest
             $handlers = self::read(self::read($dispatcher, 'pipeline'), 'middlewares');
             $last = \array_pop($handlers);
             \assert($last instanceof MiddlewareHandler);
-            $pipelines[] = [$handlers, self::read(self::read($last, 'pipeline'), 'middlewares')];
+            $pipelines[] = [$handlers, \array_map(
+                static fn(object $middleware): object => $middleware instanceof UndecodedBodyGuard
+                    ? self::read($middleware, 'middleware')
+                    : $middleware,
+                self::read(self::read($last, 'pipeline'), 'middlewares'),
+            )];
         }
 
         return $pipelines;

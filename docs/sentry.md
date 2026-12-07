@@ -237,4 +237,9 @@ it, a field left out keeps its value and a field sent as `null` gets its default
 ## Notes
 
 - An envelope or event body may be up to 2 MB; a bigger one gets `413`.
+- A compressed envelope is decoded: `gzip` and `deflate` with ext-zlib, `br` with ext-brotli, `zstd` with ext-zstd.
+  sentry-python sends `br` when the `brotli` package is installed: without ext-brotli in Trap's PHP the envelope
+  gets `415` and the SDK logs it; install ext-brotli or set
+  `_experiments={"transport_compression_algo": "gzip"}` in `sentry_sdk.init()`. Any other coding gets `415` too,
+  and a compressed body that is corrupted or cut short gets `400`.
 - An event Trap can't parse is dropped, and a warning in the console tells why.

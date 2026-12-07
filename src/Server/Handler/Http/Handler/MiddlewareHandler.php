@@ -7,8 +7,11 @@ namespace Buggregator\Trap\Server\Handler\Http\Handler;
 use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Handler\Http\Emitter as HttpEmitter;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
+use Buggregator\Trap\Server\Handler\Http\Middleware\UndecodedBodyGuard;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
+use Buggregator\Trap\Server\Handler\Http\TakesUndecodedBody;
 use Buggregator\Trap\Server\Handler\Pipeline;
+use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Traffic\StreamClient;
 use Nyholm\Psr7\Response;
@@ -31,12 +34,22 @@ final class MiddlewareHandler implements RequestHandler
 
     /**
      * @param iterable<array-key, Middleware> $middlewares
+     * @param Logger|null $logger Tells of the requests {@see UndecodedBodyGuard} rejects.
      */
     public function __construct(
         iterable $middlewares = [],
+        ?Logger $logger = null,
     ) {
+        /** @var list<Middleware> $guarded */
+        $guarded = [];
+        foreach ($middlewares as $middleware) {
+            $guarded[] = $middleware instanceof TakesUndecodedBody
+                ? $middleware
+                : new UndecodedBodyGuard($middleware, $logger);
+        }
+
         $this->pipeline = Pipeline::build(
-            $middlewares,
+            $guarded,
             /** @see Middleware::handle() */
             'handle',
             static fn(): ResponseInterface => new Response(404),

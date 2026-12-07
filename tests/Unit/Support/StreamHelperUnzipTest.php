@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Support;
 
+use Buggregator\Trap\Support\Stream\DecodingFailed;
 use Buggregator\Trap\Support\StreamHelper;
 use Buggregator\Trap\Tests\Unit\FiberTrait;
 use Nyholm\Psr7\ServerRequest;
@@ -11,6 +12,7 @@ use Nyholm\Psr7\Stream;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
+use Testo\Expect;
 use Testo\Test;
 
 #[Covers(StreamHelper::class)]
@@ -39,7 +41,7 @@ final class StreamHelperUnzipTest
     public function testSuspendsBetweenChunks(): void
     {
         $request = (new ServerRequest('POST', '/'))->withBody(Stream::create(\gzencode(\random_bytes(300 * 1024))));
-        $fiber = new \Fiber(static fn() => StreamHelper::unzipBody($request));
+        $fiber = new \Fiber(static fn() => StreamHelper::decodeBody($request, 'gzip'));
 
         $fiber->start();
 
@@ -47,32 +49,42 @@ final class StreamHelperUnzipTest
     }
 
     #[Test]
-    public function testCorruptedBodyBecomesEmpty(): void
+    public function testCorruptedBodyFails(): never
     {
-        Assert::same($this->unzip("\x1f\x8b\x08\x00garbage"), '');
+        Expect::exception(DecodingFailed::class)->withMessage('The request body is not valid gzip data.');
+
+        $this->unzip("\x1f\x8b\x07\x00garbage");
     }
 
     #[Test]
-    public function testTruncatedBodyKeepsInflatedPart(): void
+    public function testTruncatedBodyFails(): never
     {
-        $body = \str_repeat('abc', 10_000);
-        $gzip = \gzencode($body);
+        $gzip = \gzencode(\str_repeat('abc', 10_000));
 
-        $inflated = $this->unzip(\substr($gzip, 0, \intdiv(\strlen($gzip), 2)));
+        Expect::exception(DecodingFailed::class)
+            ->withMessage('The request body ends before the end of its gzip data.');
 
-        Assert::true(\str_starts_with($body, $inflated));
+        $this->unzip(\substr($gzip, 0, \intdiv(\strlen($gzip), 2)));
     }
 
     #[Test]
-    public function testIgnoresDataAfterGzipEnd(): void
+    public function testDataAfterGzipEndThatIsNoMemberFails(): never
     {
-        Assert::same($this->unzip(\gzencode('hello') . 'trailing'), 'hello');
+        Expect::exception(DecodingFailed::class)->withMessage('The request body is not valid gzip data.');
+
+        $this->unzip(\gzencode('hello') . 'trailing');
+    }
+
+    #[Test]
+    public function testInflatesEveryMember(): void
+    {
+        Assert::same($this->unzip(\gzencode('hello, ') . \gzencode('') . \gzencode('world')), 'hello, world');
     }
 
     private function unzip(string $gzip): string
     {
         $request = (new ServerRequest('POST', '/'))->withBody(Stream::create($gzip));
 
-        return (string) $this->runInFiber(static fn() => StreamHelper::unzipBody($request))->getBody();
+        return (string) $this->runInFiber(static fn() => StreamHelper::decodeBody($request, 'gzip'))->getBody();
     }
 }

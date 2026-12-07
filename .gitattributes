@@ -14,6 +14,7 @@
 *.png binary
 *.webp binary
 *.woff2 binary
+*.zst binary
 
 # Snapshots compared byte by byte, whatever `core.autocrlf` says.
 /tests/Stub/otlp-render/*.txt text eol=lf

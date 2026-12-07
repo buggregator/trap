@@ -6,12 +6,18 @@ namespace Buggregator\Trap\Tests\Unit\Server\Traffic\Dispatcher;
 
 use Buggregator\Trap\Module\HttpDump\Frame as HttpFrame;
 use Buggregator\Trap\Module\HttpDump\Http\Dump;
+use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
+use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Traffic\Dispatcher\Http;
 use Buggregator\Trap\Server\Traffic\StreamClient;
+use Buggregator\Trap\Support\StreamHelper;
 use Buggregator\Trap\Test\Mock\StreamClientMock;
+use Nyholm\Psr7\Response;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataProvider;
@@ -239,6 +245,56 @@ final class HttpTest
             ->contains('The chunked request body is larger than 4 bytes.');
     }
 
+    public function testUndecodableBodyIsDumpedAsSent(): void
+    {
+        $stream = $this->createStream(
+            "POST /hooks/push HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Encoding: aes128gcm\r\n",
+            "Content-Length: 4\r\n",
+            "\r\n",
+            "\x01\x02\x03\x04",
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()]), $stream);
+
+        Assert::count($frames, 1);
+        Assert::instanceOf($frames[0], HttpFrame::class);
+        Assert::same((string) $frames[0]->request->getBody(), "\x01\x02\x03\x04");
+        Assert::same($frames[0]->request->getHeaderLine('Content-Encoding'), 'aes128gcm');
+        Assert::string($this->sent)->startsWith('HTTP/1.1 404');
+    }
+
+    public function testUndecodableBodyTakenByAModuleIsAnsweredWith415(): void
+    {
+        $output = new BufferedOutput();
+        $stream = $this->createStream(
+            "POST /api/1/envelope/ HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Encoding: compress\r\n",
+            "Content-Length: 4\r\n",
+            "\r\n",
+            'abcd',
+        );
+        $module = new class implements Middleware {
+            public function handle(ServerRequestInterface $request, callable $next): ResponseInterface
+            {
+                \Fiber::suspend(new HttpFrame($request, new \DateTimeImmutable()));
+                return new Response(200);
+            }
+        };
+
+        $frames = $this->dispatch(new Http([$module, new Dump()], logger: new Logger($output)), $stream);
+
+        Assert::same($frames, []);
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 415')
+            ->contains("\r\nAccept-Encoding: " . (\implode(', ', StreamHelper::decodableCodings()) ?: 'identity') . "\r\n")
+            ->endsWith('The request body is in the content coding `compress`, which Trap does not decode.');
+        Assert::string($output->fetch())
+            ->contains('HTTP: request rejected with 415: The request body is in the content coding');
+    }
+
     public function testContentLengthPastLimitIsAnsweredWith413AndClosed(): void
     {
         $stream = $this->createStream(
@@ -343,6 +399,116 @@ final class HttpTest
         Assert::count($frames, 1);
         Assert::instanceOf($frames[0], HttpFrame::class);
         Assert::same((string) $frames[0]->request->getBody(), 'abcd');
+    }
+
+    /**
+     * Refused before the body is read; the body that follows is read and dropped, not left to reset the connection.
+     */
+    public function testUnknownTransferCodingIsAnsweredWith501EvenForTheDump(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Transfer-Encoding: compress, chunked\r\n",
+            "\r\n",
+            "3\r\nabc\r\n0\r\n\r\n",
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()]), $stream);
+
+        Assert::same($frames, []);
+        Assert::true($stream->isDisconnected());
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 501')
+            ->contains("\r\nConnection: close\r\n")
+            ->notContains('Accept-Encoding')
+            ->endsWith('The request is in the transfer coding `compress`, which Trap does not implement.');
+        Assert::same($stream->getData(), '');
+    }
+
+    public function testTransferCodingWithoutChunkedIsAnsweredWith400(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Transfer-Encoding: gzip\r\n",
+            "Content-Length: 3\r\n",
+            "\r\n",
+            'abc',
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()]), $stream);
+
+        Assert::same($frames, []);
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 400')
+            ->contains("\r\nConnection: close\r\n")
+            ->endsWith('Invalid transfer coding.');
+        Assert::same($stream->getData(), '');
+    }
+
+    public function testCorruptedGzipBodyIsAnsweredWith400(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Encoding: gzip\r\n",
+            "Content-Length: 10\r\n",
+            "\r\n",
+            'plain text',
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()]), $stream);
+
+        Assert::same($frames, []);
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 400')
+            ->contains("\r\nConnection: close\r\n")
+            ->endsWith('The request body is not valid gzip data.');
+    }
+
+    /**
+     * The corrupt body is read whole before the answer: nothing is left to drop, so the connection closes at once.
+     */
+    public function testCorruptedBodyAnswerDoesNotWaitForMore(): void
+    {
+        // A client that neither sends nor closes after the answer
+        $stream = StreamClientMock::createFromGenerator((function (): \Generator {
+            $got = yield "POST /foo HTTP/1.1\r\nHost: localhost\r\nContent-Encoding: gzip\r\nContent-Length: 10\r\n\r\n"
+                . 'plain text';
+            while (\is_string($got)) {
+                $this->sent .= $got;
+                $got = yield '';
+            }
+        })());
+
+        $start = \microtime(true);
+        $frames = $this->dispatch(new Http([new Dump()], discardSeconds: 5.0), $stream);
+
+        Assert::same($frames, []);
+        Assert::string($this->sent)->startsWith('HTTP/1.1 400');
+        Assert::float(\microtime(true) - $start)->lessThan(1.0);
+    }
+
+    public function testDeflateBodyDecodedPastTheLimitIsAnsweredWith413(): void
+    {
+        $deflate = (string) \gzcompress(\str_repeat('a', 100));
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Encoding: deflate\r\n",
+            'Content-Length: ' . \strlen($deflate) . "\r\n",
+            "\r\n",
+            $deflate,
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()], maxBodySize: 64), $stream);
+
+        Assert::same($frames, []);
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 413')
+            ->contains("\r\nConnection: close\r\n")
+            ->endsWith('The request body decodes to more than 64 bytes. The limit is set with TRAP_HTTP_MAX_BODY_SIZE.');
     }
 
     public function testBrokenChunkedFramingIsAnsweredWith400(): void
