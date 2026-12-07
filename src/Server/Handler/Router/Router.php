@@ -438,7 +438,8 @@ final class Router
                     $filteredArgs[$name] = self::convertQueryParam($param, $params, $queryParam->name);
                     continue;
                 }
-                if (isset($args[$name])) {
+                // A null given reaches the method, not the default: a parameter that takes no null refuses it
+                if (\array_key_exists($name, $args)) {
                     /** @psalm-suppress MixedAssignment */
                     $filteredArgs[$name] = $args[$name];
                 }

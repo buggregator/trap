@@ -59,13 +59,13 @@ final class Router implements Middleware
             // Params: the query, and the JSON body of a request other than GET
             $params = $request->getQueryParams();
             if ($method !== Method::Get) {
-                try {
-                    /** @var mixed $body */
-                    $body = Json::decode((string) $request->getBody());
-                    \is_array($body) and $params = [...$params, ...$body];
-                } catch (\Throwable) {
-                    // No JSON body
+                $body = self::bodyFields($request);
+                if ($body === null) {
+                    // Not ignored: with its filters lost, a delete of some events deletes all
+                    return self::badRequest('The body must be a JSON object.');
                 }
+
+                $params = [...$params, ...$body];
             }
 
             // Last, so a body or query field of the name can't stand for it
@@ -87,11 +87,7 @@ final class Router implements Middleware
             );
         } catch (\Throwable $e) {
             if (isset($method) && BadRouteArgument::isOf($e, $this->router->resolve($method, (string) $request->getUri()))) {
-                return new Response(
-                    400,
-                    ['Content-Type' => 'application/json', 'Cache-Control' => 'no-cache'],
-                    Json::encode(new Error($e->getMessage(), 400)),
-                );
+                return self::badRequest($e->getMessage());
             }
 
             $this->logger->exception($e);
@@ -105,5 +101,39 @@ final class Router implements Middleware
                 Json::encode(['error' => $e->getMessage()]),
             );
         }
+    }
+
+    /**
+     * The fields of the JSON object in the body: none for an empty body, null for a body of anything else.
+     */
+    private static function bodyFields(ServerRequestInterface $request): ?array
+    {
+        $body = \trim((string) $request->getBody());
+        if ($body === '') {
+            return [];
+        }
+
+        // Decoded to an array, `[]` would pass for `{}`
+        if (!\str_starts_with($body, '{')) {
+            return null;
+        }
+
+        try {
+            /** @var mixed $fields */
+            $fields = Json::decode($body);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        return \is_array($fields) ? $fields : null;
+    }
+
+    private static function badRequest(string $message): ResponseInterface
+    {
+        return new Response(
+            400,
+            ['Content-Type' => 'application/json', 'Cache-Control' => 'no-cache'],
+            Json::encode(new Error($message, 400)),
+        );
     }
 }
