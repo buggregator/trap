@@ -122,7 +122,10 @@ final class Service
     }
 
     /**
-     * @param array $uuids Events to delete; when empty, the events of the type and the project are deleted.
+     * A value it can't read answers 400 and deletes nothing: read as absent, it would widen the delete.
+     *
+     * @param array|\stdClass $uuids Events to delete, a non-empty list of strings; when not given, the events
+     *        of the type and the project are deleted.
      * @param string|null $type Event type; any when null.
      * @param string|null $project Project key; any when null.
      * @param mixed $keep_pinned Whether the pinned events stay; the UI sends a JSON boolean.
@@ -134,28 +137,33 @@ final class Service
         AssertFail(Method::Delete, 'api/events/'),
         AssertFail(Method::Delete, 'api/event'),]
     public function eventsDelete(
-        array $uuids = [],
+        // Not `[]`: an empty list given must not read as no list. A request can't give an object, its JSON
+        // objects decode to arrays.
+        array|\stdClass $uuids = new \stdClass(),
         ?string $type = null,
         ?string $project = null,
         mixed $keep_pinned = false,
-    ): Success {
-        if ($uuids !== []) {
+    ): Success|Error {
+        if (\is_array($uuids)) {
+            if ($uuids === [] || !\array_is_list($uuids) || \array_filter($uuids, static fn(mixed $uuid): bool => !\is_string($uuid)) !== []) {
+                return new Error('uuids: a non-empty list of event UUIDs', 400);
+            }
+
+            /** @var list<string> $uuids */
             $this->debug('Delete %s events', (string) \count($uuids));
-            try {
-                foreach ($uuids as $uuid) {
-                    \is_string($uuid) or throw new \InvalidArgumentException('UUID must be a string');
-                    $event = $this->event($uuid);
-                    $event === null or $this->eventsStorage->delete($event->uuid);
-                }
-            } catch (\Throwable $e) {
-                $this->logger->exception($e);
-                return new Success(code: 400, status: false);
+            foreach ($uuids as $uuid) {
+                $event = $this->event($uuid);
+                $event === null or $this->eventsStorage->delete($event->uuid);
             }
 
             return new Success();
         }
 
-        $keepPinned = \filter_var($keep_pinned, \FILTER_VALIDATE_BOOL);
+        $keepPinned = $keep_pinned === null ? null : \filter_var($keep_pinned, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE);
+        if ($keepPinned === null) {
+            return new Error('keep_pinned: a boolean', 400);
+        }
+
         $type === '' and $type = null;
         $project === '' and $project = null;
 

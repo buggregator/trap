@@ -38,15 +38,19 @@ final class RPC
             return null;
         }
 
-        $data = isset($message['data']) && \is_array($message['data']) ? $message['data'] : [];
+        /** @var mixed $data */
+        $data = $message['data'] ?? [];
         [$verb, $path] = \explode(':', $method, 2) + [1 => ''];
         $httpMethod = Method::tryFrom(\strtoupper($verb));
 
         try {
             /** @var mixed $result */
-            $result = $httpMethod === null
-                ? new Error(\sprintf('RPC method `%s` is not `{verb}:{path}`.', $method), 400)
-                : $this->call($httpMethod, $path, $data);
+            $result = match (true) {
+                $httpMethod === null => new Error(\sprintf('RPC method `%s` is not `{verb}:{path}`.', $method), 400),
+                // Not ignored: with its filters lost, a delete of some events deletes all
+                !\is_array($data) || $data !== [] && \array_is_list($data) => new Error('RPC data must be a JSON object.', 400),
+                default => $this->call($httpMethod, $path, $data),
+            };
         } catch (\Throwable $e) {
             \assert($httpMethod !== null);
             if (BadRouteArgument::isOf($e, $this->router->resolve($httpMethod, $path))) {

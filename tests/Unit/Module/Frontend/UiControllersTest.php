@@ -50,6 +50,7 @@ use Nyholm\Psr7\UploadedFile;
 use Psr\Http\Message\ResponseInterface;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(UiControllers::class)]
@@ -396,6 +397,85 @@ final class UiControllersTest
         );
     }
 
+    /**
+     * A delete with its filters lost would delete every event, the pinned ones too.
+     */
+    #[DataSet(['{"uuids":["0a1a"'], 'malformed')]
+    #[DataSet(['[1,2]'], 'list')]
+    #[DataSet(['[]'], 'empty list')]
+    #[DataSet(['"0a1a"'], 'string')]
+    #[DataSet(['5'], 'number')]
+    #[DataSet(['{"uuids":"0a1a"}'], 'uuids of a string')]
+    #[DataSet(['{"uuids":["0a1a",5]}'], 'uuids of a number')]
+    #[DataSet(['{"uuids":{"a":"0a1a"}}'], 'uuids of an object')]
+    #[DataSet(['{"uuids":null}'], 'uuids of null')]
+    #[DataSet(['{"uuids":[]}'], 'uuids of an empty list')]
+    #[DataSet(['{"uuids":{}}'], 'uuids of an empty object')]
+    #[DataSet(['{"keep_pinned":null}'], 'keep_pinned of null')]
+    #[DataSet(['{"keep_pinned":"maybe"}'], 'keep_pinned of a word')]
+    public function testDeleteOfBadBodyIsBadRequestAndDeletesNothing(string $body): void
+    {
+        $container = self::twoEvents();
+
+        $response = $container->get(Pipeline::class)->handle(
+            new ServerRequest('DELETE', '/api/events', ['Content-Type' => 'application/json'], $body),
+            static fn(): Response => new Response(418),
+        );
+
+        Assert::same($response->getStatusCode(), 400);
+        Assert::count($container->get(EventStore::class), 2);
+    }
+
+    #[DataSet([''], 'no body')]
+    #[DataSet([" \n"], 'blank')]
+    #[DataSet(['{}'], 'empty object')]
+    public function testDeleteOfEmptyBodyDeletesAll(string $body): void
+    {
+        $container = self::twoEvents();
+        $container->get(EventStore::class)->pin('0a1a');
+
+        $response = $container->get(Pipeline::class)->handle(
+            new ServerRequest('DELETE', '/api/events', [], $body),
+            static fn(): Response => new Response(418),
+        );
+
+        Assert::same($response->getStatusCode(), 200);
+        Assert::count($container->get(EventStore::class), 0);
+    }
+
+    #[DataSet(['0a1a'], 'string')]
+    #[DataSet([5], 'number')]
+    #[DataSet([['0a1a']], 'list')]
+    #[DataSet([['uuids' => '0a1a']], 'uuids of a string')]
+    #[DataSet([['uuids' => ['0a1a', 5]]], 'uuids of a number')]
+    #[DataSet([['uuids' => ['a' => '0a1a']]], 'uuids of an object')]
+    #[DataSet([['uuids' => null]], 'uuids of null')]
+    #[DataSet([['uuids' => []]], 'uuids of an empty list or object')]
+    #[DataSet([['keep_pinned' => null]], 'keep_pinned of null')]
+    public function testRpcDeleteOfBadDataIsBadRequestAndDeletesNothing(mixed $data): void
+    {
+        $container = self::twoEvents();
+
+        $rpc = $container->get(RPC::class)->handleMessage(['method' => 'delete:api/events', 'data' => $data]);
+
+        Assert::same(self::json($rpc)['data']['code'], 400);
+        Assert::count($container->get(EventStore::class), 2);
+    }
+
+    #[DataSet([null], 'null')]
+    #[DataSet([[]], 'empty')]
+    public function testRpcDeleteOfNoDataDeletesAll(mixed $data): void
+    {
+        $container = self::twoEvents();
+
+        $rpc = $container->get(RPC::class)->handleMessage(['method' => 'delete:api/events', 'data' => $data]);
+        $absent = $container->get(RPC::class)->handleMessage(['method' => 'delete:api/events']);
+
+        Assert::same(self::json($rpc)['data']['code'], 200);
+        Assert::same(self::json($absent)['data']['code'], 200);
+        Assert::count($container->get(EventStore::class), 0);
+    }
+
     public function testMissingEventIsNotFoundOverHttp(): void
     {
         $response = self::get(new ObjectContainer(), '/api/event/0145a0e0-0b1a');
@@ -434,6 +514,18 @@ final class UiControllersTest
             new ServerRequest('GET', $uri),
             static fn(): Response => new Response(404),
         );
+    }
+
+    /**
+     * @return ObjectContainer Its store has the events `0a1a` and `0b1b`.
+     */
+    private static function twoEvents(): ObjectContainer
+    {
+        $container = new ObjectContainer();
+        $container->get(EventStore::class)->add(new Event('0a1a', 'smtp', [], 1.0));
+        $container->get(EventStore::class)->add(new Event('0b1b', 'smtp', [], 2.0));
+
+        return $container;
     }
 
     private static function profilerEvent(): Event
