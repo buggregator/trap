@@ -413,6 +413,8 @@ final class UiControllersTest
     #[DataSet(['{"uuids":{}}'], 'uuids of an empty object')]
     #[DataSet(['{"keep_pinned":null}'], 'keep_pinned of null')]
     #[DataSet(['{"keep_pinned":"maybe"}'], 'keep_pinned of a word')]
+    #[DataSet(['{"keep_pinned":""}'], 'keep_pinned of an empty string')]
+    #[DataSet(['{"keep_pinned":" "}'], 'keep_pinned of a blank string')]
     public function testDeleteOfBadBodyIsBadRequestAndDeletesNothing(string $body): void
     {
         $container = self::twoEvents();
@@ -452,6 +454,8 @@ final class UiControllersTest
     #[DataSet([['uuids' => null]], 'uuids of null')]
     #[DataSet([['uuids' => []]], 'uuids of an empty list or object')]
     #[DataSet([['keep_pinned' => null]], 'keep_pinned of null')]
+    #[DataSet([['keep_pinned' => 'maybe']], 'keep_pinned of a word')]
+    #[DataSet([['keep_pinned' => '']], 'keep_pinned of an empty string')]
     public function testRpcDeleteOfBadDataIsBadRequestAndDeletesNothing(mixed $data): void
     {
         $container = self::twoEvents();

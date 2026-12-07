@@ -159,7 +159,10 @@ final class Service
             return new Success();
         }
 
-        $keepPinned = $keep_pinned === null ? null : \filter_var($keep_pinned, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE);
+        // FILTER_VALIDATE_BOOL reads a blank string as false
+        $keepPinned = $keep_pinned === null || (\is_string($keep_pinned) && \trim($keep_pinned) === '')
+            ? null
+            : \filter_var($keep_pinned, \FILTER_VALIDATE_BOOL, \FILTER_NULL_ON_FAILURE);
         if ($keepPinned === null) {
             return new Error('keep_pinned: a boolean', 400);
         }
