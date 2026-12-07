@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.45.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.46.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -97,8 +97,8 @@ one, as in Buggregator Server 2.17: a state reported every few seconds stays one
   the JSON body of an [HTML page](html.md) (the header wins); `replace_key` in `context`, `extra` or at the top of
   a Monolog record; the `replace_key` tag of a Sentry event (it wins over the header). A key is trimmed and cut to
   200 bytes. `dump()` and `trap()` dumps have no place for one.
-- The updated event keeps its ID, its pin and its stickiness; an open UI keeps its card in place and marks it
-  «live», and a reload lists it by its new time. The payload, the time and the files of the event (attachments,
+- The updated event keeps its ID, its pin and its stickiness; an open UI keeps its card in place with the new
+  content, a Monolog record's text too, and marks it «live», and a reload lists it by its new time. The payload, the time and the files of the event (attachments,
   Xdebug trace files) are the new ones. The ID the new event came with leads to the same event, so the links in
   its payload work and the next requests of a Ray client add to it; they don't change its key.
 - `"is_sticky": true` at the top of a Monolog record, a Ray request, a Sentry event or the JSON body of an HTML page
