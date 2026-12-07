@@ -61,7 +61,7 @@ final class StreamClientMock implements StreamClient
         do {
             \Fiber::suspend();
             $this->fetchFromGenerator();
-        } while (!$this->disconnected && $this->queue->count() === $before);
+        } while (!$this->isDisconnected() && $this->queue->count() === $before && $timer?->isReady() !== true);
     }
 
     public function sendData(string $data): bool

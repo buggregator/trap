@@ -96,6 +96,11 @@ final class ConnectionPool implements \IteratorAggregate, Processable
      */
     public function publish(string $channel, mixed $data): void
     {
+        // Without a client the encoding is waste, and it holds a few copies of a large event in memory at once
+        if ($this->subs === []) {
+            return;
+        }
+
         $pub = $this->packPayload(Json::encode(['push' => ['channel' => $channel, 'pub' => ['data' => $data]]]));
         $subscribe = $this->packPayload(Json::encode(['push' => ['channel' => $channel, 'subscribe' => (object) []]]));
 

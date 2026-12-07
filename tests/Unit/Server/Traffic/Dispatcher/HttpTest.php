@@ -137,14 +137,14 @@ final class HttpTest
                 yield from $next($streamClient, $request);
             }
         };
-        $dispatcher = new Http([new Dump()], [$handler], maxInflatedBodySize: 1024);
+        $dispatcher = new Http([new Dump()], [$handler], maxBodySize: 1024);
 
         $frames = $this->dispatch($dispatcher, $this->createGzipPostStream(\str_repeat('a', 1025)));
 
         Assert::same($frames, []);
         Assert::false($handler->called);
         Assert::string($this->sent)->startsWith('HTTP/1.1 413');
-        Assert::string($this->sent)->contains('more than 1024 bytes. The limit is set with TRAP_HTTP_MAX_INFLATED_SIZE.');
+        Assert::string($this->sent)->contains('more than 1024 bytes. The limit is set with TRAP_HTTP_MAX_BODY_SIZE.');
     }
 
     public function testUnparsableTargetIsAnsweredWith400WithoutQuotingIt(): void
@@ -193,7 +193,7 @@ final class HttpTest
 
     public function testGzipBodyWithinLimitReachesMiddlewaresInflated(): void
     {
-        $dispatcher = new Http([new Dump()], maxInflatedBodySize: 1024);
+        $dispatcher = new Http([new Dump()], maxBodySize: 1024);
 
         $frames = $this->dispatch($dispatcher, $this->createGzipPostStream($body = \str_repeat('a', 1024)));
 
@@ -206,7 +206,7 @@ final class HttpTest
     #[DataSet([-1], 'negative')]
     public function testNonPositiveGzipBodyLimitFallsBackToDefault(int $limit): void
     {
-        $dispatcher = new Http([new Dump()], maxInflatedBodySize: $limit);
+        $dispatcher = new Http([new Dump()], maxBodySize: $limit);
 
         $frames = $this->dispatch($dispatcher, $this->createGzipPostStream($body = \str_repeat('a', 1024)));
 
@@ -229,7 +229,7 @@ final class HttpTest
 
     public function testChunkedBodyPastLimitIsAnsweredWith413(): void
     {
-        $dispatcher = new Http([new Dump()], maxInflatedBodySize: 4);
+        $dispatcher = new Http([new Dump()], maxBodySize: 4);
 
         $frames = $this->dispatch($dispatcher, $this->createChunkedPostStream("5\r\nabcde\r\n0\r\n\r\n"));
 
@@ -237,6 +237,112 @@ final class HttpTest
         Assert::string($this->sent)
             ->startsWith('HTTP/1.1 413')
             ->contains('The chunked request body is larger than 4 bytes.');
+    }
+
+    public function testContentLengthPastLimitIsAnsweredWith413AndClosed(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Length: 5\r\n",
+            "\r\n",
+            'abcde',
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()], maxBodySize: 4), $stream);
+
+        Assert::same($frames, []);
+        Assert::true($stream->isDisconnected());
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 413')
+            ->contains("\r\nConnection: close\r\n")
+            ->endsWith('The request body is larger than 4 bytes. The limit is set with TRAP_HTTP_MAX_BODY_SIZE.');
+    }
+
+    /**
+     * A client that sends the whole body before it reads gets the 413: the connection isn't closed on
+     * unread data, which would reset it.
+     */
+    public function testRefusedBodyIsReadToItsLengthBeforeClosing(): void
+    {
+        $left = ['abc', 'def', 'ghij', 'next request'];
+        $stream = StreamClientMock::createFromGenerator((function () use (&$left): \Generator {
+            $this->sent .= (string) yield "POST /foo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n";
+            while ($left !== []) {
+                $got = yield \array_shift($left);
+                if (!\is_string($got)) {
+                    return;
+                }
+                $this->sent .= $got;
+            }
+        })());
+
+        $frames = $this->dispatch(new Http([new Dump()], maxBodySize: 4), $stream);
+
+        Assert::same($frames, []);
+        Assert::true($stream->isDisconnected());
+        Assert::string($this->sent)->startsWith('HTTP/1.1 413');
+        // Read to the declared length, and no further: the mock may have queued the rest without it being read
+        Assert::same($stream->getData() . \implode('', $left), 'next request');
+    }
+
+    /**
+     * A client may declare any length and send nothing: the connection is closed after the time budget.
+     */
+    public function testRefusedBodyIsReadForLimitedTime(): void
+    {
+        // A client that neither sends nor closes after the answer
+        $stream = StreamClientMock::createFromGenerator((function (): \Generator {
+            $got = yield "POST /foo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n";
+            while (\is_string($got)) {
+                $this->sent .= $got;
+                $got = yield '';
+            }
+        })());
+
+        $start = \microtime(true);
+        $frames = $this->dispatch(new Http([new Dump()], maxBodySize: 4, discardSeconds: 0.05), $stream);
+
+        Assert::same($frames, []);
+        Assert::true($stream->isDisconnected());
+        Assert::string($this->sent)->startsWith('HTTP/1.1 413');
+        Assert::float(\microtime(true) - $start)->greaterThanOrEqual(0.05)->lessThan(1.0);
+    }
+
+    public function testBodyOfInvalidRequestIsReadBeforeClosing(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3, 3\r\n\r\n",
+            'abc',
+            'def',
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()]), $stream);
+
+        Assert::same($frames, []);
+        Assert::true($stream->isDisconnected());
+        Assert::string($this->sent)
+            ->startsWith('HTTP/1.1 400')
+            ->contains("\r\nConnection: close\r\n")
+            ->endsWith('Invalid Content-Length.');
+        Assert::same($stream->getData(), '');
+    }
+
+    public function testContentLengthOfExactlyTheLimitReachesMiddlewares(): void
+    {
+        $stream = $this->createStream(
+            "POST /foo HTTP/1.1\r\n",
+            "Host: localhost\r\n",
+            "Content-Length: 4\r\n",
+            "\r\n",
+            'abcd',
+        );
+
+        $frames = $this->dispatch(new Http([new Dump()], maxBodySize: 4), $stream);
+
+        Assert::count($frames, 1);
+        Assert::instanceOf($frames[0], HttpFrame::class);
+        Assert::same((string) $frames[0]->request->getBody(), 'abcd');
     }
 
     public function testBrokenChunkedFramingIsAnsweredWith400(): void
@@ -261,6 +367,16 @@ final class HttpTest
 
         Assert::same($frames, []);
         Assert::string($this->sent)->startsWith('HTTP/1.1 400')->endsWith('Invalid transfer coding.');
+    }
+
+    private static function isClosingAnswer(string $sent): bool
+    {
+        [$head, $body] = \explode("\r\n\r\n", $sent, 2) + [1 => null];
+        if ($body === null || !\str_contains($head . "\r\n", "\r\nConnection: close\r\n")) {
+            return false;
+        }
+
+        return \preg_match('/\r\nContent-Length: (\d+)/', $head, $m) === 1 && \strlen($body) >= (int) $m[1];
     }
 
     private function createChunkedPostStream(string ...$body): StreamClient
@@ -302,6 +418,10 @@ final class HttpTest
                     return;
                 }
                 $this->sent .= $got;
+                // A client closes the connection once it has read an answer that closes it
+                if (self::isClosingAnswer($this->sent)) {
+                    return;
+                }
             }
         })());
     }

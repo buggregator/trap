@@ -52,13 +52,25 @@ final class ApplicationTest
     #[DataSet(['2k', 2048], 'lower case K')]
     #[DataSet(['3M', 3 * 1024 * 1024], 'M')]
     #[DataSet([' 1G ', 1024 * 1024 * 1024], 'G with spaces')]
-    public function testEveryHttpDispatcherTakesTheConfiguredGzipLimit(string $env, int $bytes): void
+    public function testEveryHttpDispatcherTakesTheConfiguredBodyLimit(string $env, int $bytes): void
     {
-        $limits = $this->gzipLimits($env);
+        $limits = $this->bodyLimits(['TRAP_HTTP_MAX_BODY_SIZE' => $env]);
 
         // The core dispatcher, an endpoint sharing a TCP port, and an endpoint on its own port
         Assert::same($limits, [$bytes, $bytes, $bytes]);
         Assert::same($this->output->fetch(), '');
+    }
+
+    public function testFormerBodyLimitVariableStillWorks(): void
+    {
+        Assert::same($this->bodyLimits(['TRAP_HTTP_MAX_INFLATED_SIZE' => '1M']), [1 << 20, 1 << 20, 1 << 20]);
+    }
+
+    public function testBodyLimitVariableWinsOverItsFormerName(): void
+    {
+        $limits = $this->bodyLimits(['TRAP_HTTP_MAX_BODY_SIZE' => '2M', 'TRAP_HTTP_MAX_INFLATED_SIZE' => '1M']);
+
+        Assert::same($limits, [2 << 20, 2 << 20, 2 << 20]);
     }
 
     #[DataSet(['67_108_864'], 'underscores')]
@@ -67,12 +79,14 @@ final class ApplicationTest
     #[DataSet(['0'], 'zero')]
     #[DataSet(['-1'], 'minus one')]
     #[DataSet([''], 'empty')]
-    public function testInvalidGzipLimitFallsBackToDefaultWithWarning(string $env): void
+    public function testInvalidBodyLimitFallsBackToDefaultWithWarning(string $env): void
     {
-        $default = Parser\Http::MAX_INFLATED_BODY_SIZE;
+        $default = Parser\Http::MAX_BODY_SIZE;
 
-        Assert::same($this->gzipLimits($env), [$default, $default, $default]);
-        Assert::string($this->output->fetch())->contains("TRAP_HTTP_MAX_INFLATED_SIZE `$env` is not a size");
+        Assert::same($this->bodyLimits(['TRAP_HTTP_MAX_BODY_SIZE' => $env]), [$default, $default, $default]);
+        Assert::string($this->output->fetch())->contains(
+            "TRAP_HTTP_MAX_BODY_SIZE, or its former name TRAP_HTTP_MAX_INFLATED_SIZE, `$env` is not a size",
+        );
     }
 
     public function testEndpointsOnOwnPortAreMergedInSenderOrder(): void
@@ -356,19 +370,21 @@ final class ApplicationTest
     }
 
     /**
+     * @param array<non-empty-string, string> $env
+     *
      * @return list<int> The limit of each HTTP dispatcher of the application.
      */
-    private function gzipLimits(string $env): array
+    private function bodyLimits(array $env): array
     {
         $app = $this->application(
             [new SocketServer(port: 9912)],
             [self::endpointSender(9912), self::endpointSender(9999)],
-            ['TRAP_HTTP_MAX_INFLATED_SIZE' => $env],
+            $env,
         );
 
         $limits = [];
         foreach (self::httpDispatchers($app) as $dispatcher) {
-            $limits[] = self::read(self::read($dispatcher, 'parser'), 'maxInflatedBodySize');
+            $limits[] = self::read(self::read($dispatcher, 'parser'), 'maxBodySize');
         }
         $app->destroy();
 

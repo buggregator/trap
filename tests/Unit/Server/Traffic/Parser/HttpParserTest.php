@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Server\Traffic\Parser;
 
 use Buggregator\Trap\Server\Traffic\Parser;
-use Buggregator\Trap\Support\Stream\SizeLimitExceeded;
 use Buggregator\Trap\Test\Mock\StreamClientMock;
 use Buggregator\Trap\Tests\Unit\FiberTrait;
 use Psr\Http\Message\ServerRequestInterface;
@@ -491,30 +490,154 @@ final class HttpParserTest
     }
 
     #[Test]
-    public function testChunkedBodyPastLimit(): never
+    public function testChunkedBodyPastLimit(): void
     {
-        Expect::exception(SizeLimitExceeded::class)
-            ->withMessage('The chunked request body is larger than 4 bytes.');
-
-        $this->parseStream(
+        $e = $this->parseTooLarge(
             "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n1\r\ne\r\n0\r\n\r\n",
             maxBodySize: 4,
         );
+
+        Assert::same($e->getMessage(), 'The chunked request body is larger than 4 bytes.');
+        Assert::null($e->unread);
     }
 
     #[Test]
-    public function testChunkedGzipTransferCodingInflatingPastLimit(): never
+    public function testChunkedGzipTransferCodingInflatingPastLimit(): void
     {
         $gzip = \gzencode(\str_repeat('a', 100));
 
-        Expect::exception(SizeLimitExceeded::class)
-            ->withMessage('The request body inflates to more than 64 bytes.');
-
-        $this->parseStream(
+        $e = $this->parseTooLarge(
             "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"
             . \dechex(\strlen($gzip)) . "\r\n{$gzip}\r\n0\r\n\r\n",
             maxBodySize: 64,
         );
+
+        Assert::same($e->getMessage(), 'The request body inflates to more than 64 bytes.');
+        Assert::same($e->unread, 0);
+    }
+
+    #[Test]
+    public function testGzipContentEncodingInflatingPastLimitIsReadWhole(): void
+    {
+        $gzip = \gzencode(\str_repeat('a', 100));
+
+        $e = $this->parseTooLarge(
+            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: gzip\r\nContent-Length: "
+            . \strlen($gzip) . "\r\n\r\n{$gzip}",
+            maxBodySize: 64,
+        );
+
+        Assert::same($e->unread, 0);
+    }
+
+    #[Test]
+    public function testContentLengthOfExactlyTheLimit(): void
+    {
+        $request = $this->parseStream(
+            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4\r\n\r\nabcd",
+            maxBodySize: 4,
+        );
+
+        Assert::same((string) $request->getBody(), 'abcd');
+    }
+
+    /**
+     * The body of a declared length past the limit is refused before a byte of it is awaited.
+     */
+    #[Test]
+    public function testContentLengthPastLimitIsRejectedBeforeTheBodyIsRead(): void
+    {
+        $stream = StreamClientMock::createFromGenerator((static function (): \Generator {
+            yield "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\n";
+            throw new \LogicException('The body is read.');
+        })());
+
+        try {
+            $this->runInFiber(static fn() => (new Parser\Http(4))->parseStream($stream));
+            Assert::fail('The body is accepted.');
+        } catch (Parser\BodyTooLarge $e) {
+            Assert::same($e->getMessage(), 'The request body is larger than 4 bytes.');
+            Assert::same($e->unread, 5);
+        }
+    }
+
+    #[Test]
+    public function testContentLengthPastIntegerRangeIsTooLarge(): void
+    {
+        $e = $this->parseTooLarge(
+            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 99999999999999999999999\r\n\r\nabc",
+            maxBodySize: 4,
+        );
+
+        Assert::same($e->unread, \PHP_INT_MAX);
+    }
+
+    #[Test]
+    #[DataSet(['Content-Length: 5, 5'], 'list of equal lengths')]
+    #[DataSet(['Content-Length: 3, 5'], 'list of different lengths')]
+    #[DataSet(["Content-Length: 5\r\nContent-Length: 5"], 'repeated header')]
+    #[DataSet(["Content-Length: 5\r\ncontent-length: 3"], 'repeated header in another case')]
+    #[DataSet(['Content-Length: +5'], 'sign')]
+    #[DataSet(['Content-Length: 5.0'], 'fraction')]
+    #[DataSet(['Content-Length: 0x5'], 'hex')]
+    #[DataSet(['Content-Length: 5abc'], 'trailing garbage')]
+    #[DataSet(['Content-Length:'], 'empty')]
+    #[DataSet(['Content-Length:   '], 'blank')]
+    public function testContentLengthNotASingleNumberIsRejected(string $header): never
+    {
+        Expect::exception(Parser\InvalidRequest::class)->withMessage('Invalid Content-Length.');
+
+        $this->parseStream("POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\n{$header}\r\n\r\nabcde");
+    }
+
+    #[Test]
+    #[DataSet(['GET'])]
+    #[DataSet(['HEAD'])]
+    #[DataSet(['OPTIONS'])]
+    public function testContentLengthNotASingleNumberIsRejectedForMethodWithoutBody(string $method): never
+    {
+        Expect::exception(Parser\InvalidRequest::class)->withMessage('Invalid Content-Length.');
+
+        $this->parseStream("{$method} /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5, 5\r\n\r\nabcde");
+    }
+
+    #[Test]
+    #[DataSet(['Content-Length: 3, 3'], 'list')]
+    #[DataSet(['Content-Length: x'], 'not a number')]
+    #[DataSet(['Content-Length:'], 'empty')]
+    public function testContentLengthNotASingleNumberIsRejectedWithChunkedBody(string $header): never
+    {
+        Expect::exception(Parser\InvalidRequest::class)->withMessage('Invalid Content-Length.');
+
+        $this->parseStream(
+            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\n{$header}\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        );
+    }
+
+    /**
+     * A body with neither `chunked` nor `Content-Length` lasts until the connection closes.
+     */
+    #[Test]
+    public function testBodyUntilCloseIsCutAtLimit(): void
+    {
+        $e = $this->parseTooLarge(
+            ["POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n", 'abc', 'de'],
+            maxBodySize: 4,
+        );
+
+        Assert::same($e->getMessage(), 'The request body is larger than 4 bytes.');
+        Assert::null($e->unread);
+    }
+
+    #[Test]
+    public function testBodyUntilCloseOfExactlyTheLimit(): void
+    {
+        $request = $this->parseStream(
+            ["POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n", 'ab', 'cd'],
+            maxBodySize: 4,
+        );
+
+        Assert::same((string) $request->getBody(), 'abcd');
     }
 
     #[Test]
@@ -563,5 +686,16 @@ final class HttpParserTest
             })(),
         );
         return $this->runInFiber(static fn() => (new Parser\Http($maxBodySize))->parseStream($stream));
+    }
+
+    private function parseTooLarge(array|string $body, int $maxBodySize): Parser\BodyTooLarge
+    {
+        try {
+            $this->parseStream($body, $maxBodySize);
+        } catch (Parser\BodyTooLarge $e) {
+            return $e;
+        }
+
+        Assert::fail('The body is accepted.');
     }
 }

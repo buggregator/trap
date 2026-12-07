@@ -201,9 +201,9 @@ it, a field left out keeps its value and a field sent as `null` gets its default
   `monitor_config` applies to the runs that start later.
 - A ping `/start` answers the ID of its run in the `X-Check-In-Id` header; `/ping/{slug}` and `/fail` with
   `?check_in_id=` end that run, and without it the newest started ping run of the job. A ping body, the job's
-  output, keeps its last 10 KB, whatever its size; a chunked one, as `curl --data-binary @-` sends from a pipe, up
-  to `TRAP_HTTP_MAX_INFLATED_SIZE` (`64M`, see [Configuration](configuration.md#server-environment-variables)),
-  above which it gets `413`.
+  output, plain or chunked as `curl --data-binary @-` sends from a pipe, keeps its last 10 KB; it may be up to
+  `TRAP_HTTP_MAX_BODY_SIZE` (`128M`, see [Configuration](configuration.md#server-environment-variables)), above
+  which it gets `413`.
 - The cron HTTP API takes `status`, `check_in_id`, `environment` and `duration` (seconds) in the query, or a JSON
   body up to 1 MB with these fields and `monitor_config`, and answers `202` with `{"id": "<check-in ID>"}`. A
   `monitor_config` that is no object gets `400`; from an SDK it is ignored with a warning in the console.

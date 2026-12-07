@@ -108,6 +108,28 @@ final class ConnectionPoolTest
         Assert::same($pubs[0]['push']['pub']['data']['data']['payload']['payloads'][0]['content'], ['name' => 'aaa', 'state' => 'continued']);
     }
 
+    public function testPublicationIsNotEncodedWithoutClients(): void
+    {
+        $pool = (new ObjectContainer())->get(ConnectionPool::class);
+        $data = new class implements \JsonSerializable {
+            public int $encoded = 0;
+
+            public function jsonSerialize(): array
+            {
+                ++$this->encoded;
+                return [];
+            }
+        };
+
+        $pool->publish('events.project.default', $data);
+        $encodedWithout = $data->encoded;
+        [$connected] = $this->connected();
+        $connected->publish('events.project.default', $data);
+
+        Assert::same($encodedWithout, 0);
+        Assert::same($data->encoded, 1);
+    }
+
     /**
      * An RPC call of no HTTP verb is answered as bad, and the connection goes on.
      */

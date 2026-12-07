@@ -112,7 +112,8 @@ final class PayloadSummary implements EventView, EventFields
     }
 
     /**
-     * Ray keeps its payloads in an object; a profile is too large to serialize.
+     * Ray and http-dump keep their payloads in an object; the other object payloads, such as a profile,
+     * are too large to serialize.
      */
     private static function payload(Event $event): ?array
     {
@@ -121,7 +122,7 @@ final class PayloadSummary implements EventView, EventFields
             return $payload;
         }
 
-        if ($event->type !== 'ray') {
+        if ($event->type !== 'ray' && $event->type !== 'http-dump') {
             return null;
         }
 
