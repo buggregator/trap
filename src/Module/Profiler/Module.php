@@ -26,9 +26,12 @@ use Buggregator\Trap\Module\Profiler\Mcp\ProfileCalls;
 use Buggregator\Trap\Module\Profiler\Mcp\ProfileSummary;
 use Buggregator\Trap\Module\Profiler\Mcp\ProfileTop;
 use Buggregator\Trap\Module\Profiler\Mcp\ProfileView;
+use Buggregator\Trap\Module\Profiler\Sentry\Receiver as SentryReceiver;
 use Buggregator\Trap\Module\Profiler\Traffic\BlackfireDispatcher;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
+use Buggregator\Trap\Server\Profile\ProfileReceivers;
+use Buggregator\Trap\Server\Profile\ProvidesProfileReceivers;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 use Buggregator\Trap\Server\Service\FilesObserver\ProvidesFileObservers;
 use Buggregator\Trap\Server\Traffic\ProvidesDispatchers;
@@ -45,7 +48,8 @@ final class Module implements
     ProvidesEvents,
     ProvidesEventViews,
     ProvidesMcpTools,
-    ProvidesDispatchers
+    ProvidesDispatchers,
+    ProvidesProfileReceivers
 {
     #[\Override]
     public function httpMiddlewares(): array
@@ -67,6 +71,15 @@ final class Module implements
     public function dispatchers(): array
     {
         return [BlackfireDispatcher::class];
+    }
+
+    /**
+     * Sentry SDKs send a profile in the envelope of its transaction, to the Sentry module.
+     */
+    #[\Override]
+    public function profileReceivers(): array
+    {
+        return [ProfileReceivers::SENTRY => SentryReceiver::class];
     }
 
     #[\Override]

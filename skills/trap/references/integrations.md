@@ -22,7 +22,8 @@ and show only on the Sentry pages of the web UI. User feedback (`feedback`, `use
 web UI shows it on its error and the Feedback tab, and `list_feedback` reads it, see
 [mcp.md](mcp.md#user-feedback). Queue job transactions (`queue.process`; sentry-laravel sends them with
 tracing on, `SENTRY_TRACES_SAMPLE_RATE=1`) are traces and the jobs of the Queues tab; `list_queue_jobs` reads them, see
-[mcp.md](mcp.md#queue-jobs). A body over 2 MB gets `413`, and an event Trap can't parse is dropped
+[mcp.md](mcp.md#queue-jobs). A `profile` item (sentry-php with Excimer and `profiles_sample_rate`) is a `profiler`
+event of the transaction, see [profiling.md](profiling.md#profile-from-outside). A body over 2 MB gets `413`, and an event Trap can't parse is dropped
 with a warning in its console. The `X-Buggregator-Project` header sets the `project` of the event. sentry-python
 with the `brotli` package sends `Content-Encoding: br`, which Trap's PHP decodes only with ext-brotli: without it
 the envelope gets `415` and the SDK logs the failure; install ext-brotli in Trap's PHP or set

@@ -18,4 +18,5 @@ enum Type: string
     case Blackfire = 'Blackfire';
     case Phpspy = 'Phpspy';
     case Collapsed = 'Collapsed';
+    case Sentry = 'Sentry';
 }

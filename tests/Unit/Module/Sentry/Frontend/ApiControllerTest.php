@@ -13,6 +13,7 @@ use Buggregator\Trap\Module\Sentry\Frontend\ApiController;
 use Buggregator\Trap\Module\Sentry\Frontend\ClearController;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Feedback;
@@ -176,6 +177,22 @@ final class ApiControllerTest
         Assert::null($result['spans'][0]['attributes']);
         Assert::same(\array_column($result['related_errors'], 'id'), ['e2', 'e1']);
         Assert::same($result['related_log_count'], 2);
+    }
+
+    public function testTraceLinksTheLatestProfileOfItsTransaction(): void
+    {
+        $this->fill();
+        $tagged = static fn(string $id): array => [Facets::TAG_PREFIX . 'sentry.transaction_id' => [$id]];
+        Assert::null($this->api->trace(self::T1)['transaction']['profile_uuid']);
+
+        $this->events->add(new Event('p1', 'profiler', [], $this->now - 2, facets: $tagged('root')));
+        $this->events->add(new Event('p2', 'profiler', [], $this->now - 1, facets: $tagged('root')));
+        $this->events->add(new Event('p3', 'profiler', [], $this->now, facets: $tagged('pay-txn')));
+        $this->events->add(new Event('s', 'sentry', [], $this->now, facets: $tagged('root')));
+
+        Assert::same($this->api->trace(self::T1)['transaction']['profile_uuid'], 'p2');
+        $this->events->delete('p2');
+        Assert::same($this->api->trace(self::T1)['transaction']['profile_uuid'], 'p1');
     }
 
     public function testTraceTellsRepeatedQueries(): void

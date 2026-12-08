@@ -24,18 +24,19 @@ With [`--mcp`](mcp.md#sentry-events), AI agents read the events with their excep
 
 ## What an envelope gives
 
-| Envelope item                         | Becomes                                                                     |
-|---------------------------------------|-----------------------------------------------------------------------------|
-| `event`                               | a `sentry` event: the console, the event feed of the web UI, the MCP server |
-| `feedback`, `user_report`             | [user feedback](#user-feedback): the Sentry pages, `list_feedback`          |
-| `check_in`                            | a run of a [cron job](#crons): the Crons tab, `list_crons`                  |
-| `transaction`                         | a trace: the Traces page of the web UI, the MCP trace tools                 |
-| `transaction` with op `queue.process` | a trace and an attempt of a [queue job](#queue-jobs)                        |
-| `transaction` without a trace ID      | a `sentry` event, as `event` is: no trace can hold it                       |
-| `span`, `spans` (Span v2)             | spans of a trace; a segment span is the transaction of its service          |
-| `log`                                 | log records on the Sentry › Logs page of the web UI                         |
-| `trace_metric`                        | metric values on the Sentry › Metrics page of the web UI                    |
-| sessions, client reports, attachments | nothing                                                                     |
+| Envelope item                                          | Becomes                                                                           |
+|--------------------------------------------------------|-----------------------------------------------------------------------------------|
+| `event`                                                | a `sentry` event: the console, the event feed of the web UI, the MCP server       |
+| `feedback`, `user_report`                              | [user feedback](#user-feedback): the Sentry pages, `list_feedback`                |
+| `check_in`                                             | a run of a [cron job](#crons): the Crons tab, `list_crons`                        |
+| `transaction`                                          | a trace: the Traces page of the web UI, the MCP trace tools                       |
+| `transaction` with op `queue.process`                  | a trace and an attempt of a [queue job](#queue-jobs)                              |
+| `transaction` without a trace ID                       | a `sentry` event, as `event` is: no trace can hold it                             |
+| `span`, `spans` (Span v2)                              | spans of a trace; a segment span is the transaction of its service                |
+| `log`                                                  | log records on the Sentry › Logs page of the web UI                               |
+| `trace_metric`                                         | metric values on the Sentry › Metrics page of the web UI                          |
+| `profile`                                              | a `profiler` event: the [profile](profiles.md#sentry-profiles) of the transaction |
+| sessions, client reports, attachments, `profile_chunk` | nothing                                                                           |
 
 The event feed holds the errors. A transaction is a trace, not an event, also when an older SDK sends it to
 `…/store/`: the console prints one line for it, with its name, duration, number of spans (the transaction included),
@@ -44,7 +45,7 @@ sent without a transaction get the same line, named after their root span. An en
 transaction of its request gives the error event and the trace. A `/store` payload with an exception is an error,
 whatever its type. A transaction without a trace ID fits no trace and stays a `sentry` event; the console prints
 one line for it too. An envelope of only transactions, logs, metrics, spans, feedback, check-ins or SDK bookkeeping
-makes no event. Trap keeps the traces, logs, metrics, feedback and cron jobs while the
+makes no event; a profile in it makes a `profiler` event. Trap keeps the traces, logs, metrics, feedback and cron jobs while the
 [web UI](web-ui.md#sentry-pages) or the [MCP server](mcp.md) runs.
 
 An event of `captureMessage()` has its message as a string, or as a `message` or `logentry` object with the template,
