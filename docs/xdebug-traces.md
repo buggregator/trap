@@ -37,9 +37,9 @@ Optional headers:
 
 Trap answers `200` once the trace is stored, `400` for a file that is not a trace of the format 1, `413` for
 a file larger than `TRAP_XDEBUG_TRACE_MAX_UPLOAD`, and `501` for a gzipped file when ext-zlib is not loaded in
-Trap. A request body sent chunked or with `Content-Encoding: gzip` is decoded first and cut at
-`TRAP_HTTP_MAX_INFLATED_SIZE` (`64M`, see [Configuration](configuration.md#server-environment-variables)): send a
-larger trace as a plain body, a `.xt.gz` file as it is.
+Trap. Any request body, as sent and as decoded from chunked or `Content-Encoding: gzip`, is bounded by
+`TRAP_HTTP_MAX_BODY_SIZE` (`128M`, see [Configuration](configuration.md#server-environment-variables)) as well:
+raise both to take a trace over 128M, or send a `.xt.gz` file as it is.
 
 ## Directory watching
 

@@ -75,7 +75,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $consumesEvents and $this->processors[] = $this->container->get(Telemetry\TelemetryStore::class);
         $this->container->set(new EventConsumers($consumesEvents));
 
-        $maxInflated = $this->maxInflatedBodySize($this->container->get(App::class)->httpMaxInflatedSize);
+        $maxBodySize = $this->maxBodySize($this->container->get(App::class)->httpMaxBodySize);
         $modules = $this->container->get(Modules::class);
         $middlewares = [
             $this->container->get(Middleware\Resources::class),
@@ -85,13 +85,13 @@ final class Application implements Processable, Cancellable, Destroyable
         $inspector = $container->make(Inspector::class, [
             'dispatchers' => $this->dispatchers(
                 $modules,
-                new Traffic\Dispatcher\Http($middlewares, maxInflatedBodySize: $maxInflated),
+                new Traffic\Dispatcher\Http($middlewares, maxBodySize: $maxBodySize),
             ),
         ]);
         $this->processors[] = $inspector;
 
         $map = $this->withSenderPorts($map);
-        $sharedPorts = $this->configureHttpEndpoints($map, $modules, $middlewares, $maxInflated);
+        $sharedPorts = $this->configureHttpEndpoints($map, $modules, $middlewares, $maxBodySize);
 
         $this->configureFileObserver($modules);
 
@@ -238,7 +238,7 @@ final class Application implements Processable, Cancellable, Destroyable
         array $map,
         Modules $modules,
         array $middlewares,
-        int $maxInflated,
+        int $maxBodySize,
     ): array {
         $tcpPorts = \array_map(
             static fn(SocketServer $item): ?int => $item->protocol === 'tcp' ? $item->port : null,
@@ -261,7 +261,7 @@ final class Application implements Processable, Cancellable, Destroyable
                         new Traffic\Dispatcher\Http(
                             [...$endpoint->middlewares, ...$middlewares],
                             $endpoint->handlers,
-                            maxInflatedBodySize: $maxInflated,
+                            maxBodySize: $maxBodySize,
                         ),
                     ),
                 ]);
@@ -274,7 +274,7 @@ final class Application implements Processable, Cancellable, Destroyable
                         $endpoint->middlewares,
                         $endpoint->handlers,
                         silentMode: true,
-                        maxInflatedBodySize: $maxInflated,
+                        maxBodySize: $maxBodySize,
                     ),
                 ],
             ]);
@@ -440,11 +440,11 @@ final class Application implements Processable, Cancellable, Destroyable
     }
 
     /**
-     * @param string $value {@see App::$httpMaxInflatedSize}
+     * @param string $value {@see App::$httpMaxBodySize}
      *
      * @return int<1, max>
      */
-    private function maxInflatedBodySize(string $value): int
+    private function maxBodySize(string $value): int
     {
         try {
             $bytes = MemoryLimit::parse($value);
@@ -458,12 +458,13 @@ final class Application implements Processable, Cancellable, Destroyable
         }
 
         $this->logger->warning(
-            'TRAP_HTTP_MAX_INFLATED_SIZE `%s` is not a size, as `64M`: the default %d bytes are used.',
+            'TRAP_HTTP_MAX_BODY_SIZE, or its former name TRAP_HTTP_MAX_INFLATED_SIZE, `%s` is not a size, as `128M`:'
+            . ' the default %d bytes are used.',
             $value,
-            Traffic\Parser\Http::MAX_INFLATED_BODY_SIZE,
+            Traffic\Parser\Http::MAX_BODY_SIZE,
         );
 
-        return Traffic\Parser\Http::MAX_INFLATED_BODY_SIZE;
+        return Traffic\Parser\Http::MAX_BODY_SIZE;
     }
 
     private function configureFileObserver(Modules $modules): void

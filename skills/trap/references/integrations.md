@@ -26,8 +26,8 @@ with a warning in its console. The `X-Buggregator-Project` header sets the `proj
 
 Cron check-ins (Sentry Crons: `captureCheckIn()`, `withMonitor()`, Laravel's `->sentryMonitor()`) go to the same
 DSN and make no event: read the jobs with `list_crons`, see [mcp.md](mcp.md#cron-jobs). A script without an SDK
-pings any HTTP port of Trap, `GET` or `POST`; a body, the job's output, keeps its last 10 KB whatever its size, a
-chunked one (curl from a pipe) up to `TRAP_HTTP_MAX_INFLATED_SIZE`, 64M, above which it gets `413`:
+pings any HTTP port of Trap, `GET` or `POST`; a body, the job's output, plain or chunked (curl from a pipe), keeps
+its last 10 KB, up to `TRAP_HTTP_MAX_BODY_SIZE`, 128M, above which it gets `413`:
 
 ```bash
 curl -fsS "http://127.0.0.1:8000/ping/backup/start?schedule=0%203%20*%20*%20*&margin=5&max_runtime=30"
@@ -146,7 +146,16 @@ Any HTTP request no other channel takes is caught whole: method, URI, headers, c
 files. Point a webhook, an HTTP client or a form at `http://127.0.0.1:8000/<any path>` to see what it really sends.
 Trap answers `404`. Events: `http-dump`, fields `method`, `path`, `host`. With `--ui` on that port, `GET /` and the
 UI's own `/api/...` routes are the UI's, see [server.md](server.md#ports): send to another path. `/ping/...` is a
-[cron ping](#sentry), not a dump, unless the request has `X-Buggregator-Event: http-dump`.
+[cron ping](#sentry), not a dump, unless the request has `X-Buggregator-Event: http-dump`. A body over
+`TRAP_HTTP_MAX_BODY_SIZE` (128M) gets `413`, a `Content-Length` that is not one number `400` on any request. An
+event keeps the first 128 KiB of a body, the web UI's feed the first 32 KiB: a cut body has `request.body_truncated`
+and the whole size in `request.body_size`, and the body the UI shows, its cURL copy, its raw request and the size on
+a feed card hold only that start. A url-encoded or multipart form leaves `request.body` empty and puts its fields in
+`request.post` under the same limits for names and values together and 1000 fields at most: the field at the limit
+is cut, the later ones dropped, with `request.post_truncated`; a url-encoded body over 4 MB stays an unparsed
+`request.body`, cut as any body, with an empty `request.post`. Uploaded files are kept whole; `request.files` lists
+the first 20, each name and media type cut to 1 KiB, with `request.files_truncated` when any of it is cut. A cut
+doesn't split a UTF-8 character.
 
 ## Web UI: logs, filters, the request of a trace
 

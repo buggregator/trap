@@ -21,7 +21,7 @@ final class Traces
     public const DEFAULT_MAX_SIZE = 256 << 20;
     public const DEFAULT_KEEP = 20;
 
-    /** Bytes of a trace as sent, gzipped or not, in the size format of `TRAP_HTTP_MAX_INFLATED_SIZE` */
+    /** Bytes of a trace as sent, gzipped or not, in the size format of `TRAP_HTTP_MAX_BODY_SIZE` */
     #[Env('TRAP_XDEBUG_TRACE_MAX_UPLOAD')]
     #[XPath('/trap/xdebugTraces/@maxUpload')]
     public string $maxUpload = '100M';

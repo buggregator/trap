@@ -50,7 +50,7 @@ TRAP_TCP_PORTS=9912,8000 vendor/bin/trap
 | `TRAP_MEMORY_LIMIT`            | `512M`                     | Raises PHP's `memory_limit` when it is lower; `-1` for no limit, empty to keep it. Large profiles get as many call tree nodes as the memory left affords, and are compacted past that.                                                 |
 | `TRAP_GC_INTERVAL`             | `30`                       | How often, in seconds, the server collects garbage cycles in place of PHP's cycle collector; `0` keeps PHP's collector.                                                                                                                |
 | `TRAP_MAIN_LOOP_INTERVAL`      | `1000`                     | Longest wait, in microseconds, of an idle main loop. Data on a socket ends the wait sooner, and timers such as a buffer flush fire this much late at most. Values below `50` count as `50`. On Windows any wait lasts at least ~15 ms. |
-| `TRAP_HTTP_MAX_INFLATED_SIZE`  | `64M`                      | Size a gzip-compressed HTTP request body may inflate to, and a chunked one may decode to; a larger one is answered with `413`. See [the format](#size-format).                                                                         |
+| `TRAP_HTTP_MAX_BODY_SIZE`      | `128M`                     | Size of an HTTP request body: as sent, chunked without its framing, gzip after inflating; past it, `413` and the connection closed. Former name `TRAP_HTTP_MAX_INFLATED_SIZE`; this one wins. See [the format](#size-format).          |
 | `TRAP_TLS_CERT`                |                            | PEM certificate for [TLS](tls.md) on the listened ports. Without it Trap generates a self-signed one for `localhost`.                                                                                                                  |
 | `TRAP_TLS_KEY`                 |                            | PEM private key of `TRAP_TLS_CERT`, when it is not in the certificate file.                                                                                                                                                            |
 | `TRAP_XHPROF_PATH`             | `xhprof.output_dir`        | Directory to pick up XHProf files from. See [Receiving profiles](profiles.md#directory-watching).                                                                                                                                      |
@@ -73,9 +73,9 @@ The defaults in the column of the profiler directories are PHP INI settings of t
 
 ### Size format
 
-`TRAP_HTTP_MAX_INFLATED_SIZE` and the Xdebug trace sizes take bytes, e.g. `67108864`, or a number with a `K`, `M` or `G` suffix,
-e.g. `512K` or `1G` (binary multiples, any case). Any other value, e.g. `67_108_864`, `64MB` or `0`, falls back to
-the default with a warning.
+`TRAP_HTTP_MAX_BODY_SIZE` and the Xdebug trace sizes take bytes, e.g. `134217728`, or a number with a `K`, `M` or
+`G` suffix, e.g. `512K` or `1G` (binary multiples, any case). Any other value, e.g. `67_108_864`, `64MB` or `0`,
+falls back to the default with a warning.
 
 ## Client environment variables
 

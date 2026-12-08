@@ -43,11 +43,13 @@ final class App
     public string $memoryLimit = '512M';
 
     /**
-     * Size in bytes a gzip-encoded HTTP request body may inflate to, and a chunked one may decode to,
-     * as `67108864`, `512K`, `64M` or `1G` (binary multiples, any case); a larger body is answered with 413.
+     * Size in bytes of an HTTP request body, both as sent and after decoding a chunked or gzip-encoded one,
+     * as `134217728`, `512K`, `128M` or `1G` (binary multiples, any case); a larger body is answered with 413.
      * Any other value, or a size below 1 byte, falls back to the default with a warning.
-     * A string, not an int: the config inflector would cast `64M` to 64.
+     * A string, not an int: the config inflector would cast `128M` to 128.
+     * `TRAP_HTTP_MAX_INFLATED_SIZE` is the former name; the first attribute set wins.
      */
+    #[Env('TRAP_HTTP_MAX_BODY_SIZE')]
     #[Env('TRAP_HTTP_MAX_INFLATED_SIZE')]
-    public string $httpMaxInflatedSize = '64M';
+    public string $httpMaxBodySize = '128M';
 }

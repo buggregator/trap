@@ -23,23 +23,23 @@ use Psr\Http\Message\StreamInterface;
  */
 final class Http
 {
-    /** The largest body a module accepts: an Xdebug profile */
-    public const MAX_INFLATED_BODY_SIZE = 64 * 1024 * 1024;
+    /** Above the largest body a module accepts: an Xdebug function trace of 100 MB */
+    public const MAX_BODY_SIZE = 128 * 1024 * 1024;
 
     private const MAX_URL_ENCODED_BODY_SIZE = 4194304; // 4MB
 
     private Psr17Factory $factory;
 
     /** @var int<1, max> */
-    private readonly int $maxInflatedBodySize;
+    private readonly int $maxBodySize;
 
     /**
-     * @param int $maxInflatedBodySize Limit of a compressed body after inflating and of a chunked body
-     *        after decoding, in bytes; values below 1 fall back to {@see MAX_INFLATED_BODY_SIZE}.
+     * @param int $maxBodySize Limit of a body in bytes, both as sent and after decoding;
+     *        values below 1 fall back to {@see MAX_BODY_SIZE}.
      */
-    public function __construct(int $maxInflatedBodySize = self::MAX_INFLATED_BODY_SIZE)
+    public function __construct(int $maxBodySize = self::MAX_BODY_SIZE)
     {
-        $this->maxInflatedBodySize = $maxInflatedBodySize > 0 ? $maxInflatedBodySize : self::MAX_INFLATED_BODY_SIZE;
+        $this->maxBodySize = $maxBodySize > 0 ? $maxBodySize : self::MAX_BODY_SIZE;
         $this->factory = new Psr17Factory();
     }
 
@@ -147,6 +147,7 @@ final class Http
 
     /**
      * @throws InvalidRequest
+     * @throws BodyTooLarge When the body is larger than the limit, as sent or decoded.
      */
     public function parseStream(StreamClient $stream): ServerRequestInterface
     {
@@ -173,12 +174,18 @@ final class Http
         $request = $request->withProtocolVersion($protocol);
         try {
             foreach ($headers as $name => $value) {
-                $request = $request->withHeader((string) $name, $value);
+                // Added, not set: a header of any name repeated in another case keeps both values,
+                // so a repeated `Host` joins its values and a repeated `Content-Length` is refused
+                $request = $request->withAddedHeader((string) $name, $value);
             }
         } catch (\InvalidArgumentException) {
             // Neither chained nor naming the header: its name or value may carry a secret
             throw new InvalidRequest('Invalid header.');
         }
+
+        // `parseHeaders()` drops a header without a value: an empty `Content-Length` would pass for no body
+        \preg_match('/^content-length[ \t]*:[ \t]*\r?$/im', $headersBlock) === 1
+            and $request = $request->withAddedHeader('Content-Length', '');
 
         // Todo refactor:
         //  - move to separated method
@@ -233,6 +240,10 @@ final class Http
 
     private function parseBody(StreamClient $stream, ServerRequestInterface $request): ServerRequestInterface
     {
+        // Of every request, even one whose body isn't read or is framed by `chunked`:
+        // a broken length leaves where the request ends unknown all the same
+        $length = $this->getContentLength($request);
+
         // Methods have body
         if (!\in_array($request->getMethod(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             return $request;
@@ -244,14 +255,16 @@ final class Http
             \array_pop($codings) === 'chunked' && !\in_array('chunked', $codings, true)
                 or throw new InvalidRequest('Invalid transfer coding.');
 
-            // Before `Content-Length`: `Transfer-Encoding` overrides it
+            // `Transfer-Encoding` overrides `Content-Length` for the framing
             $request = $this->decodeTransferCodings($stream, $request, $codings);
         } else {
-            // Guess length
-            $length = $request->hasHeader('Content-Length') ? $request->getHeaderLine('Content-Length') : null;
-            $length = \is_numeric($length) ? (int) $length : null;
             // HTTP/1.1: a request with neither `Content-Length` nor `Transfer-Encoding` has no body
             $length === null && $codings === [] and $length = 0;
+            // Before reading: the client may already be sending the body, so nothing of it is waited for
+            $length > $this->maxBodySize and throw new BodyTooLarge(
+                "The request body is larger than {$this->maxBodySize} bytes.",
+                $length,
+            );
 
             $request = $request->withBody($this->createBody($stream, $length));
             $request->getBody()->rewind();
@@ -261,7 +274,7 @@ final class Http
         if ($request->hasHeader('Content-Encoding')) {
             $encoding = $request->getHeaderLine('Content-Encoding');
             if ($encoding === 'gzip') {
-                $request = StreamHelper::unzipBody($request, $this->maxInflatedBodySize);
+                $request = $this->unzipBody($request);
             }
         }
 
@@ -291,12 +304,43 @@ final class Http
     }
 
     /**
+     * @return int<0, max>|null Null without the header.
+     *
+     * @throws InvalidRequest When the header isn't a single number: with a list of lengths, or a repeated
+     *         header, where the body ends is ambiguous (RFC 9112, section 6.3).
+     */
+    private function getContentLength(ServerRequestInterface $request): ?int
+    {
+        $values = $request->getHeader('Content-Length');
+        if ($values === []) {
+            return null;
+        }
+
+        \count($values) === 1 && \ctype_digit($values[0]) or throw new InvalidRequest('Invalid Content-Length.');
+
+        // A number past PHP_INT_MAX casts to PHP_INT_MAX: past the body size limit too
+        return \max(0, (int) $values[0]);
+    }
+
+    /**
+     * @throws BodyTooLarge When the body inflates past the limit; the body is read whole by then.
+     */
+    private function unzipBody(ServerRequestInterface $request): ServerRequestInterface
+    {
+        try {
+            return StreamHelper::unzipBody($request, $this->maxBodySize);
+        } catch (SizeLimitExceeded $e) {
+            throw new BodyTooLarge($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
      * Read a chunked body and undo the transfer codings, leaving the request as if it came with `Content-Length`.
      *
      * @param list<non-empty-lowercase-string> $codings Transfer codings applied before `chunked`.
      *
      * @throws InvalidRequest
-     * @throws SizeLimitExceeded
+     * @throws BodyTooLarge
      */
     private function decodeTransferCodings(
         StreamClient $stream,
@@ -307,7 +351,7 @@ final class Http
         $request->getBody()->rewind();
 
         if ($codings === ['gzip'] || $codings === ['x-gzip']) {
-            $request = StreamHelper::unzipBody($request, $this->maxInflatedBodySize);
+            $request = $this->unzipBody($request);
             $request->getBody()->rewind();
             $codings = [];
         }
@@ -323,12 +367,12 @@ final class Http
      * The body ends with the stream if the stream ends before the last chunk.
      *
      * @throws InvalidRequest
-     * @throws SizeLimitExceeded
+     * @throws BodyTooLarge
      */
     private function createChunkedBody(StreamClient $stream): StreamInterface
     {
         $fileStream = StreamHelper::createFileStream();
-        $decoder = new ChunkedDecoder($fileStream, $this->maxInflatedBodySize);
+        $decoder = new ChunkedDecoder($fileStream, $this->maxBodySize);
         $slice = new TimeSlice(checkEvery: 1);
         $waited = false;
 
@@ -344,6 +388,9 @@ final class Http
                 $waited = !$stream->hasData();
                 $waited or $slice->tick();
             }
+        } catch (SizeLimitExceeded $e) {
+            $fileStream->close();
+            throw new BodyTooLarge($e->getMessage(), null, $e);
         } catch (\Throwable $e) {
             $fileStream->close();
             throw $e;
@@ -388,6 +435,10 @@ final class Http
     /**
      * Flush stream data PSR stream.
      * Note: there can be read more data than {@see $limit} bytes but write only {@see $limit} bytes.
+     *
+     * @param int|null $limit Body length; null reads the body until the stream ends.
+     *
+     * @throws BodyTooLarge When a body without a length grows past the body size limit.
      */
     private function createBody(StreamClient $stream, ?int $limit): StreamInterface
     {
@@ -415,8 +466,13 @@ final class Http
                 return $fileStream;
             }
 
-            $fileStream->write($chunk);
             $written += \strlen($chunk);
+            if ($written > $this->maxBodySize) {
+                $fileStream->close();
+                throw new BodyTooLarge("The request body is larger than {$this->maxBodySize} bytes.", null);
+            }
+
+            $fileStream->write($chunk);
             unset($chunk);
             $waited = !$stream->hasData();
             $waited or $slice->tick();

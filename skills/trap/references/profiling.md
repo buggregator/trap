@@ -181,8 +181,9 @@ to see which calls a request made and with what values, where a profile only sum
    `php -d xdebug.mode=trace -d xdebug.start_with_request=yes -d xdebug.trace_format=1 -d xdebug.collect_return=1 -d xdebug.output_dir=<dir> script.php`.
 2. Send it to Trap: start Trap with `TRAP_XDEBUG_TRACE_PATH=<dir>` and it picks up `*.xt` and `*.xt.gz` files
    written after its start, or POST the file to a TCP port of Trap with the header `X-Buggregator-Event: xdebug-trace`
-   (`400` names the problem, `413` a file over `TRAP_XDEBUG_TRACE_MAX_UPLOAD`, 100 MB). A `.xt.gz` needs ext-zlib in
-   Trap's PHP (`501` without it); a file without `TRACE END` is taken over HTTP only.
+   (`400` names the problem, `413` a file over `TRAP_XDEBUG_TRACE_MAX_UPLOAD`, 100 MB, or a body over
+   `TRAP_HTTP_MAX_BODY_SIZE`, 128M). A `.xt.gz` needs ext-zlib in Trap's PHP (`501` without it); a file without
+   `TRACE END` is taken over HTTP only.
 3. Find the event: `{"type": "xdebug-trace"}`. It has no `where` fields: `X-Buggregator-Trace-Url` or
    `X-Buggregator-Trace-Name` titles its summary, so `search` finds it.
 4. `xdebug_trace_summary` with `{"uuid": "<event id>"}`: totals, the 20 functions with the most self time, the 20

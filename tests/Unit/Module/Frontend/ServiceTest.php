@@ -9,6 +9,9 @@ use Buggregator\Trap\Module\Frontend\Http\Router;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Frontend\Service;
 use Buggregator\Trap\Module\Frontend\UiControllers;
+use Buggregator\Trap\Module\HttpDump\Frame as HttpFrame;
+use Buggregator\Trap\Module\HttpDump\Frontend\Mapper as HttpDumpMapper;
+use Buggregator\Trap\Module\HttpDump\Frontend\Payload as HttpDumpPayload;
 use Buggregator\Trap\Module\XDebug\Debugger;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Config\TcpPorts;
@@ -302,6 +305,23 @@ final class ServiceTest
         Assert::same($list('/api/events'), ['html' => 'page']);
         Assert::same(self::json($service->eventsList())['data'][0]['payload'], ['html' => 'page']);
         Assert::same(self::json($service->eventShow('b1'))['payload'], ['html' => 'page']);
+    }
+
+    public function testFeedListCutsBodyOfHttpDumpWhileEventPageKeepsIt(): void
+    {
+        $body = \str_repeat('b', HttpDumpPayload::CARD_BODY_SIZE) . 'tail';
+        $storage = new EventStore();
+        $storage->add((new HttpDumpMapper())->map(new HttpFrame(new ServerRequest('POST', '/upload', [], $body))));
+        $service = self::create($storage);
+        $uuid = self::json($service->eventsList())['data'][0]['uuid'];
+
+        $preview = self::json($service->eventsList(__request: new ServerRequest('GET', '/api/events/preview')));
+        $page = self::json($service->eventShow($uuid));
+
+        Assert::same($preview['data'][0]['payload']['request']['body'], \str_repeat('b', HttpDumpPayload::CARD_BODY_SIZE));
+        Assert::true($preview['data'][0]['payload']['request']['body_truncated']);
+        Assert::same($page['payload']['request']['body'], $body);
+        Assert::false($page['payload']['request']['body_truncated']);
     }
 
     public function testSearchFindsEventByItsPreview(): void

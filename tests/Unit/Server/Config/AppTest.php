@@ -15,18 +15,25 @@ use Testo\Test;
 #[Covers(App::class)]
 final class AppTest
 {
-    public function testHttpMaxInflatedSizeDefaultsTo64M(): void
+    public function testHttpMaxBodySizeDefaultsTo128M(): void
     {
         $config = self::inflect([]);
 
-        Assert::same($config->httpMaxInflatedSize, '64M');
+        Assert::same($config->httpMaxBodySize, '128M');
     }
 
-    public function testHttpMaxInflatedSizeIsReadFromEnv(): void
+    public function testHttpMaxBodySizeIsReadFromEnv(): void
+    {
+        $config = self::inflect(['TRAP_HTTP_MAX_BODY_SIZE' => '1G']);
+
+        Assert::same($config->httpMaxBodySize, '1G');
+    }
+
+    public function testHttpMaxBodySizeIsReadFromFormerEnvName(): void
     {
         $config = self::inflect(['TRAP_HTTP_MAX_INFLATED_SIZE' => '1G']);
 
-        Assert::same($config->httpMaxInflatedSize, '1G');
+        Assert::same($config->httpMaxBodySize, '1G');
     }
 
     /**
