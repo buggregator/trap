@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.27.0](https://github.com/buggregator/trap/compare/1.26.0...1.27.0) (2026-12-08)
+
+
+### Features
+
+* **sentry:** turn the profiles Sentry SDKs send with their transactions into profiler events, linked from the trace ([#423](https://github.com/buggregator/trap/issues/423)) ([e74f95a](https://github.com/buggregator/trap/commit/e74f95abccf12b874ea7463a0d3dfa86f2327419))
+* **server:** cap every HTTP request body at `TRAP_HTTP_MAX_BODY_SIZE` (128M; `TRAP_HTTP_MAX_INFLATED_SIZE` stays an alias) and answer `413` before reading one past it ([#418](https://github.com/buggregator/trap/issues/418)) ([0c86d24](https://github.com/buggregator/trap/commit/0c86d247bbd5e15e7c8bbb85b0efb78facf2082e))
+* **server:** decode `deflate`, `zlib`, `br`, `zstd` and multi-member gzip request bodies ([3931ffc](https://github.com/buggregator/trap/commit/3931ffc523c9265dfc3ae6f094e4c0606bfade43))
+
+
+### Bug Fixes
+
+* **http-dump:** keep the first 128 KiB of a request body or its form fields in the event and 32 KiB in the web UI feed, and at most 20 listed files with cut names and types, marking what was cut ([0c86d24](https://github.com/buggregator/trap/commit/0c86d247bbd5e15e7c8bbb85b0efb78facf2082e))
+* **mcp:** refuse a `/mcp` request without `Content-Type: application/json` with `415` ([#420](https://github.com/buggregator/trap/issues/420)) ([3c5096e](https://github.com/buggregator/trap/commit/3c5096e03376712748d4d3678157dec6e6f21286))
+* **sentry:** print a message sent as `logentry` or a `message` object in the console, and find it by the web UI search ([#421](https://github.com/buggregator/trap/issues/421)) ([5886c65](https://github.com/buggregator/trap/commit/5886c65c7e3920695eeb83cb98fff7e64f607902))
+* **server:** answer `400` with `Connection: close` to a `Content-Length` that is not one number ([0c86d24](https://github.com/buggregator/trap/commit/0c86d247bbd5e15e7c8bbb85b0efb78facf2082e))
+* **server:** decode every `Content-Encoding` a request lists, and refuse what Trap can't decode ([#417](https://github.com/buggregator/trap/issues/417)) ([3931ffc](https://github.com/buggregator/trap/commit/3931ffc523c9265dfc3ae6f094e4c0606bfade43))
+* **ui:** refuse a malformed body of the web UI API instead of deleting every event ([#416](https://github.com/buggregator/trap/issues/416)) ([d3fe0bf](https://github.com/buggregator/trap/commit/d3fe0bfed898d6feac11b1dc72bf9141d72ba97d))
+* **ui:** update the web UI to buggregator/frontend 1.46.0 ([#412](https://github.com/buggregator/trap/issues/412)) ([8e0761f](https://github.com/buggregator/trap/commit/8e0761fa9425b545f7f97feda725ff815ad9177d))
+
 ## [1.26.0](https://github.com/buggregator/trap/compare/1.25.0...1.26.0) (2026-12-04)
 
 
