@@ -307,7 +307,8 @@ final class EventQuery
 
     /**
      * What the search finds an event by: the `message` and `channel` of its payload and the keys and values of
-     * its `context` and `extra`, as a Monolog record has them. A Sentry event has a `message` and `extra` too;
+     * its `context` and `extra`, as a Monolog record has them. A Sentry event has `extra` too, and its message as
+     * a string or as the `formatted` text and the template of a `message` or `logentry` object;
      * an event without these fields matches no search. Security reports are found by their type, page,
      * directive, blocked resource, file and message. A {@see Searchable} payload, as an HTML page, is found
      * by its own search text; another one with a preview by the fields of what its card shows.
@@ -339,6 +340,16 @@ final class EventQuery
 
         foreach (['message', 'channel'] as $key) {
             \is_scalar($payload[$key] ?? null) and $parts[] = (string) $payload[$key];
+        }
+        foreach (['message', 'logentry'] as $key) {
+            /** @var mixed $entry */
+            $entry = $payload[$key] ?? null;
+            if (!\is_array($entry)) {
+                continue;
+            }
+            foreach (['formatted', 'message'] as $field) {
+                \is_scalar($entry[$field] ?? null) and $parts[] = (string) $entry[$field];
+            }
         }
         self::flatten([$payload['context'] ?? null, $payload['extra'] ?? null], $parts);
 

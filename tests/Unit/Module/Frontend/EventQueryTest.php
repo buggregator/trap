@@ -71,6 +71,22 @@ final class EventQueryTest
         Assert::same(self::uuids(EventQuery::fromQueryString('q=' . \urlencode('ОШИБКА'))->select($events)), ['a']);
     }
 
+    /**
+     * PHP `captureMessage()` with params sends a `message` object, Python a `logentry`: both are found by their
+     * text and by their template.
+     */
+    public function testSearchFindsSentryMessageObjects(): void
+    {
+        $events = [
+            new Event('l', 'sentry', ['logentry' => ['message' => 'Disk %s on %s', 'params' => ['full', 'db-1']]], 2.0),
+            new Event('m', 'sentry', ['message' => ['message' => 'User %s failed', 'formatted' => 'User 42 failed']], 1.0),
+        ];
+
+        foreach (['DISK %s' => ['l'], 'user 42 failed' => ['m'], 'user %s' => ['m'], 'failed' => ['m']] as $q => $expected) {
+            Assert::same(self::uuids(EventQuery::fromQueryString('q=' . \urlencode($q))->select($events)), $expected, $q);
+        }
+    }
+
     public function testSearchFindsSecurityReportsByTheirFields(): void
     {
         $events = [new Event('c', 'csp', ['format' => 'reports+json', 'reports' => [

@@ -99,6 +99,17 @@ final class SentryEnvelopeTest
         Assert::string($output)->contains('There is no renderer for this item type.')->notContains('Exceptions')->notContains('Render error');
     }
 
+    #[DataSet([['logentry' => ['message' => 'Disk %s', 'formatted' => 'Disk full']], 'Disk full'], 'log entry')]
+    #[DataSet([['message' => ['message' => 'Hello %s', 'params' => ['x'], 'formatted' => 'Hello x']], 'Hello x'], 'message object')]
+    public function testRendersEventMessage(array $payload, string $expected): void
+    {
+        $output = $this->render(new SentryEnvelopeFrame(['event_id' => 'abc'], [
+            new EnvelopeItem(['type' => 'event'], ['event_id' => 'abc', 'level' => 'info'] + $payload),
+        ]));
+
+        Assert::string($output)->contains('Message')->contains("\n$expected\n")->notContains('There is no renderer for this item type.')->notContains('Render error');
+    }
+
     public function testRendersTransactionAsTraceLine(): void
     {
         $output = $this->render(new SentryEnvelopeFrame(['event_id' => 'abc'], [

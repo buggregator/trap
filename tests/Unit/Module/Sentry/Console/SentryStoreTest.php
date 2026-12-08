@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Console;
 
+use Buggregator\Trap\Module\Sentry\Console\Header;
 use Buggregator\Trap\Module\Sentry\Console\SentryStore;
 use Buggregator\Trap\Module\Sentry\Console\TraceLine;
 use Buggregator\Trap\Module\Sentry\Frame\SentryStore as SentryStoreFrame;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(SentryStore::class)]
+#[Covers(Header::class)]
 #[Covers(TraceLine::class)]
 #[Test]
 final class SentryStoreTest
@@ -51,6 +54,25 @@ final class SentryStoreTest
         $output = self::render(['exception' => [['type' => 'RuntimeException', 'value' => 'Boom']]]);
 
         Assert::string($output)->contains('RuntimeException')->contains('Boom');
+    }
+
+    #[DataSet([['logentry' => ['message' => 'Disk %s', 'formatted' => 'Disk full']], 'Disk full'], 'log entry')]
+    #[DataSet([['logentry' => ['message' => 'Disk %s', 'params' => ['full']]], 'Disk %s'], 'log entry template')]
+    #[DataSet([['message' => ['message' => 'Hello %s', 'params' => ['x'], 'formatted' => 'Hello x']], 'Hello x'], 'message object')]
+    #[DataSet([['message' => 'Hello <b>x</b>'], 'Hello <b>x</b>'], 'message string')]
+    public function testRendersMessage(array $message, string $expected): void
+    {
+        Assert::string(self::render($message))->contains('Message')->contains("\n$expected\n");
+    }
+
+    public function testRendersMessageAndExceptions(): void
+    {
+        $output = self::render([
+            'message' => 'Order failed',
+            'exception' => ['values' => [['type' => 'RuntimeException', 'value' => 'Boom']]],
+        ]);
+
+        Assert::string($output)->contains("\nOrder failed\n")->contains('RuntimeException');
     }
 
     private static function render(array $message): string

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Sentry\Console;
 
 use Buggregator\Trap\Module\Console\Support\Common;
+use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Support\Json;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -61,6 +63,24 @@ final class Header
             Common::renderHeader2($output, 'Tags');
             Common::renderTags($output, $tags);
         }
+    }
+
+    /**
+     * The message of an event, as {@see EventMessage::text()} finds it.
+     *
+     * @return bool Whether the event has a message to render.
+     */
+    public static function renderMessage(OutputInterface $output, array $event): bool
+    {
+        $message = EventMessage::text($event);
+        if ($message === '') {
+            return false;
+        }
+
+        Common::renderHeader2($output, 'Message');
+        $output->writeln(OutputFormatter::escape($message));
+
+        return true;
     }
 
     /**
