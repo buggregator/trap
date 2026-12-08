@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Mcp;
 
+use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
 use Buggregator\Trap\Module\Sentry\Frame\SentryStore;
@@ -187,32 +188,6 @@ final class SentryText
         return self::arrays($exceptions);
     }
 
-    /**
-     * The first of `logentry.formatted`, `message` (a string or its `formatted`), `logentry.message`.
-     */
-    public static function message(array $event): mixed
-    {
-        /** @var mixed $logentry */
-        $logentry = $event['logentry'] ?? null;
-        /** @var mixed $message */
-        $message = $event['message'] ?? null;
-        $candidates = [
-            \is_array($logentry) ? $logentry['formatted'] ?? null : null,
-            \is_array($message) ? $message['formatted'] ?? null : $message,
-            \is_array($logentry) ? $logentry['message'] ?? null : $logentry,
-            \is_array($message) ? $message['message'] ?? null : null,
-        ];
-
-        /** @var mixed $candidate */
-        foreach ($candidates as $candidate) {
-            if ($candidate !== null && $candidate !== '') {
-                return $candidate;
-            }
-        }
-
-        return null;
-    }
-
     private static function event(array $event, mixed $itemType = null): string
     {
         $metadata = self::metadata($event, $itemType);
@@ -244,7 +219,7 @@ final class SentryText
             'Event ID' => $event['event_id'] ?? null,
             'Type' => $type === 'event' ? null : $type,
             'Level' => $event['level'] ?? null,
-            'Message' => self::text(self::message($event)),
+            'Message' => self::text(EventMessage::of($event)),
             'Transaction' => $event['transaction'] ?? null,
             'Duration' => self::duration($event),
             'Environment' => $event['environment'] ?? null,

@@ -130,12 +130,13 @@ final class SentryEnvelope implements Renderer
             return;
         }
 
+        $message = \is_array($data->payload) && Header::renderMessage($output, $data->payload);
         $exceptions = \is_array($data->payload) ? Exceptions::of($data->payload['exception'] ?? null) : [];
         if ($exceptions !== []) {
             Exceptions::render($output, $exceptions);
             return;
         }
 
-        $output->writeln(['', '<fg=red>There is no renderer for this item type.</>']);
+        $message or $output->writeln(['', '<fg=red>There is no renderer for this item type.</>']);
     }
 }

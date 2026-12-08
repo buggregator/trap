@@ -16,7 +16,8 @@ The key and the project ID can be anything. Events: `sentry`; `get_event` gives 
 around the frames, the request and the breadcrumbs, the fastest way to an exception the application swallowed into
 its error reporting. The `sentry` events are the errors: a transaction is a trace, read it with `list_traces` and
 `get_trace` (in an envelope with an error, the error is still the event; a transaction without a trace ID stays a
-`sentry` event). Sentry logs and trace metrics make no event
+`sentry` event). The console prints the message of a `captureMessage()` event (a string, or a
+`message` or `logentry` object); the web UI search finds the event by its `formatted` text and its template. Sentry logs and trace metrics make no event
 and show only on the Sentry pages of the web UI. User feedback (`feedback`, `user_report`) makes no event either: the
 web UI shows it on its error and the Feedback tab, and `list_feedback` reads it, see
 [mcp.md](mcp.md#user-feedback). Queue job transactions (`queue.process`; sentry-laravel sends them with

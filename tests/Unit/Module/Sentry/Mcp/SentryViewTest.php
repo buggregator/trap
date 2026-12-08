@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
+use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
 use Buggregator\Trap\Module\Sentry\Frame\SentryStore;
@@ -26,6 +27,7 @@ use Testo\Test;
 #[Test]
 #[Covers(SentryView::class)]
 #[Covers(SentryText::class)]
+#[Covers(EventMessage::class)]
 final class SentryViewTest
 {
     public function testStoreEventOfTheFixture(): void

@@ -47,6 +47,10 @@ one line for it too. An envelope of only transactions, logs, metrics, spans, fee
 makes no event. Trap keeps the traces, logs, metrics, feedback and cron jobs while the
 [web UI](web-ui.md#sentry-pages) or the [MCP server](mcp.md) runs.
 
+An event of `captureMessage()` has its message as a string, or as a `message` or `logentry` object with the template,
+its params and the `formatted` text. The console prints the `formatted` text, or the template without it, above
+the exceptions; the search of the web UI finds the event by the text and by the template.
+
 The `X-Buggregator-Project` header puts the event and the data of the request into that project of the web UI;
 without it they land in `default`.
 

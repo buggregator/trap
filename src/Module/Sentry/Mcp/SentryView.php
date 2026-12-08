@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\Sentry\Mcp;
 use Buggregator\Trap\Module\Mcp\View\EventFields;
 use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
+use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
 
@@ -110,7 +111,7 @@ final class SentryView implements EventView, EventFields
             return self::labeled($exception['type'] ?? null, PayloadSummary::plain($exception['value'] ?? null));
         }
 
-        $message = PayloadSummary::plain(SentryText::message($payload));
+        $message = PayloadSummary::plain(EventMessage::of($payload));
         if ($message !== '') {
             return $message;
         }
