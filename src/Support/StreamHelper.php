@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Support;
 
 use Buggregator\Trap\Support\Stream\ConcurrentReadStream;
+use Buggregator\Trap\Support\Stream\DecodingFailed;
 use Buggregator\Trap\Support\Stream\SizeLimitExceeded;
+use Buggregator\Trap\Support\Stream\ZstdFrames;
 use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
@@ -22,6 +24,19 @@ final class StreamHelper
 
     /** Deflate expands at most ~1032:1, so one chunk inflates to under 17 MB in memory */
     private const INFLATE_CHUNK_SIZE = 16 * 1024; // 16 KB
+
+    /**
+     * A brotli meta-block of up to 16 MB takes about 13 bytes, so one chunk decompresses to tens of MB at most.
+     * The extension returns all the output of a chunk at once: only a small chunk bounds it. The price is time:
+     * each call allocates a 512 KB buffer, about 65 thousand calls per compressed MB.
+     */
+    private const BROTLI_CHUNK_SIZE = 16;
+
+    /** Input bytes decoded between two suspensions of the fiber */
+    private const DECODE_SLICE = 16 * 1024;
+
+    /** Content codings the server decodes, each with its extension loaded */
+    private const CONTENT_CODINGS = ['gzip', 'x-gzip', 'deflate', 'zlib', 'br', 'zstd'];
 
     /**
      * @param non-empty-string $substr
@@ -157,42 +172,75 @@ final class StreamHelper
     }
 
     /**
-     * Replace a gzip-compressed request body with the inflated one.
-     *
-     * Corrupted data ends the body at the last byte inflated before the error.
-     *
-     * @param int<0, max> $maxSize Limit of the inflated body size in bytes.
-     *
-     * @throws SizeLimitExceeded When the body inflates past the limit; nothing past it is written.
-     * @throws \RuntimeException When there is no zlib extension.
+     * @return bool Whether {@see self::decodeBody()} decodes the content coding here: its extension is loaded.
      */
-    public static function unzipBody(ServerRequestInterface $request, int $maxSize = \PHP_INT_MAX): ServerRequestInterface
+    public static function canDecode(string $coding): bool
     {
-        \function_exists('inflate_init') or throw new \RuntimeException(
-            'The request body is gzip-compressed, but the server has no zlib extension.',
+        return match ($coding) {
+            'gzip', 'x-gzip', 'deflate', 'zlib' => \function_exists('inflate_init'),
+            'br' => \function_exists('brotli_uncompress_init'),
+            'zstd' => \function_exists('zstd_uncompress_init'),
+            default => false,
+        };
+    }
+
+    /**
+     * @return list<non-empty-lowercase-string> The content codings {@see self::decodeBody()} decodes here.
+     */
+    public static function decodableCodings(): array
+    {
+        return \array_values(\array_filter(self::CONTENT_CODINGS, self::canDecode(...)));
+    }
+
+    /**
+     * Replace a request body in a content coding with the decoded one, streamed to a file stream.
+     *
+     * gzip may hold several members, decoded one after another. A `br` body cut short, or with data after its
+     * end, can't be told from a whole one: ext-brotli reports neither, and the decoded part is kept.
+     *
+     * @param string $coding `gzip`, `x-gzip`, `deflate` or `zlib` (zlib-wrapped or raw), `br` or `zstd`, in lower case.
+     * @param int<0, max> $maxSize Limit of the decoded body size in bytes.
+     *
+     * @throws SizeLimitExceeded When the body decodes past the limit; nothing past it is written.
+     * @throws DecodingFailed When the body is corrupted, cut short, or not in the coding.
+     * @throws \RuntimeException When the coding cannot be decoded here, see {@see self::canDecode()}.
+     */
+    public static function decodeBody(
+        ServerRequestInterface $request,
+        string $coding,
+        int $maxSize = \PHP_INT_MAX,
+    ): ServerRequestInterface {
+        self::canDecode($coding) or throw new \RuntimeException(
+            "The request body is in the content coding `{$coding}`, which the server cannot decode.",
         );
-        $context = \inflate_init(\ZLIB_ENCODING_GZIP);
-        $context === false and throw new \RuntimeException('Unable to initialize inflating.');
-
         $from = $request->getBody();
+        $from->rewind();
+
         $stream = self::createFileStream();
-        $size = 0;
-        while (!$from->eof() && \inflate_get_status($context) !== \ZLIB_STREAM_END) {
-            $data = @\inflate_add($context, $from->read(self::INFLATE_CHUNK_SIZE), \ZLIB_SYNC_FLUSH);
-            if ($data === false) {
-                break;
-            }
+        $size = $unsuspended = 0;
+        try {
+            $decoded = match ($coding) {
+                'br' => self::unbrotli($from),
+                'zstd' => self::unzstd($from, $maxSize),
+                default => self::inflate($from, $coding),
+            };
+            foreach ($decoded as $read => $data) {
+                $size += \strlen($data);
+                $size > $maxSize and throw new SizeLimitExceeded(
+                    "The request body decodes to more than {$maxSize} bytes.",
+                );
 
-            $size += \strlen($data);
-            if ($size > $maxSize) {
-                $stream->close();
-                throw new SizeLimitExceeded("The request body inflates to more than {$maxSize} bytes.");
+                $data === '' or $stream->write($data);
+                unset($data);
+                if (($unsuspended += $read) >= self::DECODE_SLICE) {
+                    $unsuspended = 0;
+                    Activity::report();
+                    \Fiber::suspend();
+                }
             }
-
-            $stream->write($data);
-            unset($data);
-            Activity::report();
-            \Fiber::suspend();
+        } catch (\Throwable $e) {
+            $stream->close();
+            throw $e;
         }
 
         return $request->withBody($stream);
@@ -237,5 +285,104 @@ final class StreamHelper
     public static function concurrentReadStream(StreamInterface $stream): StreamInterface
     {
         return new ConcurrentReadStream($stream);
+    }
+
+    /**
+     * @return \Generator<int<0, max>, string> Decoded data by the count of input bytes read for it.
+     *
+     * @throws DecodingFailed
+     */
+    private static function inflate(StreamInterface $from, string $coding): \Generator
+    {
+        $encoding = match ($coding) {
+            // RFC 9110 defines `deflate` as zlib-wrapped, but some clients send raw deflate data
+            // `zlib` is the name the OpenTelemetry Collector sends for the same data
+            'deflate', 'zlib' => self::startsWithZlibHeader($from) ? \ZLIB_ENCODING_DEFLATE : \ZLIB_ENCODING_RAW,
+            default => \ZLIB_ENCODING_GZIP,
+        };
+        $context = self::inflateInit($encoding);
+        // Bytes given to the current context: the rest of a chunk after a gzip member is the next member
+        $given = 0;
+
+        while (($chunk = $from->read(self::INFLATE_CHUNK_SIZE)) !== '') {
+            $read = \strlen($chunk);
+            while ($chunk !== '') {
+                if (\inflate_get_status($context) === \ZLIB_STREAM_END) {
+                    $encoding === \ZLIB_ENCODING_GZIP or throw new DecodingFailed(
+                        "The request body has data after the end of its {$coding} stream.",
+                    );
+                    $context = self::inflateInit($encoding);
+                    $given = 0;
+                }
+
+                $data = @\inflate_add($context, $chunk, \ZLIB_SYNC_FLUSH);
+                $data === false and throw new DecodingFailed("The request body is not valid {$coding} data.");
+                $given += \strlen($chunk);
+                yield $read => $data;
+                $read = 0;
+
+                $unused = \inflate_get_status($context) === \ZLIB_STREAM_END
+                    ? $given - \inflate_get_read_len($context)
+                    : 0;
+                $chunk = $unused > 0 ? \substr($chunk, -$unused) : '';
+            }
+        }
+
+        \inflate_get_status($context) === \ZLIB_STREAM_END
+            or throw new DecodingFailed("The request body ends before the end of its {$coding} data.");
+    }
+
+    /**
+     * @return \Generator<int<0, max>, string> Decoded data by the count of input bytes read for it.
+     *
+     * @throws DecodingFailed
+     */
+    private static function unbrotli(StreamInterface $from): \Generator
+    {
+        $context = brotli_uncompress_init() ?: throw new \RuntimeException('Unable to initialize brotli.');
+        while (($chunk = $from->read(self::BROTLI_CHUNK_SIZE)) !== '') {
+            $data = @brotli_uncompress_add($context, $chunk);
+            $data === false and throw new DecodingFailed('The request body is not valid br data.');
+            yield \strlen($chunk) => $data;
+        }
+    }
+
+    /**
+     * @return \Generator<int<0, max>, string> Decoded data by the count of input bytes read for it.
+     *
+     * @throws DecodingFailed
+     */
+    private static function unzstd(StreamInterface $from, int $maxSize): \Generator
+    {
+        $context = null;
+        foreach (ZstdFrames::pieces($from, $maxSize) as [$piece, $startsFrame]) {
+            if ($startsFrame || $context === null) {
+                $context = zstd_uncompress_init() ?: throw new \RuntimeException('Unable to initialize zstd.');
+            }
+            $data = @zstd_uncompress_add($context, $piece);
+            $data === false and throw new DecodingFailed('The request body is not valid zstd data.');
+            yield \strlen($piece) => $data;
+        }
+    }
+
+    /**
+     * @throws \RuntimeException
+     */
+    private static function inflateInit(int $encoding): \InflateContext
+    {
+        return \inflate_init($encoding) ?: throw new \RuntimeException('Unable to initialize inflating.');
+    }
+
+    /**
+     * The RFC 1950 header: compression method 8 in the low bits of the first byte, both bytes a multiple of 31.
+     */
+    private static function startsWithZlibHeader(StreamInterface $stream): bool
+    {
+        $header = $stream->read(2);
+        $stream->rewind();
+
+        return \strlen($header) === 2
+            && (\ord($header[0]) & 0x0F) === 8
+            && ((\ord($header[0]) << 8) | \ord($header[1])) % 31 === 0;
     }
 }

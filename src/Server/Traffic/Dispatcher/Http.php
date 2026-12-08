@@ -9,6 +9,7 @@ use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
 use Buggregator\Trap\Server\Handler\Pipeline;
+use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Traffic\Dispatcher;
 use Buggregator\Trap\Server\Traffic\Parser;
@@ -45,11 +46,12 @@ final class Http implements Dispatcher
         private readonly bool $silentMode = false,
         int $maxBodySize = Parser\Http::MAX_BODY_SIZE,
         private readonly float $discardSeconds = 2.0,
+        ?Logger $logger = null,
     ) {
         // Init HTTP parser.
         $this->parser = new Parser\Http($maxBodySize);
 
-        $handlers[] = new MiddlewareHandler($middlewares);
+        $handlers[] = new MiddlewareHandler($middlewares, $logger);
 
         // Build pipeline of handlers.
         $this->pipeline = Pipeline::build(
@@ -83,14 +85,23 @@ final class Http implements Dispatcher
             $this->discardBody($stream, $e->unread);
             $stream->disconnect();
             return;
+        } catch (Parser\UnsupportedTransferCoding $e) {
+            HttpEmitter::emit($stream, new Response(
+                501,
+                ['Content-Type' => 'text/plain', 'Connection' => 'close'],
+                $e->getMessage(),
+            ));
+            // Refused before the body is read: what the client sends is dropped until it stops
+            $this->discardBody($stream, null);
+            $stream->disconnect();
+            return;
         } catch (Parser\InvalidRequest $e) {
             HttpEmitter::emit($stream, new Response(
                 400,
                 ['Content-Type' => 'text/plain', 'Connection' => 'close'],
                 $e->getMessage(),
             ));
-            // The length of what the client still sends is unknown: the request is broken
-            $this->discardBody($stream, null);
+            $this->discardBody($stream, $e->unread);
             $stream->disconnect();
             return;
         }

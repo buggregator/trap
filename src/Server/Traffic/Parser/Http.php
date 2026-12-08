@@ -9,6 +9,7 @@ use Buggregator\Trap\Server\Traffic\Message\Multipart\File;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\Part;
 use Buggregator\Trap\Server\Traffic\StreamClient;
 use Buggregator\Trap\Support\Stream\Base64DecodeFilter;
+use Buggregator\Trap\Support\Stream\DecodingFailed;
 use Buggregator\Trap\Support\Stream\QuotedPrintableDecodeFilter;
 use Buggregator\Trap\Support\Stream\SizeLimitExceeded;
 use Buggregator\Trap\Support\StreamHelper;
@@ -26,7 +27,16 @@ final class Http
     /** Above the largest body a module accepts: an Xdebug function trace of 100 MB */
     public const MAX_BODY_SIZE = 128 * 1024 * 1024;
 
+    /**
+     * The request attribute with the first content coding the server can't decode. The body stays as sent,
+     * in all its content codings, and the form fields stay unparsed.
+     */
+    public const UNDECODED_CODING = 'trap.undecoded_coding';
+
     private const MAX_URL_ENCODED_BODY_SIZE = 4194304; // 4MB
+
+    /** The registered transfer codings besides `chunked` the server undoes, each with ext-zlib */
+    public const TRANSFER_CODINGS = ['gzip', 'x-gzip', 'deflate'];
 
     private Psr17Factory $factory;
 
@@ -148,6 +158,7 @@ final class Http
     /**
      * @throws InvalidRequest
      * @throws BodyTooLarge When the body is larger than the limit, as sent or decoded.
+     * @throws UnsupportedTransferCoding
      */
     public function parseStream(StreamClient $stream): ServerRequestInterface
     {
@@ -241,25 +252,31 @@ final class Http
     private function parseBody(StreamClient $stream, ServerRequestInterface $request): ServerRequestInterface
     {
         // Of every request, even one whose body isn't read or is framed by `chunked`:
-        // a broken length leaves where the request ends unknown all the same
+        // a broken length or transfer coding leaves where the request ends unknown all the same
         $length = $this->getContentLength($request);
+        $codings = $this->getCodings($request, 'Transfer-Encoding');
+        $chunked = $codings !== [];
+        if ($chunked) {
+            // HTTP/1.1 allows `chunked` only once and only as the last coding: elsewhere the framing is unknown
+            \array_pop($codings) === 'chunked' && !\in_array('chunked', $codings, true)
+                or throw new InvalidRequest('Invalid transfer coding.');
+            foreach ($codings as $coding) {
+                \in_array($coding, self::TRANSFER_CODINGS, true) && StreamHelper::canDecode($coding)
+                    or throw UnsupportedTransferCoding::of($coding);
+            }
+        }
 
         // Methods have body
         if (!\in_array($request->getMethod(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             return $request;
         }
 
-        $codings = $this->getTransferCodings($request);
-        if (\in_array('chunked', $codings, true)) {
-            // HTTP/1.1 allows `chunked` only once and only as the last coding: elsewhere the framing is unknown
-            \array_pop($codings) === 'chunked' && !\in_array('chunked', $codings, true)
-                or throw new InvalidRequest('Invalid transfer coding.');
-
+        if ($chunked) {
             // `Transfer-Encoding` overrides `Content-Length` for the framing
             $request = $this->decodeTransferCodings($stream, $request, $codings);
         } else {
             // HTTP/1.1: a request with neither `Content-Length` nor `Transfer-Encoding` has no body
-            $length === null && $codings === [] and $length = 0;
+            $length ??= 0;
             // Before reading: the client may already be sending the body, so nothing of it is waited for
             $length > $this->maxBodySize and throw new BodyTooLarge(
                 "The request body is larger than {$this->maxBodySize} bytes.",
@@ -270,12 +287,16 @@ final class Http
             $request->getBody()->rewind();
         }
 
-        // Decode encoded content
-        if ($request->hasHeader('Content-Encoding')) {
-            $encoding = $request->getHeaderLine('Content-Encoding');
-            if ($encoding === 'gzip') {
-                $request = $this->unzipBody($request);
+        $contentCodings = \array_values(\array_diff($this->getCodings($request, 'Content-Encoding'), ['identity']));
+        if ($contentCodings !== [] && $request->getBody()->getSize() !== 0) {
+            foreach ($contentCodings as $coding) {
+                // Left as sent: undoing only the codings around it would give no module a readable body
+                if (!StreamHelper::canDecode($coding)) {
+                    return $request->withAttribute(self::UNDECODED_CODING, $coding);
+                }
             }
+
+            $request = $this->decodeContentCodings($request, $contentCodings);
         }
 
         $contentType = $request->getHeaderLine('Content-Type');
@@ -287,12 +308,14 @@ final class Http
     }
 
     /**
-     * @return list<non-empty-lowercase-string> Transfer codings in the order they were applied.
+     * @param 'Transfer-Encoding'|'Content-Encoding' $header
+     *
+     * @return list<non-empty-lowercase-string> Codings in the order they were applied, over all lines of the header.
      */
-    private function getTransferCodings(ServerRequestInterface $request): array
+    private function getCodings(ServerRequestInterface $request, string $header): array
     {
         $codings = [];
-        foreach ($request->getHeader('Transfer-Encoding') as $value) {
+        foreach ($request->getHeader($header) as $value) {
             foreach (\explode(',', $value) as $coding) {
                 // Parameters of a coding don't matter to the codings decoded here
                 $coding = \strtolower(\trim(\explode(';', $coding, 2)[0]));
@@ -323,12 +346,34 @@ final class Http
     }
 
     /**
-     * @throws BodyTooLarge When the body inflates past the limit; the body is read whole by then.
+     * Undo the content codings of the body. The headers stay as sent: `Content-Encoding` and `Content-Length`
+     * describe the body as it came, as with the gzip body of a dump.
+     *
+     * @param non-empty-list<non-empty-lowercase-string> $codings Decodable content codings in the order applied.
+     *
+     * @throws InvalidRequest When the body is corrupted, cut short, or in another coding.
+     * @throws BodyTooLarge
      */
-    private function unzipBody(ServerRequestInterface $request): ServerRequestInterface
+    private function decodeContentCodings(ServerRequestInterface $request, array $codings): ServerRequestInterface
+    {
+        foreach (\array_reverse($codings) as $coding) {
+            $request = $this->decode($request, $coding);
+        }
+        $request->getBody()->rewind();
+
+        return $request;
+    }
+
+    /**
+     * @throws InvalidRequest
+     * @throws BodyTooLarge When the body decodes past the limit; the body is read whole by then.
+     */
+    private function decode(ServerRequestInterface $request, string $coding): ServerRequestInterface
     {
         try {
-            return StreamHelper::unzipBody($request, $this->maxBodySize);
+            return StreamHelper::decodeBody($request, $coding, $this->maxBodySize);
+        } catch (DecodingFailed $e) {
+            throw new InvalidRequest($e->getMessage(), 0, $e);
         } catch (SizeLimitExceeded $e) {
             throw new BodyTooLarge($e->getMessage(), 0, $e);
         }
@@ -337,7 +382,7 @@ final class Http
     /**
      * Read a chunked body and undo the transfer codings, leaving the request as if it came with `Content-Length`.
      *
-     * @param list<non-empty-lowercase-string> $codings Transfer codings applied before `chunked`.
+     * @param list<non-empty-lowercase-string> $codings Decodable transfer codings applied before `chunked`.
      *
      * @throws InvalidRequest
      * @throws BodyTooLarge
@@ -348,19 +393,14 @@ final class Http
         array $codings,
     ): ServerRequestInterface {
         $request = $request->withBody($this->createChunkedBody($stream));
+        foreach (\array_reverse($codings) as $coding) {
+            $request = $this->decode($request, $coding);
+        }
         $request->getBody()->rewind();
 
-        if ($codings === ['gzip'] || $codings === ['x-gzip']) {
-            $request = $this->unzipBody($request);
-            $request->getBody()->rewind();
-            $codings = [];
-        }
-
-        $request = $codings === []
-            ? $request->withoutHeader('Transfer-Encoding')
-            : $request->withHeader('Transfer-Encoding', \implode(', ', $codings));
-
-        return $request->withHeader('Content-Length', (string) $request->getBody()->getSize());
+        return $request
+            ->withoutHeader('Transfer-Encoding')
+            ->withHeader('Content-Length', (string) $request->getBody()->getSize());
     }
 
     /**
@@ -436,11 +476,9 @@ final class Http
      * Flush stream data PSR stream.
      * Note: there can be read more data than {@see $limit} bytes but write only {@see $limit} bytes.
      *
-     * @param int|null $limit Body length; null reads the body until the stream ends.
-     *
-     * @throws BodyTooLarge When a body without a length grows past the body size limit.
+     * @param int<0, max> $limit Body length.
      */
-    private function createBody(StreamClient $stream, ?int $limit): StreamInterface
+    private function createBody(StreamClient $stream, int $limit): StreamInterface
     {
         $fileStream = StreamHelper::createFileStream();
         $written = 0;
@@ -448,30 +486,19 @@ final class Http
         $waited = false;
 
         // The loop checks the limit only after a chunk arrives
-        if ($limit !== null && $limit <= 0) {
+        if ($limit === 0) {
             return $fileStream;
         }
 
         foreach ($stream->getIterator() as $chunk) {
             // The stream has suspended the fiber while it waited for the chunk
             $waited and $slice->reset();
-            if ($limit !== null && \strlen($chunk) + $written >= $limit) {
+            if (\strlen($chunk) + $written >= $limit) {
                 $fileStream->write(\substr($chunk, 0, $limit - $written));
                 return $fileStream;
             }
 
-            // Check trailed double \r\n
-            if ($limit === null && !$stream->hasData() && \str_ends_with($chunk, "\r\n\r\n")) {
-                $fileStream->write(\substr($chunk, 0, -4));
-                return $fileStream;
-            }
-
             $written += \strlen($chunk);
-            if ($written > $this->maxBodySize) {
-                $fileStream->close();
-                throw new BodyTooLarge("The request body is larger than {$this->maxBodySize} bytes.", null);
-            }
-
             $fileStream->write($chunk);
             unset($chunk);
             $waited = !$stream->hasData();

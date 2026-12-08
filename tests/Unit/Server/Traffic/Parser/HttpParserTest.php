@@ -433,14 +433,74 @@ final class HttpParserTest
     }
 
     #[Test]
-    public function testUnknownTransferCodingStaysAfterChunked(): void
+    #[DataSet(['deflate, chunked', 'zlib'], 'deflate')]
+    #[DataSet(['Deflate, chunked', 'raw'], 'raw deflate')]
+    #[DataSet(['gzip, deflate, chunked', 'gzip+zlib'], 'two codings')]
+    #[DataSet(['x-gzip,chunked', 'gzip'], 'x-gzip')]
+    public function testZlibTransferCodingsAreDecodedInReverseOrder(string $transferEncoding, string $encoder): void
     {
+        $body = $json = '{"hello":"world"}';
+        foreach (\explode('+', $encoder) as $name) {
+            $body = match ($name) {
+                'gzip' => \gzencode($body),
+                'zlib' => \gzcompress($body),
+                'raw' => \gzdeflate($body),
+            };
+        }
+
         $request = $this->parseStream(
-            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: br, chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+            "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: {$transferEncoding}\r\n\r\n"
+            . \dechex(\strlen($body)) . "\r\n{$body}\r\n0\r\n\r\n",
         );
 
-        Assert::same((string) $request->getBody(), 'abc');
-        Assert::same($request->getHeaderLine('Transfer-Encoding'), 'br');
+        Assert::same((string) $request->getBody(), $json);
+        Assert::false($request->hasHeader('Transfer-Encoding'));
+    }
+
+    /**
+     * Refused before the body is read: the stream would throw on reading it.
+     */
+    #[Test]
+    #[DataSet(['br, chunked', 'The request is in the transfer coding `br`, which Trap does not implement.'])]
+    #[DataSet(['compress, chunked', 'The request is in the transfer coding `compress`, which Trap does not implement.'])]
+    #[DataSet(['a"b, chunked', 'The request is in the transfer coding unknown, which Trap does not implement.'])]
+    public function testUnknownTransferCodingIsNotImplemented(string $transferEncoding, string $message): never
+    {
+        $stream = StreamClientMock::createFromGenerator((static function () use ($transferEncoding): \Generator {
+            yield "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: {$transferEncoding}\r\n\r\n";
+            throw new \LogicException('The body is read.');
+        })());
+
+        Expect::exception(Parser\UnsupportedTransferCoding::class)->withMessage($message);
+
+        $this->runInFiber(static fn() => (new Parser\Http())->parseStream($stream));
+    }
+
+    /**
+     * A method without a body is no exception: the framing of the request is unknown all the same.
+     */
+    #[Test]
+    #[DataSet(['foo, chunked', Parser\UnsupportedTransferCoding::class], 'unknown coding')]
+    #[DataSet(['gzip', Parser\InvalidRequest::class], 'not chunked last')]
+    public function testGetWithAnInvalidTransferCodingIsRefused(string $transferEncoding, string $exception): never
+    {
+        Expect::exception($exception);
+
+        $this->parseStream("GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: {$transferEncoding}\r\n\r\n");
+    }
+
+    /**
+     * Without `chunked` last the framing is unknown, whatever `Content-Length` says.
+     */
+    #[Test]
+    #[DataSet(["Transfer-Encoding: gzip\r\n"], 'gzip alone')]
+    #[DataSet(["Transfer-Encoding: identity\r\n"], 'identity')]
+    #[DataSet(["Transfer-Encoding: gzip\r\nContent-Length: 3\r\n"], 'with Content-Length')]
+    public function testTransferCodingWithoutChunkedLastIsInvalid(string $headers): never
+    {
+        Expect::exception(Parser\InvalidRequest::class)->withMessage('Invalid transfer coding.');
+
+        $this->parseStream("POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\n{$headers}\r\nabc");
     }
 
     #[Test]
@@ -512,7 +572,7 @@ final class HttpParserTest
             maxBodySize: 64,
         );
 
-        Assert::same($e->getMessage(), 'The request body inflates to more than 64 bytes.');
+        Assert::same($e->getMessage(), 'The request body decodes to more than 64 bytes.');
         Assert::same($e->unread, 0);
     }
 
@@ -612,32 +672,6 @@ final class HttpParserTest
         $this->parseStream(
             "POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\n{$header}\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
         );
-    }
-
-    /**
-     * A body with neither `chunked` nor `Content-Length` lasts until the connection closes.
-     */
-    #[Test]
-    public function testBodyUntilCloseIsCutAtLimit(): void
-    {
-        $e = $this->parseTooLarge(
-            ["POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n", 'abc', 'de'],
-            maxBodySize: 4,
-        );
-
-        Assert::same($e->getMessage(), 'The request body is larger than 4 bytes.');
-        Assert::null($e->unread);
-    }
-
-    #[Test]
-    public function testBodyUntilCloseOfExactlyTheLimit(): void
-    {
-        $request = $this->parseStream(
-            ["POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n", 'ab', 'cd'],
-            maxBodySize: 4,
-        );
-
-        Assert::same((string) $request->getBody(), 'abcd');
     }
 
     #[Test]

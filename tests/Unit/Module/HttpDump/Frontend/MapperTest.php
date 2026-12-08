@@ -77,6 +77,31 @@ final class MapperTest
         Assert::same($request->getBody()->tell(), 0);
     }
 
+    /**
+     * A body in a coding Trap can't decode is dumped as sent, under the same cut as a plain one.
+     */
+    public function testUndecodableBodyIsCutAsSent(): void
+    {
+        $body = \str_repeat("\x01\x02", Mapper::BODY_PREVIEW_SIZE);
+        $length = \strlen($body);
+        $stream = StreamClientMock::createFromGenerator((static function () use ($body, $length): \Generator {
+            yield "POST /push HTTP/1.1\r\nHost: localhost\r\nContent-Encoding: aes128gcm\r\n"
+                . "Content-Length: {$length}\r\n\r\n{$body}";
+        })());
+        $fiber = new \Fiber(static fn(): ServerRequestInterface => (new HttpParser())->parseStream($stream));
+        $fiber->start();
+        while (!$fiber->isTerminated()) {
+            $fiber->resume();
+        }
+
+        $event = (new Mapper())->map(new HttpFrame($fiber->getReturn()));
+
+        Assert::same($event->payload->jsonSerialize()['request']['body'], \substr($body, 0, Mapper::BODY_PREVIEW_SIZE));
+        Assert::same($event->payload->jsonSerialize()['request']['body_size'], $length);
+        Assert::true($event->payload->jsonSerialize()['request']['body_truncated']);
+        Assert::same($event->payload->jsonSerialize()['request']['headers']['Content-Encoding'], ['aes128gcm']);
+    }
+
     public function testFeedGetsBodyCutForTheCard(): void
     {
         $body = \str_repeat('b', Payload::CARD_BODY_SIZE) . 'tail';

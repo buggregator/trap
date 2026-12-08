@@ -55,6 +55,7 @@ final class StreamHelperUnzipLimitTest
     {
         $request = (new ServerRequest('POST', '/'))->withBody(Stream::create(\gzencode($body)));
 
-        return (string) $this->runInFiber(static fn() => StreamHelper::unzipBody($request, $maxSize))->getBody();
+        return (string) $this->runInFiber(static fn() => StreamHelper::decodeBody($request, 'gzip', $maxSize))
+            ->getBody();
     }
 }

@@ -22,7 +22,10 @@ web UI shows it on its error and the Feedback tab, and `list_feedback` reads it,
 [mcp.md](mcp.md#user-feedback). Queue job transactions (`queue.process`; sentry-laravel sends them with
 tracing on, `SENTRY_TRACES_SAMPLE_RATE=1`) are traces and the jobs of the Queues tab; `list_queue_jobs` reads them, see
 [mcp.md](mcp.md#queue-jobs). A body over 2 MB gets `413`, and an event Trap can't parse is dropped
-with a warning in its console. The `X-Buggregator-Project` header sets the `project` of the event.
+with a warning in its console. The `X-Buggregator-Project` header sets the `project` of the event. sentry-python
+with the `brotli` package sends `Content-Encoding: br`, which Trap's PHP decodes only with ext-brotli: without it
+the envelope gets `415` and the SDK logs the failure; install ext-brotli in Trap's PHP or set
+`_experiments={"transport_compression_algo": "gzip"}` in `sentry_sdk.init()`.
 
 Cron check-ins (Sentry Crons: `captureCheckIn()`, `withMonitor()`, Laravel's `->sentryMonitor()`) go to the same
 DSN and make no event: read the jobs with `list_crons`, see [mcp.md](mcp.md#cron-jobs). A script without an SDK
@@ -147,15 +150,22 @@ files. Point a webhook, an HTTP client or a form at `http://127.0.0.1:8000/<any 
 Trap answers `404`. Events: `http-dump`, fields `method`, `path`, `host`. With `--ui` on that port, `GET /` and the
 UI's own `/api/...` routes are the UI's, see [server.md](server.md#ports): send to another path. `/ping/...` is a
 [cron ping](#sentry), not a dump, unless the request has `X-Buggregator-Event: http-dump`. A body over
-`TRAP_HTTP_MAX_BODY_SIZE` (128M) gets `413`, a `Content-Length` that is not one number `400` on any request. An
-event keeps the first 128 KiB of a body, the web UI's feed the first 32 KiB: a cut body has `request.body_truncated`
-and the whole size in `request.body_size`, and the body the UI shows, its cURL copy, its raw request and the size on
-a feed card hold only that start. A url-encoded or multipart form leaves `request.body` empty and puts its fields in
-`request.post` under the same limits for names and values together and 1000 fields at most: the field at the limit
-is cut, the later ones dropped, with `request.post_truncated`; a url-encoded body over 4 MB stays an unparsed
-`request.body`, cut as any body, with an empty `request.post`. Uploaded files are kept whole; `request.files` lists
-the first 20, each name and media type cut to 1 KiB, with `request.files_truncated` when any of it is cut. A cut
-doesn't split a UTF-8 character.
+`TRAP_HTTP_MAX_BODY_SIZE` (128M, counted after decoding too) gets `413`, a `Content-Length` that is not one number
+`400` on any request. A body with `Content-Encoding` is stored decoded, headers as sent: gzip, deflate and zlib
+(ext-zlib), br (ext-brotli), zstd (ext-zstd). Any other coding, one without its extension, or a value that names no
+coding (`utf-8` on a plain body) is stored as sent, raw bytes; a module that takes such a request (Sentry, Ray,
+profilers, OTLP, MCP...) answers `415` with `Accept-Encoding` naming what Trap decodes. A corrupted or cut body gets
+`400`, except a cut `br` one, kept as far as it decodes; a zstd frame declaring more content or a window over the
+limit gets `413`.
+`Transfer-Encoding` may list `gzip`, `x-gzip`, `deflate` (ext-zlib) before `chunked`; another transfer coding gets
+`501`, and one that doesn't end with `chunked` gets `400`. An event keeps the first 128 KiB of a body, the web UI's
+feed the first 32 KiB: a cut body has `request.body_truncated` and the whole size in `request.body_size`, and the
+body the UI shows, its cURL copy, its raw request and the size on a feed card hold only that start. A url-encoded or
+multipart form leaves `request.body` empty and puts its fields in `request.post` under the same limits for names and
+values together and 1000 fields at most: the field at the limit is cut, the later ones dropped, with
+`request.post_truncated`; a url-encoded body over 4 MB stays an unparsed `request.body`, cut as any body, with an
+empty `request.post`. Uploaded files are kept whole; `request.files` lists the first 20, each name and media type cut
+to 1 KiB, with `request.files_truncated` when any of it is cut. A cut doesn't split a UTF-8 character.
 
 ## Web UI: logs, filters, the request of a trace
 

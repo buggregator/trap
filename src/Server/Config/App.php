@@ -43,7 +43,7 @@ final class App
     public string $memoryLimit = '512M';
 
     /**
-     * Size in bytes of an HTTP request body, both as sent and after decoding a chunked or gzip-encoded one,
+     * Size in bytes of an HTTP request body, both as sent and after decoding its transfer and content codings,
      * as `134217728`, `512K`, `128M` or `1G` (binary multiples, any case); a larger body is answered with 413.
      * Any other value, or a size below 1 byte, falls back to the default with a warning.
      * A string, not an int: the config inflector would cast `128M` to 128.

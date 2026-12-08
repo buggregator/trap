@@ -85,7 +85,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $inspector = $container->make(Inspector::class, [
             'dispatchers' => $this->dispatchers(
                 $modules,
-                new Traffic\Dispatcher\Http($middlewares, maxBodySize: $maxBodySize),
+                new Traffic\Dispatcher\Http($middlewares, maxBodySize: $maxBodySize, logger: $this->logger),
             ),
         ]);
         $this->processors[] = $inspector;
@@ -262,6 +262,7 @@ final class Application implements Processable, Cancellable, Destroyable
                             [...$endpoint->middlewares, ...$middlewares],
                             $endpoint->handlers,
                             maxBodySize: $maxBodySize,
+                            logger: $this->logger,
                         ),
                     ),
                 ]);
@@ -275,6 +276,7 @@ final class Application implements Processable, Cancellable, Destroyable
                         $endpoint->handlers,
                         silentMode: true,
                         maxBodySize: $maxBodySize,
+                        logger: $this->logger,
                     ),
                 ],
             ]);

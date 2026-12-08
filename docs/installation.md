@@ -61,11 +61,16 @@ phive install buggregator/trap
 
 | Package or extension                                     | Needed for                                                                                |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `ext-zlib`                                               | gzip-compressed HTTP request bodies and profiles, [SPX](spx.md) traces                    |
+| `ext-zlib`                                               | gzip and deflate HTTP request bodies, gzipped profiles, [SPX](spx.md) traces              |
+| `ext-brotli`, `ext-zstd`                                 | HTTP request bodies with `Content-Encoding: br` or `zstd`, as sentry-python sends `br`    |
 | `ext-simplexml`                                          | loading [`trap.xml`](configuration.md#trapxml)                                            |
 | `ext-excimer`, `ext-xhprof`, `ext-tideways_xhprof`       | [profiling code](profiling.md) with `trap()::profile()`                                   |
 | `ext-spx`                                                | [profiling code with SPX](spx.md)                                                         |
 | `open-telemetry/gen-otlp-protobuf` and `google/protobuf` | [OpenTelemetry](opentelemetry.md) over `http/protobuf`; the Phar and the binary lack them |
+
+The static binary is built without ext-zlib, ext-brotli and ext-zstd: it decodes no `Content-Encoding`. The HTTP
+dump stores a compressed request as sent, and a module that takes one answers `415`. To take compressed requests,
+run Trap from Composer or the Phar on a PHP with these extensions.
 
 ## Next steps
 

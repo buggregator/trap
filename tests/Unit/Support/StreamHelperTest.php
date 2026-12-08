@@ -196,12 +196,12 @@ final class StreamHelperTest
     }
 
     #[Test]
-    public function unzipBodyReportsActivityOnEachChunk(): void
+    public function decodeBodyReportsActivityOnEachChunk(): void
     {
         $body = \random_bytes(40 * 1024);
         $request = (new ServerRequest('POST', '/'))->withBody(Stream::create((string) \gzencode($body)));
 
-        [$unzipped, $activity] = self::suspensions(static fn() => StreamHelper::unzipBody($request));
+        [$unzipped, $activity] = self::suspensions(static fn() => StreamHelper::decodeBody($request, 'gzip'));
 
         Assert::same((string) $unzipped->getBody(), $body);
         Assert::int(\count($activity))->greaterThan(1);
