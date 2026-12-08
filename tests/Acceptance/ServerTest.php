@@ -219,6 +219,14 @@ final class ServerTest
             'POST',
             '/mcp',
             '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            ['Content-Type' => 'application/json'],
+        );
+        [$plainStatus] = TrapProcess::http(
+            $this->uiPort,
+            'POST',
+            '/mcp',
+            '{"jsonrpc":"2.0","id":2,"method":"ping"}',
+            ['Content-Type' => 'text/plain', 'Origin' => 'http://localhost:5173'],
         );
         [$uiStatus] = TrapProcess::http($this->uiPort, 'GET', '/api/events');
 
@@ -226,6 +234,7 @@ final class ServerTest
         Assert::string($head)->ignoringCase()->contains('content-type: application/json');
         Assert::same(self::json($body)['result']['protocolVersion'], '2025-06-18');
         Assert::same($notificationStatus, 202);
+        Assert::same($plainStatus, 415);
         Assert::same($uiStatus, 200);
     }
 
@@ -250,7 +259,7 @@ final class ServerTest
             'POST',
             '/mcp',
             $ping,
-            ['Authorization' => 'Bearer acceptance-s3cr3t'],
+            ['Authorization' => 'Bearer acceptance-s3cr3t', 'Content-Type' => 'application/json'],
         );
 
         Assert::same($anonymousStatus, 401);
@@ -280,7 +289,7 @@ final class ServerTest
             [$this->port],
         );
         $ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}';
-        $token = ['Authorization' => 'Bearer acceptance-s3cr3t'];
+        $token = ['Authorization' => 'Bearer acceptance-s3cr3t', 'Content-Type' => 'application/json'];
 
         [$uiStatus] = TrapProcess::http($this->port, 'GET', '/api/events');
         [$anonymousStatus] = TrapProcess::http($this->port, 'POST', '/mcp', $ping);

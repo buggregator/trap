@@ -64,6 +64,11 @@ final class Endpoint implements Middleware
             return new Response(405, ['Allow' => 'POST']);
         }
 
+        // A page of another local port sends `text/plain` with no preflight; `application/json` needs one, which fails
+        if (!self::isJson($request->getHeaderLine('Content-Type'))) {
+            return new Response(415, ['Accept-Post' => 'application/json', 'Content-Type' => 'text/plain'], 'Content-Type must be application/json.');
+        }
+
         $version = $request->getHeaderLine('MCP-Protocol-Version');
         if ($version !== '' && !\in_array($version, McpServer::VERSIONS, true)) {
             return new Response(400, ['Content-Type' => 'text/plain'], "Unsupported MCP protocol version: $version.");
@@ -95,6 +100,14 @@ final class Endpoint implements Middleware
         $host = \parse_url($origin, \PHP_URL_HOST);
 
         return \is_string($host) && \in_array(\strtolower($host), self::LOCAL_HOSTS, true);
+    }
+
+    /**
+     * Whether the media type is `application/json`, in any case and with any parameters.
+     */
+    private static function isJson(string $contentType): bool
+    {
+        return \strtolower(\trim(\explode(';', $contentType, 2)[0])) === 'application/json';
     }
 
     /**

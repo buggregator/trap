@@ -27,6 +27,7 @@ use Testo\Test;
 final class EndpointTest
 {
     private const INITIALIZE = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}';
+    private const JSON = ['Content-Type' => 'application/json'];
 
     #[DataSet(['/'], 'root')]
     #[DataSet(['/mcp/tools'], 'nested path')]
@@ -52,7 +53,7 @@ final class EndpointTest
 
     public function testTrailingSlashIsTheSamePath(): void
     {
-        $response = self::handle(new ServerRequest('POST', '/mcp/', [], self::INITIALIZE));
+        $response = self::handle(new ServerRequest('POST', '/mcp/', self::JSON, self::INITIALIZE));
 
         Assert::same($response->getStatusCode(), 200);
     }
@@ -141,6 +142,49 @@ final class EndpointTest
         Assert::same($response->getStatusCode(), 403);
     }
 
+    #[DataSet(['application/json; charset=utf-8'], 'with charset')]
+    #[DataSet(['Application/JSON'], 'mixed case')]
+    #[DataSet([' application/json ;charset=UTF-8'], 'spaces')]
+    public function testJsonContentTypeIsAccepted(string $contentType): void
+    {
+        $response = self::handle(self::post(self::INITIALIZE, ['Content-Type' => $contentType]));
+
+        Assert::same($response->getStatusCode(), 200);
+    }
+
+    /**
+     * A browser sends these, and no type at all, without a CORS preflight: a page on another local port
+     * that may call the server is refused before any tool runs.
+     */
+    #[DataSet(['text/plain;charset=UTF-8'], 'text')]
+    #[DataSet(['application/x-www-form-urlencoded'], 'form')]
+    #[DataSet(['multipart/form-data; boundary=x'], 'multipart')]
+    #[DataSet([''], 'none')]
+    #[DataSet(['application/jsonx'], 'other type')]
+    #[DataSet(['text/plain; application/json'], 'JSON as a parameter')]
+    #[DataSet([['text/plain', 'application/json']], 'repeated header')]
+    public function testOtherContentTypeIsUnsupported(string|array $contentType): void
+    {
+        $headers = ['Origin' => 'http://localhost:5173'];
+        $contentType === '' or $headers['Content-Type'] = $contentType;
+        $request = new ServerRequest('POST', 'http://127.0.0.1:8000/mcp', $headers, '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clear_events","arguments":{}}}');
+
+        $response = self::handle($request);
+
+        Assert::same($response->getStatusCode(), 415);
+        Assert::same($response->getHeaderLine('Accept-Post'), 'application/json');
+        Assert::string((string) $response->getBody())->notContains('jsonrpc');
+    }
+
+    public function testForeignOriginGoesBeforeContentType(): void
+    {
+        $request = new ServerRequest('POST', '/mcp', ['Origin' => 'https://evil.example', 'Content-Type' => 'text/plain'], self::INITIALIZE);
+
+        $response = self::handle($request);
+
+        Assert::same($response->getStatusCode(), 403);
+    }
+
     public function testUnsupportedProtocolVersionIsBadRequest(): void
     {
         $response = self::handle(self::post(self::INITIALIZE, ['MCP-Protocol-Version' => '2024-11-05']));
@@ -195,8 +239,9 @@ final class EndpointTest
 
     #[DataSet([new ServerRequest('GET', '/mcp')], 'GET')]
     #[DataSet([new ServerRequest('POST', '/mcp', ['Origin' => 'https://evil.example'], self::INITIALIZE)], 'foreign origin')]
-    #[DataSet([new ServerRequest('POST', '/mcp', ['MCP-Protocol-Version' => '2024-11-05'], self::INITIALIZE)], 'unsupported version')]
-    #[DataSet([new ServerRequest('POST', '/mcp', [], '{"jsonrpc":')], 'broken JSON')]
+    #[DataSet([new ServerRequest('POST', '/mcp', ['MCP-Protocol-Version' => '2024-11-05', ...self::JSON], self::INITIALIZE)], 'unsupported version')]
+    #[DataSet([new ServerRequest('POST', '/mcp', self::JSON, '{"jsonrpc":')], 'broken JSON')]
+    #[DataSet([new ServerRequest('POST', '/mcp', ['Content-Type' => 'text/plain'], self::INITIALIZE)], 'not JSON type')]
     public function testUnauthorizedGoesBeforeOtherErrors(ServerRequest $request): void
     {
         $response = self::handle($request, 's3cr3t');
@@ -243,7 +288,7 @@ final class EndpointTest
     {
         $unauthorized = self::handle(new ServerRequest('POST', "http://127.0.0.1:8000$path", [], self::INITIALIZE), 's3cr3t');
         $authorized = self::handle(
-            new ServerRequest('POST', "http://127.0.0.1:8000$path", ['Authorization' => 'Bearer s3cr3t'], self::INITIALIZE),
+            new ServerRequest('POST', "http://127.0.0.1:8000$path", ['Authorization' => 'Bearer s3cr3t', ...self::JSON], self::INITIALIZE),
             's3cr3t',
         );
 
@@ -306,7 +351,7 @@ final class EndpointTest
      */
     private static function post(string $body, array $headers = []): ServerRequest
     {
-        return new ServerRequest('POST', 'http://127.0.0.1:8000/mcp', $headers, $body);
+        return new ServerRequest('POST', 'http://127.0.0.1:8000/mcp', [...self::JSON, ...$headers], $body);
     }
 
     private static function body(ResponseInterface $response): array

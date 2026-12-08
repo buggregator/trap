@@ -661,6 +661,10 @@ The tools read everything Trap has caught, mails and request bodies with their s
 - By default the server listens on `127.0.0.1`, so only the local machine reaches it.
 - A request with an `Origin` header of any host but `localhost`, `127.0.0.1` or `[::1]` gets `403`, so a web page
   can't reach the server through DNS rebinding.
+- A `POST` without `Content-Type: application/json` (any case, with parameters such as `charset`) gets `415`. A web
+  page on another local port, such as a dev server on `localhost:5173`, can send `text/plain` or a form without
+  asking the browser first, and so could call the tools; `application/json` makes the browser ask (a CORS
+  preflight), which Trap never allows. MCP clients send `application/json` anyway.
 - To reach Trap from a Docker container, WSL or another machine, the port has to listen on another host:
   `TRAP_MCP_HOST=0.0.0.0`, or `TRAP_TCP_HOST=0.0.0.0` when the MCP port is a TCP one (see [Port](#port)).
   Then set a token too: anyone who reaches the port can call the tools otherwise. At startup Trap warns when the
@@ -693,8 +697,9 @@ Other clients take the header in their server settings, as `"headers": {"Authori
 
 - A request without the token or with another scheme gets `401` with `WWW-Authenticate: Bearer` and no JSON-RPC
   body; one with a wrong token gets `WWW-Authenticate: Bearer error="invalid_token"`. The `Bearer` scheme is matched
-  in any case. This check goes first: a request without the token gets `401` for a foreign `Origin`, `GET` or
-  a broken body too, so it learns nothing of the server. With the token, the `Origin` check and the others follow.
+  in any case. This check goes first: a request without the token gets `401` for a foreign `Origin`, `GET`, another
+  `Content-Type` or a broken body too, so it learns nothing of the server. With the token, the `Origin` check and the
+  others follow.
 - There is no OAuth: the server publishes no authorization metadata for a client to discover, and the token is set
   by hand on both sides.
 - The path is matched loosely: `//mcp`, `/MCP` and `/mcp/` are `/mcp` too.
