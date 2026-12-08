@@ -30,8 +30,8 @@ echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/m
   the server, as for Trap itself.
 
 Any other HTTP client works too: the server is stateless and needs no `initialize` or session. POST a JSON-RPC
-`tools/call` to `/mcp` and read `result.structuredContent`, or `result.content[0].text` of a tool that returns
-text.
+`tools/call` to `/mcp` with `Content-Type: application/json` (any other type gets `415`) and read
+`result.structuredContent`, or `result.content[0].text` of a tool that returns text.
 
 ## Tools
 
