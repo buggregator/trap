@@ -1,0 +1,67 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_filter.json",
+    "title": "The event filter of events_list, events_wait and events_clear",
+    "$defs": {
+        "time": {
+            "anyOf": [
+                {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "A timestamp: Unix seconds, the microseconds as the fraction."
+                },
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ISO 8601, UTC without an offset, or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w`."
+                }
+            ]
+        },
+        "strings": {
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ]
+        },
+        "value": {"type": ["string", "number"]}
+    },
+    "type": "object",
+    "properties": {
+        "type": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the events of this type or of any of these types."
+        },
+        "project": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the events of this project or of any of these; `default` for the events sent without one."
+        },
+        "from": {
+            "$ref": "#/$defs/time",
+            "description": "Only the events caught at this time or later."
+        },
+        "to": {
+            "$ref": "#/$defs/time",
+            "description": "Only the events caught at this time or earlier."
+        },
+        "search": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Only the events whose summary or text contains this, in any case."
+        },
+        "regex": {
+            "type": "boolean",
+            "description": "`true` makes `search` a PCRE pattern without delimiters, matched in any case."
+        },
+        "where": {
+            "type": "object",
+            "minProperties": 1,
+            "description": "Only the events whose fields match all of these.",
+            "additionalProperties": {
+                "anyOf": [
+                    {"$ref": "#/$defs/value"},
+                    {"type": "array", "items": {"$ref": "#/$defs/value"}, "minItems": 1}
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_get.input.json",
+    "title": "event_get input",
+    "type": "object",
+    "properties": {
+        "uuid": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The UUID of the event, from `events_list` or `events_wait`."
+        },
+        "format": {
+            "enum": ["text", "payload"],
+            "default": "text",
+            "description": "`text`: the event as text to read. `payload`: the event as the web UI gets it, with its assets as URIs."
+        },
+        "max_length": {
+            "type": "integer",
+            "minimum": 100,
+            "default": 50000,
+            "description": "`format: text` only: the length to cut the text at."
+        }
+    },
+    "required": ["uuid"],
+    "additionalProperties": false
+}

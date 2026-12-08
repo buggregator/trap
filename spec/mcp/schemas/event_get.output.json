@@ -1,0 +1,69 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_get.output.json",
+    "title": "event_get output, format: payload",
+    "description": "`format: text` returns text in `content` and no structured output.",
+    "type": "object",
+    "properties": {
+        "uuid": {"type": "string", "minLength": 1},
+        "type": {"type": "string", "minLength": 1},
+        "project": {"type": "string", "minLength": 1},
+        "timestamp": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Unix seconds, the microseconds as the fraction."
+        },
+        "is_pinned": {"type": "boolean"},
+        "is_sticky": {"const": true, "description": "Present only when true."},
+        "replace_key": {"type": "string", "minLength": 1},
+        "summary": {"type": "string"},
+        "fields": {
+            "type": "object",
+            "description": "The fields `events_list` filters by with `where`.",
+            "additionalProperties": {
+                "anyOf": [
+                    {"type": "string"},
+                    {"type": "number"},
+                    {"type": "array", "items": {"type": ["string", "number"]}}
+                ]
+            }
+        },
+        "payload": {
+            "type": "object",
+            "description": "The payload of the event type, as the web UI reads it; asset links are asset URIs."
+        },
+        "payload_omitted": {
+            "type": "object",
+            "properties": {
+                "reason": {"enum": ["too_large"]},
+                "size": {"type": "integer", "minimum": 0, "description": "Bytes of the payload's JSON."},
+                "limit": {"type": "integer", "minimum": 0, "description": "Bytes."}
+            },
+            "required": ["reason", "size", "limit"],
+            "additionalProperties": false
+        },
+        "assets": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"$ref": "#/$defs/asset"}
+        }
+    },
+    "required": ["uuid", "type", "project", "timestamp", "is_pinned", "summary"],
+    "oneOf": [
+        {"required": ["payload"], "not": {"required": ["payload_omitted"]}},
+        {"required": ["payload_omitted"], "not": {"required": ["payload"]}}
+    ],
+    "$defs": {
+        "asset": {
+            "type": "object",
+            "properties": {
+                "uri": {"type": "string", "pattern": "^buggregator://events/[^/]+/assets/[^/]+$"},
+                "name": {"type": "string"},
+                "mime_type": {"type": ["string", "null"]},
+                "size": {"type": "integer", "minimum": 0}
+            },
+            "required": ["uri", "name", "mime_type", "size"],
+            "additionalProperties": false
+        }
+    }
+}
