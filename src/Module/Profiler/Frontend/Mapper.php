@@ -53,7 +53,7 @@ final class Mapper implements EventMapper
         return match ($payload->type) {
             ProfilerPayloadType::Speedscope => ($metadata['profile_type'] ?? null) === 'sampled' ? self::SAMPLES : null,
             ProfilerPayloadType::SPX => isset($metadata['sampling_period']) ? self::SAMPLED_CALLS : null,
-            ProfilerPayloadType::Phpspy, ProfilerPayloadType::Collapsed => self::SAMPLES,
+            ProfilerPayloadType::Phpspy, ProfilerPayloadType::Collapsed, ProfilerPayloadType::Sentry => self::SAMPLES,
             default => null,
         };
     }
@@ -75,6 +75,7 @@ final class Mapper implements EventMapper
             timestamp: (float) $frame->time->format('U.u'),
             facets: (new Facets())
                 ->add(Facets::HOST, $profile->metadata['hostname'] ?? null)
+                ->add(Facets::TRACE, $profile->metadata['trace_id'] ?? null)
                 ->addTags($profile->tags)
                 ->toArray(),
         );

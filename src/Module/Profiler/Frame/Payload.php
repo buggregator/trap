@@ -32,6 +32,21 @@ use Buggregator\Trap\Module\Profiler\Struct\Profile;
  */
 final class Payload implements \JsonSerializable
 {
+    /**
+     * Metadata of a profile the Sentry SDK sampled that the web UI reads: with `sampled`, it hides CPU and memory,
+     * names `ct` «Samples» and labels the profile as Sentry's. So only the {@see PayloadType::Sentry} type sends it,
+     * whatever the metadata a client sent with another one.
+     */
+    private const SENTRY_KEYS = [
+        'source' => true,
+        'sampled' => true,
+        'samples' => true,
+        'period_ns' => true,
+        'trace_id' => true,
+        'transaction_id' => true,
+        'transaction' => true,
+    ];
+
     private ?Profile $profile = null;
 
     /**
@@ -73,15 +88,20 @@ final class Payload implements \JsonSerializable
     }
 
     /**
-     * @return array{type: non-empty-string}|ProfileData
+     * @return array<non-empty-string, mixed> The type and {@see ProfileData}, and the {@see self::SENTRY_KEYS}
+     *         of a Sentry profile.
      */
     public function toArray(): array
     {
-        return ['type' => $this->type->value] + $this->getProfile()->jsonSerialize();
+        $profile = $this->getProfile();
+
+        return ['type' => $this->type->value] + $profile->jsonSerialize() + ($this->type === PayloadType::Sentry
+            ? \array_intersect_key($profile->metadata, self::SENTRY_KEYS)
+            : []);
     }
 
     /**
-     * @return array{type: non-empty-string}|ProfileData
+     * @return array<non-empty-string, mixed>
      */
     #[\Override]
     public function jsonSerialize(): array

@@ -85,8 +85,9 @@ final class TraceView
      * service as one tree under it, and the repeated queries of {@see RepeatedQuery} as `n_plus_one`.
      *
      * @param list<Finding> $findings Of {@see TraceInsights}, for the same projects.
+     * @param non-empty-string|null $profile The UUID of the profiler event of the root transaction.
      */
-    public function detail(Transaction $root, array $findings = []): array
+    public function detail(Transaction $root, array $findings = [], ?string $profile = null): array
     {
         $base = $root->start;
         $spans = [];
@@ -136,6 +137,7 @@ final class TraceView
                 'span_id' => $root->spanId,
                 'source' => $root->source->value,
                 'service_name' => $root->service,
+                'profile_uuid' => $profile,
             ],
             'spans' => $spans,
             'n_plus_one' => \array_values(\array_map(static fn(Finding $finding): array => [

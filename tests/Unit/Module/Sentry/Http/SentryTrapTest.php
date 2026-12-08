@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Http;
 
+use Buggregator\Trap\Module\Profiler\Frame as ProfilerFrame;
+use Buggregator\Trap\Module\Profiler\Frame\Type as ProfilerType;
 use Buggregator\Trap\Module\Sentry\Frame;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
 use Buggregator\Trap\Module\Sentry\Frame\SentryStore;
 use Buggregator\Trap\Module\Sentry\Http\SentryTrap;
+use Buggregator\Trap\Server\Application\Module\Modules;
+use Buggregator\Trap\Server\Bootstrap;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Profile\ProfileReceivers;
 use Nyholm\Psr7\Response;
 use Nyholm\Psr7\ServerRequest;
 use Nyholm\Psr7\Stream;
@@ -313,9 +318,80 @@ final class SentryTrapTest
         Assert::equals($frames[0]->time, $customTime);
     }
 
-    private function handleInFiber(ServerRequestInterface $request, ?callable $next = null): array
+    public function testHandsProfilesToTheProfiler(): void
     {
-        $middleware = new SentryTrap();
+        $output = new BufferedOutput();
+        $request = $this->request(
+            uri: '/api/42/envelope/',
+            headers: ['Content-Type' => 'application/x-sentry-envelope'],
+            body: \file_get_contents(__DIR__ . '/../../../../Stub/sentry-profile.envelope'),
+        );
+
+        [$response, $frames] = $this->handleInFiber($request, middleware: new SentryTrap(
+            new Logger($output),
+            self::profileReceivers(),
+        ));
+
+        Assert::same($response->getStatusCode(), 200);
+        Assert::count($frames, 2);
+        Assert::instanceOf($frames[0], SentryEnvelope::class);
+        Assert::same(\array_map(static fn($item): mixed => $item->headers['type'], $frames[0]->items), ['transaction']);
+        Assert::instanceOf($frames[1], ProfilerFrame::class);
+        Assert::same($frames[1]->payload->type, ProfilerType::Sentry);
+        Assert::same($frames[1]->payload->getProfile()->metadata['transaction_id'], 'c071a06fa18d443b8485d1c1e406e715');
+        Assert::same($output->fetch(), '');
+    }
+
+    public function testDropsAProfileThatIsNotOne(): void
+    {
+        $output = new BufferedOutput();
+        $request = $this->request(
+            uri: '/api/42/envelope/',
+            headers: ['Content-Type' => 'application/x-sentry-envelope'],
+            body: "{}\n{\"type\":\"transaction\"}\n{\"type\":\"transaction\"}\n{\"type\":\"profile\"}\n{\"profile\":[]}\n",
+        );
+
+        [$response, $frames] = $this->handleInFiber($request, middleware: new SentryTrap(
+            new Logger($output),
+            self::profileReceivers(),
+        ));
+
+        Assert::same($response->getStatusCode(), 200);
+        Assert::count($frames, 1);
+        Assert::same(\array_map(static fn($item): mixed => $item->headers['type'], $frames[0]->items), ['transaction']);
+        Assert::string($output->fetch())->contains('Sentry: profile dropped: No `profile.frames` list in the item.');
+    }
+
+    public function testKeepsProfilesWithoutAProfiler(): void
+    {
+        $request = $this->request(
+            uri: '/api/42/envelope/',
+            headers: ['Content-Type' => 'application/x-sentry-envelope'],
+            body: \file_get_contents(__DIR__ . '/../../../../Stub/sentry-profile.envelope'),
+        );
+
+        [, $frames] = $this->handleInFiber($request);
+
+        Assert::count($frames, 1);
+        Assert::same(
+            \array_map(static fn($item): mixed => $item->headers['type'], $frames[0]->items),
+            ['transaction', 'profile'],
+        );
+    }
+
+    private static function profileReceivers(): ProfileReceivers
+    {
+        $container = Bootstrap::init()->finish();
+        $container->set(new Modules($container));
+
+        return $container->get(ProfileReceivers::class);
+    }
+
+    private function handleInFiber(
+        ServerRequestInterface $request,
+        ?callable $next = null,
+        SentryTrap $middleware = new SentryTrap(),
+    ): array {
         $next ??= static fn() => new Response(500);
 
         [$response, $frames] = $this->runInFiber(static function () use ($middleware, $request, $next) {

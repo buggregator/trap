@@ -2,7 +2,7 @@
 
 Trap receives profiles of XHProf, Xdebug, Excimer (Speedscope), SPX and pprof, over HTTP or from a directory,
 the stack samples of [phpspy and reli-prof](#phpspy-and-reli-prof) over HTTP or from a directory as they grow,
-collapsed stacks over HTTP,
+collapsed stacks over HTTP, the profiles [Sentry SDKs](#sentry-profiles) send with their transactions,
 and of the [Blackfire probe](blackfire.md) in place of its agent, and shows them in the console and the [web UI](web-ui.md), which also compares two profiles; AI agents analyze them with the [MCP tools](mcp.md#profiles).
 To profile your own code, see [Profiling code](profiling.md). Xdebug function traces, every call with its
 arguments, are a separate kind: see [Xdebug traces](xdebug-traces.md).
@@ -111,6 +111,41 @@ file-scope code, is `main()`. The limits of lines, frames and functions are the 
 Collapsed stacks of SPX count microseconds, not samples: send an SPX profile to `/api/profiler/spx`. reli-prof's
 `converter:folded` keeps the file and line in every frame, so each line of a function would be a function of its
 own: send the reli-prof trace itself to `/api/profiler/phpspy`.
+
+## Sentry profiles
+
+A Sentry SDK with profiling on sends a `profile` item in the envelope of a transaction: the stacks it sampled while
+the transaction ran. sentry-php takes them with [Excimer](https://www.mediawiki.org/wiki/Excimer) every 10 ms.
+Install `sentry/sentry` and the `excimer` extension, point the DSN at Trap as in [Sentry](sentry.md#receive-events),
+and set both sample rates:
+
+```php
+\Sentry\init([
+    'dsn' => 'http://sentry@127.0.0.1:8000/1',
+    'traces_sample_rate' => 1.0,
+    'profiles_sample_rate' => 1.0,
+]);
+```
+
+Trap makes a `profiler` event of the profile, besides the trace of the transaction:
+
+- The `format` is `Sentry` and the name is the transaction's. The tags are `sentry.trace_id`,
+  `sentry.transaction_id`, `environment`, `release` and `platform`.
+- A sample stands for the wall time until the next one, the last one for the mean interval. There is no CPU time or
+  memory, and `ct` counts the samples; samples taken at the same time count once. A profile of fewer than two
+  samples, or of samples all taken at once, makes no event.
+- Only the samples of the thread of the transaction count, or of the first thread sampled when the profile names
+  none. A root named by a `.php` path, file-scope code, is `main()`, as for Excimer's own profiles.
+- The web UI labels the profile `sentry`, tells the number of samples and their interval, and hides CPU and memory.
+  The trace page of the transaction links to the profile while it is stored.
+- The profile lands in the default project, whatever the `X-Buggregator-Project` header of the envelope.
+
+Profiles of the format version 1 are read; continuous profiling (`profile_chunk` items) is not.
+A profile that is not valid is dropped with a warning in the console, and the rest of the envelope is kept.
+The SDK gets its answer when the profile is built: a profile waits for the other profiles Trap builds, and with
+4 builds waiting already it is dropped with a warning.
+A `profile` item over 1 MB is not read, nor are the items after it, as for any text item of an envelope; sentry-php
+sends the profile after its transaction.
 
 ## Recursion in the call graph
 

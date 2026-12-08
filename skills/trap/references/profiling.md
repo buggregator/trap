@@ -124,6 +124,10 @@ $session->stop();
     way, with the `format` `Collapsed`; there `clock=cpu` with `period` measures CPU time. SPX goes to
     `/api/profiler/spx`: its collapsed stacks count microseconds, not samples. Send reli-prof's trace, not its
     `converter:folded` output: that keeps the file and line in every frame.
+- An application with a Sentry SDK that samples profiles (sentry-php: the `excimer` extension and
+  `profiles_sample_rate` beside `traces_sample_rate`, DSN at Trap): the profile of each sampled transaction is
+  a `profiler` event with the `format` `Sentry`, named after the transaction and tagged `sentry.transaction_id`:
+  wall time only, `ct` counts the 10 ms samples. Continuous profiling (`profile_chunk`) is not read.
 - Any language, as pprof, Speedscope JSON or XHProf JSON: POST it to Trap.
 
 ```bash
@@ -152,13 +156,13 @@ curl -s 'http://localhost:6060/debug/pprof/profile?seconds=10' \
 4. `profile_call_graph` with `{"id": ..., "threshold": 5}` when the shape of the tree matters: the calls of at least
    5 percent.
 
-| Metric | Measures                                     |
-|--------|----------------------------------------------|
-| `wt`   | Wall time, µs                                |
-| `cpu`  | CPU time, µs                                 |
-| `mu`   | Memory, bytes                                |
-| `pmu`  | Peak memory, bytes (XHProf, Blackfire probe) |
-| `ct`   | Calls, or samples of Excimer, phpspy, reli   |
+| Metric | Measures                                           |
+|--------|----------------------------------------------------|
+| `wt`   | Wall time, µs                                      |
+| `cpu`  | CPU time, µs                                       |
+| `mu`   | Memory, bytes                                      |
+| `pmu`  | Peak memory, bytes (XHProf, Blackfire probe)       |
+| `ct`   | Calls, or samples of Excimer, phpspy, reli, Sentry |
 
 - Without `metric` the tools take `wt`, else the first the profile has; a missing one fails with those it has.
 - Wall time far above CPU time is waiting: I/O, the database, a sleep; look at the callees that wait. Xdebug

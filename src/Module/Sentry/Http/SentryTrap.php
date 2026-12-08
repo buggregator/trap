@@ -8,6 +8,8 @@ use Buggregator\Trap\Module\Sentry\Frame;
 use Buggregator\Trap\Module\Sentry\Http\SentryTrap\EnvelopeParser;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Profile\ProfileReceivers;
+use Buggregator\Trap\Server\Proto\Frame as ProtoFrame;
 use Buggregator\Trap\Support\Json;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
@@ -25,6 +27,7 @@ final class SentryTrap implements Middleware
 
     public function __construct(
         private readonly ?Logger $logger = null,
+        private readonly ?ProfileReceivers $profiles = null,
     ) {}
 
     #[\Override]
@@ -100,12 +103,59 @@ final class SentryTrap implements Middleware
 
         try {
             $frame = EnvelopeParser::parse($request->getBody(), $time, self::project($request));
-            \Fiber::suspend($frame);
         } catch (\Throwable $e) {
             $this->logger?->warning('Sentry: envelope dropped, parsing failed: %s', $e->getMessage());
+            return new Response(200);
+        }
+
+        [$frame, $profiles] = $this->takeProfiles($frame);
+        \Fiber::suspend($frame);
+        foreach ($profiles as $profile) {
+            $profile = $this->buildProfile($profile, $time);
+            $profile === null or \Fiber::suspend($profile);
         }
 
         return new Response(200);
+    }
+
+    /**
+     * Takes the `profile` items out of the envelope when a module builds them; otherwise they stay unread in it.
+     *
+     * @return array{Frame\SentryEnvelope, list<array>} The envelope without them, and their payloads.
+     */
+    private function takeProfiles(Frame\SentryEnvelope $envelope): array
+    {
+        if ($this->profiles?->accepts(ProfileReceivers::SENTRY) !== true) {
+            return [$envelope, []];
+        }
+
+        $items = [];
+        $profiles = [];
+        foreach ($envelope->items as $item) {
+            if (($item->headers['type'] ?? null) !== 'profile') {
+                $items[] = $item;
+            } elseif (\is_array($item->payload)) {
+                $profiles[] = $item->payload;
+            }
+        }
+
+        return $profiles === []
+            ? [$envelope, []]
+            : [new Frame\SentryEnvelope($envelope->headers, $items, $envelope->time, $envelope->project), $profiles];
+    }
+
+    /**
+     * A profile that can't be built is dropped: its transaction is in the envelope already.
+     */
+    private function buildProfile(array $profile, \DateTimeImmutable $time): ?ProtoFrame
+    {
+        \assert($this->profiles !== null);
+        try {
+            return $this->profiles->receive(ProfileReceivers::SENTRY, $profile, $time);
+        } catch (\Throwable $e) {
+            $this->logger?->warning('Sentry: profile dropped: %s', $e->getMessage());
+            return null;
+        }
     }
 
     private function processStore(ServerRequestInterface $request): ResponseInterface

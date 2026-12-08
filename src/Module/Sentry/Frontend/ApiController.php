@@ -12,12 +12,14 @@ use Buggregator\Trap\Module\Sentry\Frontend\Api\Sequence;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ServiceMap;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceView;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as AssertSuccess;
 use Buggregator\Trap\Server\Handler\Router\Attribute\QueryParam;
 use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
+use Buggregator\Trap\Server\Profile\ProfileReceivers;
 use Buggregator\Trap\Server\Telemetry\Feedback;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
 use Buggregator\Trap\Server\Telemetry\Log;
@@ -289,7 +291,7 @@ final class ApiController
         }
 
         $findings = $this->insights->of($trace, $project === null ? [] : [$project]);
-        $result = (new TraceView($trace, $project))->detail($root, $findings);
+        $result = (new TraceView($trace, $project))->detail($root, $findings, $this->profileOf($root->id));
 
         $related = [];
         foreach ($this->scopedErrors(new Scope($project)) as $error) {
@@ -490,6 +492,26 @@ final class ApiController
     {
         $project = \trim((string) $project);
         return $project === '' ? null : $project;
+    }
+
+    /**
+     * The profiler event of the profile the Sentry SDK sent with the transaction, while the event is stored.
+     * The profiler tags such an event with the transaction ID, as {@see ProfileReceivers::SENTRY} profiles get.
+     *
+     * @return non-empty-string|null The UUID of the latest such event.
+     */
+    private function profileOf(string $transactionId): ?string
+    {
+        // From the newest event
+        foreach ($this->events as $event) {
+            if ($event->type === 'profiler'
+                && \in_array($transactionId, $event->facets[Facets::TAG_PREFIX . 'sentry.transaction_id'] ?? [], true)
+            ) {
+                return $event->uuid;
+            }
+        }
+
+        return null;
     }
 
     /**
