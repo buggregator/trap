@@ -68,10 +68,13 @@ final class Payload implements \JsonSerializable
 
     /**
      * @param \Closure(): Profile $callsProvider
+     * @param array<non-empty-string, mixed>|null $measured What a profile restored from a frame measures, as the Trap
+     *        that sent the frame told it: the frame doesn't carry the metadata it was told by.
      */
     private function __construct(
         public readonly PayloadType $type,
         private readonly \Closure $callsProvider,
+        private readonly ?array $measured = null,
     ) {}
 
     /**
@@ -96,6 +99,7 @@ final class Payload implements \JsonSerializable
         return new self(
             $type,
             $provider,
+            self::measuredOf($data),
         );
     }
 
@@ -113,6 +117,13 @@ final class Payload implements \JsonSerializable
      */
     public function countType(): ?string
     {
+        if ($this->measured !== null) {
+            /** @var non-empty-string|null $type */
+            $type = $this->measured['count_type'] ?? null;
+
+            return $type ?? (isset($this->measured['sampled']) ? self::SAMPLES : null);
+        }
+
         $metadata = $this->getProfile()->metadata;
         if ($this->type === PayloadType::Pprof) {
             /** @var mixed $type */
@@ -138,7 +149,7 @@ final class Payload implements \JsonSerializable
         $profile = $this->getProfile();
         $sentry = $this->type === PayloadType::Sentry ? \array_intersect_key($profile->metadata, self::SENTRY_KEYS) : [];
 
-        return ['type' => $this->type->value] + $profile->jsonSerialize() + $sentry + $this->measures();
+        return ['type' => $this->type->value] + $profile->jsonSerialize() + $sentry + ($this->measured ?? $this->measures());
     }
 
     /**
@@ -148,6 +159,38 @@ final class Payload implements \JsonSerializable
     public function jsonSerialize(): array
     {
         return $this->toArray();
+    }
+
+    /**
+     * The fields of {@see self::measures()} in the data of a frame, in their order; null when there are none,
+     * as from a Trap of a version without them.
+     *
+     * @return array<non-empty-string, mixed>|null
+     */
+    private static function measuredOf(array $data): ?array
+    {
+        $measured = [];
+        /** @var mixed $metrics */
+        $metrics = $data['metrics'] ?? null;
+        if (\is_array($metrics)) {
+            $metrics = \array_values(\array_filter(
+                $metrics,
+                static fn(mixed $metric): bool => \in_array($metric, ['wt', 'cpu', 'mu', 'pmu'], true),
+            ));
+            $metrics === [] or $measured['metrics'] = $metrics;
+        }
+
+        /** @var mixed $countType */
+        $countType = $data['count_type'] ?? null;
+        \is_string($countType) && $countType !== '' and $measured['count_type'] = $countType;
+        ($data['sampled'] ?? null) === true and $measured['sampled'] = true;
+        foreach (['samples', 'period_ns'] as $key) {
+            /** @var mixed $value */
+            $value = $data[$key] ?? null;
+            \is_int($value) && $value > 0 and $measured[$key] = $value;
+        }
+
+        return $measured === [] ? null : $measured;
     }
 
     /**
