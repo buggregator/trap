@@ -53,7 +53,7 @@ final class ListCrons implements Tool
             . 'in minutes, the status of the last run, the next expected run, and the newest runs. Statuses: '
             . '`in_progress`, `ok`, `error` from the job; `timeout` (no finish within the max runtime), `missed` (no '
             . 'check-in within the margin of a slot) and `unknown` (the slot fell while Trap was not running) from '
-            . 'Trap. Check-ins make no event, so `list_events` does not show them. `attention: true` keeps the jobs '
+            . 'Trap. Check-ins make no event, so `events_list` does not show them. `attention: true` keeps the jobs '
             . 'whose last run failed, timed out or was missed. A run\'s `output`, the end of a ping body, is cut '
             . \sprintf('to its last %d bytes.', self::MAX_OUTPUT);
     }

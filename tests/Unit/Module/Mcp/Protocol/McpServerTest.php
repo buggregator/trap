@@ -11,9 +11,13 @@ use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\RenamedToolsModule;
+use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\WaitingToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\ToolsTest;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -156,12 +160,12 @@ final class McpServerTest
         Assert::same($single['content'], [['type' => 'text', 'text' => 'done']]);
     }
 
-    #[DataSet(['list_events', ['tpye' => 'monolog']], 'list_events')]
-    #[DataSet(['wait_for_events', ['timeout' => 0, 'cout' => 1]], 'wait_for_events')]
-    #[DataSet(['get_event', ['id' => 'abc', 'max_lenght' => 100]], 'get_event')]
-    #[DataSet(['delete_event', ['idz' => ['abc']]], 'delete_event')]
-    #[DataSet(['clear_events', ['sinse' => 'abc:1']], 'clear_events')]
-    #[DataSet(['pin_event', ['id' => 'abc', 'pin' => true]], 'pin_event')]
+    #[DataSet(['events_list', ['tpye' => 'monolog']], 'events_list')]
+    #[DataSet(['events_wait', ['timeout' => 0, 'cout' => 1]], 'events_wait')]
+    #[DataSet(['event_get', ['uuid' => 'abc', 'max_lenght' => 100]], 'event_get')]
+    #[DataSet(['event_delete', ['uuidz' => ['abc']]], 'event_delete')]
+    #[DataSet(['events_clear', ['sinse' => 'abc:1']], 'events_clear')]
+    #[DataSet(['event_pin', ['uuid' => 'abc', 'pin' => true]], 'event_pin')]
     #[DataSet(['profile_summary', ['id' => 'abc', 'metric' => 'wt']], 'profile_summary')]
     #[DataSet(['profile_top', ['id' => 'abc', 'sort_by' => 'inclusive']], 'profile_top')]
     #[DataSet(['profile_calls', ['id' => 'abc', 'fn' => 'main()']], 'profile_calls')]
@@ -197,7 +201,7 @@ final class McpServerTest
             $tool,
             \implode('`, `', $declared),
         )]], 'isError' => true]);
-        // Nothing ran: `clear_events` deleted no events
+        // Nothing ran: `events_clear` deleted no events
         Assert::count($trap->store, 2);
     }
 
@@ -235,10 +239,162 @@ final class McpServerTest
         $trap = self::filledTrap();
 
         $result = (new McpServer($trap->get(Tools::class)))
-            ->request('tools/call', ['name' => 'clear_events', 'arguments' => ['type' => 'monolog']]);
+            ->request('tools/call', ['name' => 'events_clear', 'arguments' => ['type' => 'monolog']]);
 
         Assert::false($result['isError']);
+        Assert::false(isset($result['_meta']));
         Assert::count($trap->store, 1);
+    }
+
+    public function testToolsListHasNoOldNames(): void
+    {
+        $names = \array_column(
+            (new McpServer((new Trap())->get(Tools::class)))->request('tools/list', [])['tools'],
+            'name',
+        );
+
+        Assert::array($names)
+            ->contains('events_list')
+            ->contains('event_get')
+            ->notContains('list_events')
+            ->notContains('wait_for_events')
+            ->notContains('get_event')
+            ->notContains('delete_event')
+            ->notContains('clear_events')
+            ->notContains('pin_event');
+    }
+
+    public function testOldNameReturnsTheOldShapeMarkedDeprecated(): void
+    {
+        $trap = self::filledTrap();
+        $server = new McpServer($trap->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'list_events', 'arguments' => ['type' => 'monolog']]);
+
+        Assert::false($result['isError']);
+        Assert::same($result['_meta'], [McpServer::DEPRECATED => 'renamed to events_list']);
+        $event = $result['structuredContent']['events'][0];
+        Assert::same(\array_keys($event), ['id', 'type', 'project', 'time', 'summary', 'fields']);
+        Assert::same($event['summary'], 'ERROR app: Payment declined');
+        Assert::same(\json_decode($result['content'][0]['text'], true), $result['structuredContent']);
+    }
+
+    public function testOldNamesOfTheEventTools(): void
+    {
+        $trap = new Trap();
+        $uuid = $trap->add(Trap::dump('hi'))->event->uuid;
+        $trap->add(Trap::log('Payment declined'));
+        $server = new McpServer($trap->get(Tools::class));
+        $call = static fn(string $name, array $arguments): array => $server->request(
+            'tools/call',
+            ['name' => $name, 'arguments' => $arguments],
+        );
+
+        $text = $call('get_event', ['id' => $uuid]);
+        $pinned = $call('pin_event', ['id' => $uuid]);
+        $waited = $call('wait_for_events', ['since' => $trap->store->id . ':0', 'timeout' => 0, 'count' => 1]);
+        $deleted = $call('delete_event', ['ids' => [$uuid]]);
+        $cleared = $call('clear_events', []);
+
+        Assert::string($text['content'][0]['text'])->contains($uuid);
+        Assert::same($text['_meta'], [McpServer::DEPRECATED => 'renamed to event_get']);
+        Assert::same($pinned['structuredContent'], ['id' => $uuid, 'pinned' => true]);
+        Assert::same($pinned['_meta'], [McpServer::DEPRECATED => 'renamed to event_pin']);
+        Assert::same($waited['structuredContent']['events'][0]['id'], $uuid);
+        Assert::same($waited['structuredContent']['events'][0]['pinned'], true);
+        Assert::same($waited['_meta'], [McpServer::DEPRECATED => 'renamed to events_wait']);
+        Assert::same($deleted['structuredContent'], ['deleted' => 1]);
+        Assert::same($deleted['_meta'], [McpServer::DEPRECATED => 'renamed to event_delete']);
+        Assert::same($cleared['_meta'], [McpServer::DEPRECATED => 'renamed to events_clear']);
+        Assert::count($trap->store, 0);
+    }
+
+    #[DataSet(['get_event', ['uuid' => 'abc'], 'Unknown argument `uuid`; `get_event` takes: `id`, `max_length`.'], 'new argument')]
+    #[DataSet(['delete_event', ['uuids' => ['abc']], 'Unknown argument `uuids`; `delete_event` takes: `id`, `ids`.'], 'new list')]
+    #[DataSet(['pin_event', ['uuid' => 'abc'], 'Unknown argument `uuid`; `pin_event` takes: `id`, `pinned`.'], 'pin')]
+    public function testOldNameTakesOnlyTheOldArguments(string $tool, array $arguments, string $message): void
+    {
+        $trap = self::filledTrap();
+
+        $result = (new McpServer($trap->get(Tools::class)))
+            ->request('tools/call', ['name' => $tool, 'arguments' => $arguments]);
+
+        Assert::same($result, [
+            'content' => [['type' => 'text', 'text' => $message]],
+            'isError' => true,
+            '_meta' => [McpServer::DEPRECATED => 'renamed to ' . $trap->get(Tools::class)->renamed($tool)?->name()],
+        ]);
+    }
+
+    public function testFailureOfAnOldNameIsMarkedDeprecated(): void
+    {
+        $server = new McpServer(self::filledTrap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'get_event', 'arguments' => ['id' => 'missing']]);
+
+        Assert::same($result, [
+            'content' => [[
+                'type' => 'text',
+                'text' => 'No event with UUID `missing`: it may have been deleted. Call `events_list` for the current UUIDs.',
+            ]],
+            'isError' => true,
+            '_meta' => [McpServer::DEPRECATED => 'renamed to event_get'],
+        ]);
+    }
+
+    #[DataSet(['get_event', [], '`id` must be a non-empty string.'], 'missing')]
+    #[DataSet(['pin_event', ['id' => ''], '`id` must be a non-empty string.'], 'empty')]
+    #[DataSet(['delete_event', ['id' => 'a', 'ids' => ['b']], 'Pass either `id`, the UUID of one event, or `ids`, a list of them.'], 'both')]
+    #[DataSet(['delete_event', ['ids' => []], '`ids` must be a list of 1 to 200 non-empty strings.'], 'empty list')]
+    public function testErrorOfAnOldNameNamesTheOldArguments(string $tool, array $arguments, string $message): void
+    {
+        $server = new McpServer(self::filledTrap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => $tool, 'arguments' => $arguments]);
+
+        Assert::same($result['content'][0]['text'], $message);
+        Assert::true($result['isError']);
+    }
+
+    public function testFirstCallOfEachOldNameIsLogged(): void
+    {
+        $output = new BufferedOutput();
+        $server = new McpServer(self::filledTrap()->get(Tools::class), logger: new Logger($output));
+
+        $server->request('tools/call', ['name' => 'list_events', 'arguments' => []]);
+        $server->request('tools/call', ['name' => 'list_events', 'arguments' => ['limit' => 1]]);
+        $server->request('tools/call', ['name' => 'events_list', 'arguments' => []]);
+        $server->request('tools/call', ['name' => 'get_event', 'arguments' => ['id' => 'missing']]);
+        $server->request('tools/call', ['name' => 'get_event', 'arguments' => ['id' => 'missing']]);
+
+        Assert::same(\explode("\n", \trim(\preg_replace('/\e\[[\d;]*m/', '', $output->fetch()))), [
+            'MCP tool `list_events` is called by its old name: it is renamed to `events_list`, and the old name goes in Trap 2.0.',
+            'MCP tool `get_event` is called by its old name: it is renamed to `event_get`, and the old name goes in Trap 2.0.',
+        ]);
+    }
+
+    public function testOldNameWithoutLoggerRuns(): void
+    {
+        $result = self::server([ToolsModule::class, RenamedToolsModule::class])
+            ->request('tools/call', ['name' => 'old_renamed', 'arguments' => ['old' => 'hi']]);
+
+        Assert::same($result, [
+            'content' => [['type' => 'text', 'text' => '{"was":{"new":"hi"}}']],
+            'isError' => false,
+            'structuredContent' => ['was' => ['new' => 'hi']],
+            '_meta' => [McpServer::DEPRECATED => 'renamed to renamed'],
+        ]);
+    }
+
+    public function testWaitingToolByItsOldNameFailsInBatchMarkedDeprecated(): void
+    {
+        $server = new McpServer(self::filledTrap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'wait_for_events'], batch: true);
+
+        Assert::true($result['isError']);
+        Assert::string($result['content'][0]['text'])->contains("`wait_for_events` can't run in a JSON-RPC batch");
+        Assert::same($result['_meta'], [McpServer::DEPRECATED => 'renamed to events_wait']);
     }
 
     #[DataSet([['name' => 'missing']], 'unknown tool')]

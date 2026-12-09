@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -16,19 +17,19 @@ use Buggregator\Trap\Server\Event\Record;
  * @internal
  *
  * @psalm-type ListedEvent = array{
- *     id: non-empty-string,
+ *     uuid: non-empty-string,
  *     type: non-empty-string,
  *     project: non-empty-string,
- *     time: string,
- *     summary: non-empty-string,
+ *     timestamp: float,
+ *     is_pinned: bool,
+ *     is_sticky?: true,
  *     replace_key?: non-empty-string,
- *     sticky?: true,
- *     pinned?: true,
+ *     summary: non-empty-string,
  *     fields?: array<non-empty-string, scalar|list<scalar>>,
  *     text?: string,
  * }
  */
-final class ListEvents implements Tool
+final class ListEvents implements RenamedTool
 {
     public const DEFAULT_LIMIT = 50;
     public const MAX_LIMIT = 200;
@@ -36,7 +37,7 @@ final class ListEvents implements Tool
     /** Characters of the text of each event with `include: text` when the client sets no limit. */
     public const DEFAULT_TEXT_LENGTH = 2_000;
 
-    /** Characters of the text of each event with `include: text` at most; `get_event` gives more. */
+    /** Characters of the text of each event with `include: text` at most; `event_get` gives more. */
     public const MAX_TEXT_LENGTH = 50_000;
 
     /** Characters of the texts of all the events of a response at most. */
@@ -50,10 +51,48 @@ final class ListEvents implements Tool
         private readonly Scan $scan,
     ) {}
 
+    /**
+     * The events of a result as `list_events` gave them before the MCP contract: `id`, an ISO 8601 `time`,
+     * `sticky` and `pinned` only when true.
+     *
+     * @param array<array-key, mixed> $result Of `events_list` or `events_wait`.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function oldResult(array $result): array
+    {
+        /** @var list<ListedEvent> $events */
+        $events = $result['events'] ?? [];
+        $result['events'] = \array_map(static function (array $event): array {
+            $old = [
+                'id' => $event['uuid'],
+                'type' => $event['type'],
+                'project' => $event['project'],
+                'time' => Time::format($event['timestamp']),
+                'summary' => $event['summary'],
+            ];
+            isset($event['replace_key']) and $old['replace_key'] = $event['replace_key'];
+            isset($event['is_sticky']) and $old['sticky'] = true;
+            $event['is_pinned'] and $old['pinned'] = true;
+            isset($event['fields']) and $old['fields'] = $event['fields'];
+            isset($event['text']) and $old['text'] = $event['text'];
+
+            return $old;
+        }, $events);
+
+        return $result;
+    }
+
     #[\Override]
     public function name(): string
     {
-        return 'list_events';
+        return 'events_list';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('list_events', result: self::oldResult(...));
     }
 
     #[\Override]
@@ -67,14 +106,14 @@ final class ListEvents implements Tool
     {
         return 'Lists the events Trap has caught from the running application: dumps, logs, exceptions, mails, '
             . 'HTTP requests and profiles. They are the events the web UI shows. Returns the events added or '
-            . 'updated after the `since` cursor, oldest first, each with an ID, a one-line summary and its fields, '
-            . 'and a new opaque `cursor`. To see only what the application sends from now on, call it once, keep '
-            . 'the cursor, run the code, then call it again with `since` set to that cursor, or call '
-            . '`wait_for_events` with it to wait until the events arrive. When `has_more` is '
+            . 'updated after the `since` cursor, oldest first, each with a UUID, a one-line summary and its fields, '
+            . 'and a new opaque `cursor`. To see only what the application sends from now on, call it with '
+            . '`limit: 0` for the cursor of now, run the code, then call it again with `since` set to that cursor, '
+            . 'or call `events_wait` with it to wait until the events arrive. When `has_more` is '
             . 'true, call again with the returned cursor to get the rest. Narrow the list in one call: by `type`, '
             . '`project`, time (`from`, `to`, such as `5m` for the last five minutes), text (`search`, `regex`) '
             . 'and fields (`where`). The fields by type: ' . $this->filters->fieldsHelp() . '. `order: newest` '
-            . 'gives the latest events first. Read an event in full with `get_event`, or get the texts of all the '
+            . 'gives the latest events first. Read an event in full with `event_get`, or get the texts of all the '
             . 'listed ones with `include: text`. Traces, Sentry transactions among them, are not events: read '
             . 'them with `list_traces`; neither is Sentry user feedback: read it with `list_feedback`, nor are cron '
             . 'check-ins: read them with `list_crons`. '
@@ -106,7 +145,7 @@ final class ListEvents implements Tool
                     'enum' => ['summary', 'text'],
                     'default' => 'summary',
                     'description' => \sprintf(
-                        '`text` adds to each event its full text, as `get_event` shows it, cut to `max_length`. '
+                        '`text` adds to each event its full text, as `event_get` shows it, cut to `max_length`. '
                         . 'The texts of a response take %d characters at most: the events past that are left '
                         . 'to the next call, as past `limit`.',
                         self::MAX_TOTAL_TEXT_LENGTH,
@@ -115,15 +154,16 @@ final class ListEvents implements Tool
                 'max_length' => MaxLength::schema(
                     self::DEFAULT_TEXT_LENGTH,
                     'With `include: text`, the most characters of the text of each event; a longer text is cut '
-                    . 'with a notice. Read the rest of a text with `get_event`.',
+                    . 'with a notice. Read the rest of a text with `event_get`.',
                     self::MAX_TEXT_LENGTH,
                 ),
                 'limit' => [
                     'type' => 'integer',
-                    'minimum' => 1,
+                    'minimum' => 0,
                     'maximum' => self::MAX_LIMIT,
                     'default' => self::DEFAULT_LIMIT,
-                    'description' => 'The most events to return.',
+                    'description' => 'The most events to return. `0` returns no events, only the `cursor` of the '
+                        . 'latest change, to read or wait for the events after it; it takes no other argument.',
                 ],
             ],
             'additionalProperties' => false,
@@ -144,25 +184,29 @@ final class ListEvents implements Tool
                     'items' => [
                         'type' => 'object',
                         'properties' => [
-                            'id' => ['type' => 'string', 'description' => 'The ID to pass to `get_event`.'],
+                            'uuid' => ['type' => 'string', 'description' => 'The UUID to pass to `event_get`.'],
                             'type' => ['type' => 'string'],
                             'project' => ['type' => 'string'],
-                            'time' => ['type' => 'string', 'description' => 'When the event was caught, ISO 8601.'],
-                            'summary' => ['type' => 'string'],
+                            'timestamp' => [
+                                'type' => 'number',
+                                'description' => 'When the event was caught: Unix seconds, the microseconds as '
+                                    . 'the fraction. Passed back as `from` or `to`, it takes this event in.',
+                            ],
+                            'is_pinned' => [
+                                'type' => 'boolean',
+                                'description' => 'Whether the event is pinned: a clear keeps it. A pin or unpin '
+                                    . 'does not list the event again.',
+                            ],
+                            'is_sticky' => [
+                                'type' => 'boolean',
+                                'description' => 'Present when the event came marked to stay on top of the web UI list.',
+                            ],
                             'replace_key' => [
                                 'type' => 'string',
                                 'description' => 'The key the event is updated in place by: an event of the same type '
                                     . 'and key takes its place, and the event is listed again.',
                             ],
-                            'sticky' => [
-                                'type' => 'boolean',
-                                'description' => 'Present when the event came marked to stay on top of the web UI list.',
-                            ],
-                            'pinned' => [
-                                'type' => 'boolean',
-                                'description' => 'Present when the event is pinned: a clear keeps it. A pin or '
-                                    . 'unpin does not list the event again.',
-                            ],
+                            'summary' => ['type' => 'string'],
                             'fields' => [
                                 'type' => 'object',
                                 'description' => 'The fields to filter by with `where`; absent when the event has none.',
@@ -172,7 +216,7 @@ final class ListEvents implements Tool
                             ],
                             'text' => ['type' => 'string', 'description' => 'The full text, with `include: text`.'],
                         ],
-                        'required' => ['id', 'type', 'project', 'time', 'summary'],
+                        'required' => ['uuid', 'type', 'project', 'timestamp', 'is_pinned', 'summary'],
                         'additionalProperties' => false,
                     ],
                 ],
@@ -202,8 +246,24 @@ final class ListEvents implements Tool
     #[\Override]
     public function call(array $arguments): array
     {
+        $limit = Arguments::integer($arguments, 'limit', 0, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
+        if ($limit === 0) {
+            // A client may send `null` for an argument left unset, as the other arguments take it
+            $set = \array_filter($arguments, static fn(mixed $value): bool => $value !== null);
+            $other = \array_diff(\array_map(\strval(...), \array_keys($set)), ['limit']);
+            $other === [] or throw new \InvalidArgumentException(\sprintf(
+                '`limit: 0` returns only the cursor of the latest change and takes no other argument; got `%s`.',
+                \implode('`, `', $other),
+            ));
+
+            return [
+                'events' => [],
+                'cursor' => Cursor::encode($this->store->id, $this->store->cursor()),
+                'has_more' => false,
+            ];
+        }
+
         $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
-        $limit = Arguments::integer($arguments, 'limit', 1, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
         $filter = $this->filters->parse($arguments);
         $newest = Arguments::choice($arguments, 'order', ['oldest', 'newest']) === 'newest';
         $text = Arguments::choice($arguments, 'include', ['summary', 'text']) === 'text';
@@ -271,7 +331,7 @@ final class ListEvents implements Tool
 
             $last = $record->seq;
             // Not memoized: a pin leaves the record as it is
-            $this->store->isPinned($record->event->uuid) and $event['pinned'] = true;
+            $event['is_pinned'] = $this->store->isPinned($record->event->uuid);
             $events[] = $event;
         }
 
@@ -307,14 +367,16 @@ final class ListEvents implements Tool
     {
         $event = $record->event;
         $result = [
-            'id' => $event->uuid,
+            'uuid' => $event->uuid,
             'type' => $event->type,
             'project' => $event->projectKey(),
-            'time' => Time::format($event->timestamp),
-            'summary' => $this->texts->summary($record),
+            'timestamp' => $event->timestamp,
+            // Set on listing: a pin leaves the record, and so the memoized description, as it is
+            'is_pinned' => false,
         ];
+        $event->sticky and $result['is_sticky'] = true;
         $event->replaceKey === null or $result['replace_key'] = $event->replaceKey;
-        $event->sticky and $result['sticky'] = true;
+        $result['summary'] = $this->texts->summary($record);
         $fields = $this->views->fields($event);
         // An empty array is encoded as a JSON list, not as the object the schema declares
         $fields === [] or $result['fields'] = $fields;

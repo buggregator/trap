@@ -10,14 +10,13 @@ header. The full reference: <https://github.com/buggregator/trap/blob/master/doc
    `Content-Security-Policy-Report-Only: <the policy>; report-uri http://127.0.0.1:8000/csp/<project>`.
    Report-Only blocks nothing, so the page keeps working while it reports. Done when a response of the page carries
    the header: check with `curl -sI <page-url>`.
-2. **Open the page**: take a `cursor` with `list_events` `{"order": "newest", "limit": 1}`, then open the page in a
-   browser you drive (Playwright, a headless Chrome), or ask the user to open it and click through the parts to
-   check.
-3. **Read the violations**: `list_events` with `{"since": "<cursor>", "type": "csp", "include": "text"}`. The text
+2. **Open the page**: take a `cursor` with `events_list` `{"limit": 0}`, then open the page in a browser you drive
+   (Playwright, a headless Chrome), or ask the user to open it and click through the parts to check.
+3. **Read the violations**: `events_list` with `{"since": "<cursor>", "type": "csp", "include": "text"}`. The text
    gives a block per report: the page, the directive, what was blocked (a URL, or `inline`, `eval`), the
    disposition, the source file with line and column, the code sample. Done when every violation is either fixed
    in the code (a nonce or hash, a moved script, a source added to the policy) or reported to the user as intended.
-4. **Check again**: reload, wait with `wait_for_events` `{"since": "<cursor>", "type": "csp", "timeout": 10}`;
+4. **Check again**: reload, wait with `events_wait` `{"since": "<cursor>", "type": "csp", "timeout": 10}`;
    done when `timed_out: true` comes back with no events.
 5. **Remove the debug config** with the rest of step 5 of the skill: the Report-Only header and its `report-uri`.
    Keep only the policy changes the user wants.

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -14,7 +15,7 @@ use Buggregator\Trap\Server\Event\EventStore;
  *
  * @internal
  */
-final class GetEvent implements Tool
+final class GetEvent implements RenamedTool
 {
     public function __construct(
         private readonly EventStore $store,
@@ -24,7 +25,13 @@ final class GetEvent implements Tool
     #[\Override]
     public function name(): string
     {
-        return 'get_event';
+        return 'event_get';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('get_event', ['id' => 'uuid']);
     }
 
     #[\Override]
@@ -40,7 +47,7 @@ final class GetEvent implements Tool
             . 'the exception with its stack trace, the mail with its headers and body, the HTTP request, or the profile '
             . 'with its top functions. Some event types have a text of their own, such as a Sentry event with its '
             . 'exception chain, code and context; the others are shown as the Trap console prints them. '
-            . 'Take the ID from `list_events`.';
+            . 'Take the UUID from `events_list`.';
     }
 
     #[\Override]
@@ -49,13 +56,14 @@ final class GetEvent implements Tool
         return [
             'type' => 'object',
             'properties' => [
-                'id' => [
+                'uuid' => [
                     'type' => 'string',
-                    'description' => 'The event ID from `list_events`.',
+                    'minLength' => 1,
+                    'description' => 'The UUID of the event, from `events_list`.',
                 ],
                 'max_length' => MaxLength::schema(),
             ],
-            'required' => ['id'],
+            'required' => ['uuid'],
             'additionalProperties' => false,
         ];
     }
@@ -75,12 +83,12 @@ final class GetEvent implements Tool
     #[\Override]
     public function call(array $arguments): string
     {
-        /** @var mixed $id */
-        $id = $arguments['id'] ?? null;
-        \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`id` must be a non-empty string.');
+        /** @var mixed $uuid */
+        $uuid = $arguments['uuid'] ?? null;
+        \is_string($uuid) && $uuid !== '' or throw new \InvalidArgumentException('`uuid` must be a non-empty string.');
         $maxLength = MaxLength::fromArguments($arguments);
-        $record = $this->store->record($id) ?? throw new \InvalidArgumentException(
-            "No event with ID `$id`: it may have been deleted. Call `list_events` for the current IDs.",
+        $record = $this->store->record($uuid) ?? throw new \InvalidArgumentException(
+            "No event with UUID `$uuid`: it may have been deleted. Call `events_list` for the current UUIDs.",
         );
 
         $event = $record->event;

@@ -12,7 +12,7 @@ triggering it and waiting for its event type.
 SENTRY_DSN=http://sentry@127.0.0.1:8000/1          # Laravel: SENTRY_LARAVEL_DSN
 ```
 
-The key and the project ID can be anything. Events: `sentry`; `get_event` gives the exception chain with the code
+The key and the project ID can be anything. Events: `sentry`; `event_get` gives the exception chain with the code
 around the frames, the request and the breadcrumbs, the fastest way to an exception the application swallowed into
 its error reporting. The `sentry` events are the errors: a transaction is a trace, read it with `list_traces` and
 `get_trace` (in an envelope with an error, the error is still the event; a transaction without a trace ID stays a
@@ -86,7 +86,7 @@ MAIL_MAILER=smtp MAIL_HOST=127.0.0.1 MAIL_PORT=1025 # Laravel
 A username and password are optional: Trap takes any over `AUTH PLAIN` or `LOGIN`; a mailer that knows only
 `CRAM-MD5` gets `504`. Implicit TLS works (`smtps://127.0.0.1:1025?verify_peer=0`); `STARTTLS` is offered only with a
 certificate in `TRAP_TLS_CERT`, and drops the credentials until the client authenticates again. Events: `smtp`, fields
-`subject`, `from`, `to`, `cc`, `bcc`; `get_event` gives the protocol (with `AUTH`, `USERNAME`, `PASSWORD` when the
+`subject`, `from`, `to`, `cc`, `bcc`; `event_get` gives the protocol (with `AUTH`, `USERNAME`, `PASSWORD` when the
 mailer authenticated, plus `AUTHZID` when a `PLAIN` client acts for another user), the headers, the text and HTML parts
 and the attachments, all decoded from quoted-printable and base64. The text and HTML are UTF-8, converted from the
 declared charset by mbstring or iconv; a part in a charset neither knows keeps its raw bytes, and one with no charset is
@@ -97,7 +97,7 @@ The other versions of a body, such as Apple Watch (`text/watch-html`), AMP (`tex
 a part named in `Content-Disposition` or `Content-Type`, or attached, is a file. The first plain text and the first
 HTML part are the message text even when named in `Content-Type`; a named one after them is a file. The summary ends
 with the versions and the invite, as `...; versions: Apple Watch, AMP, Calendar; invite` (or `cancelled invite`, `invite reply`).
-`get_event` prints each version as a body named by its kind, and the invite (the first event of a calendar version,
+`event_get` prints each version as a body named by its kind, and the invite (the first event of a calendar version,
 else of a calendar attachment) in an `Invite` section in place of its calendar text: summary, times in the zone of
 the event (`DTEND`, or `DTSTART` plus `DURATION`; an all-day event without them, or with a duration that is not
 a positive number of whole days, lasts one day), place, organizer, guests with their `PARTSTAT`. An invite with
@@ -176,13 +176,14 @@ logs, mails and webhooks of one request beside its spans, put the trace ID there
 ## Events updated in place
 
 A replace key turns a stream of reports into one event that holds the latest: the event of the same project, type
-and key is updated, keeps its ID and pin, and `list_events` with `since` lists it again at each update. The key
+and key is updated, keeps its UUID and pin, and `events_list` with `since` lists it again at each update. The key
 comes from the `X-Buggregator-Replace-Key` header of any HTTP request or email; `replace_key` at the top of a
 Ray request or of an HTML page's JSON body (the header wins), in `context`, `extra` or at the top of a Monolog
 record, or as a Sentry tag (wins over the header). Dumps take none. `"is_sticky": true` at the top of a Monolog
-record, Ray request, Sentry event or HTML page's JSON body keeps it on top of the UI list. `list_events` shows
-them as `replace_key`, `sticky: true`, and a pin as `pinned: true`; the header line of `get_event` too. The ID the
-update came with leads to the same event in `get_event`.
+record, Ray request, Sentry event or HTML page's JSON body keeps it on top of the UI list. `events_list` shows
+them as `replace_key`, `is_sticky: true`, and a pin as `is_pinned: true`; the header line of `event_get` names the
+key and says `sticky`, `pinned`. The
+UUID the update came with leads to the same event in `event_get`.
 
 ## Verify side effects
 
@@ -190,7 +191,7 @@ To check what a scenario sends out, rather than to debug it: point the channels 
 scenario, then list everything since the cursor and compare with what should happen:
 
 - One mail to the customer: `{"since": "<cursor>", "type": "smtp"}` returns exactly one event, its `to` field is the
-  customer, and `get_event` shows the expected subject and links.
+  customer, and `event_get` shows the expected subject and links.
 - No error reported: `{"since": "<cursor>", "type": ["sentry", "monolog"], "where": {"level": ["error", "critical"]}}`
   returns no events.
 - The webhook went out once, with the right payload:

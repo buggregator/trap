@@ -57,7 +57,7 @@ The page and the MCP text add a hint, such as turning TLS on for the port for a 
 ## MCP
 
 The [MCP tools](mcp.md#binary-data) list binary data as `html` events, told from pages by the `kind` field:
-`get_event` gives the guessed format, the entropy and a hexdump of the first 1024 bytes, not the markup of the viewer.
+`event_get` gives the guessed format, the entropy and a hexdump of the first 1024 bytes, not the markup of the viewer.
 
 ## Memory
 

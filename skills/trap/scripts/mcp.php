@@ -240,22 +240,23 @@ function trap_mcp_main(array $argv): int
         };
         \is_array($arguments) or throw new InvalidArgumentException('The arguments must be a JSON object');
 
-        // The server ignores unknown arguments, so a typo as `sinse` would turn a `clear_events` into "all"
+        // Checked here too, as a Trap older than the check would ignore a typo as `sinse` and clear all the events
         $known = null;
         foreach (trap_mcp_rpc('tools/list')['tools'] ?? [] as $item) {
             $item['name'] === $tool and $known = \array_keys($item['inputSchema']['properties'] ?? []);
         }
-        $known === null and throw new RuntimeException("No tool $tool; `php mcp.php tools` lists them");
-        $unknown = \array_diff(\array_keys($arguments), $known);
+        // An old name, as `list_events`, is not listed: the server checks its old arguments itself
+        $unknown = $known === null ? [] : \array_diff(\array_keys($arguments), $known);
         $unknown === [] or throw new InvalidArgumentException(\sprintf(
             '%s takes no %s; it takes: %s',
             $tool,
             \implode(', ', $unknown),
-            \implode(', ', $known),
+            \implode(', ', (array) $known),
         ));
 
         // A wait lasts up to its own timeout, 30 s by default
-        $timeout = $tool === 'wait_for_events' ? (float) ($arguments['timeout'] ?? 30) + 15 : 30.0;
+        $wait = \in_array($tool, ['events_wait', 'wait_for_events'], true);
+        $timeout = $wait ? (float) ($arguments['timeout'] ?? 30) + 15 : 30.0;
         $result = trap_mcp_rpc(
             'tools/call',
             ['name' => $tool, 'arguments' => $arguments === [] ? new stdClass() : $arguments],
@@ -265,6 +266,9 @@ function trap_mcp_main(array $argv): int
         \fwrite(\STDERR, $e->getMessage() . "\n");
         return 1;
     }
+
+    $deprecated = $result['_meta']['buggregator.dev/deprecated'] ?? null;
+    \is_string($deprecated) and \fwrite(\STDERR, "$tool is deprecated: $deprecated\n");
 
     if (isset($result['structuredContent'])) {
         echo \json_encode($result['structuredContent'], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), "\n";

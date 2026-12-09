@@ -40,7 +40,7 @@ final class McpSender implements Sender, ConsumesEvents, ObservesHttpHost, Proce
     private int $nextWarm;
 
     /**
-     * Created only when the MCP server is chosen: `get_event` prints the frames of an event, so the store
+     * Created only when the MCP server is chosen: `event_get` prints the frames of an event, so the store
      * keeps them from then on, and the modules keep their data for the tools.
      */
     public function __construct(

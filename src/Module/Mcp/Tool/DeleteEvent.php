@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
- * Deletes events by ID from the buffer the web UI shares: the UI shows them no more after a reload.
+ * Deletes events by UUID from the buffer the web UI shares: the UI shows them no more after a reload.
  *
- * The store keeps no trace of a deleted event, so an ID deleted before is as unknown as a wrong one. A call that finds
- * none of its IDs fails; one that finds some deletes them and lists the others as `not_found`.
+ * The store keeps no trace of a deleted event, so a UUID deleted before is as unknown as a wrong one. A call that
+ * finds none of its UUIDs fails; one that finds some deletes them and lists the others as `not_found`.
  *
  * @internal
  */
-final class DeleteEvent implements Tool
+final class DeleteEvent implements RenamedTool
 {
     public const MAX_IDS = 200;
 
@@ -26,7 +27,13 @@ final class DeleteEvent implements Tool
     #[\Override]
     public function name(): string
     {
-        return 'delete_event';
+        return 'event_delete';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('delete_event', ['id' => 'uuid', 'ids' => 'uuids']);
     }
 
     #[\Override]
@@ -38,27 +45,27 @@ final class DeleteEvent implements Tool
     #[\Override]
     public function description(): string
     {
-        return 'Deletes caught events by ID: one with `id`, or up to ' . self::MAX_IDS . ' with `ids`. The Trap '
-            . 'web UI drops them on its next load. Take the IDs from `list_events`. An ID of no stored event, '
-            . 'deleted before too, is listed in `not_found`; when none of the IDs is found, the call fails. '
-            . 'To delete events by type, time, text or fields, use `clear_events`.';
+        return 'Deletes caught events by UUID: one with `uuid`, or up to ' . self::MAX_IDS . ' with `uuids`. '
+            . 'The Trap web UI drops them on its next load. Take the UUIDs from `events_list`. A UUID of no stored '
+            . 'event, deleted before too, is listed in `not_found`; when none of the UUIDs is found, the call fails. '
+            . 'To delete events by type, time, text or fields, use `events_clear`.';
     }
 
     #[\Override]
     public function inputSchema(): array
     {
-        $id = ['type' => 'string', 'minLength' => 1];
+        $uuid = ['type' => 'string', 'minLength' => 1];
 
         return [
             'type' => 'object',
             'properties' => [
-                'id' => [...$id, 'description' => 'The ID of the event, from `list_events`.'],
-                'ids' => [
+                'uuid' => [...$uuid, 'description' => 'The UUID of the event, from `events_list`.'],
+                'uuids' => [
                     'type' => 'array',
-                    'items' => $id,
+                    'items' => $uuid,
                     'minItems' => 1,
                     'maxItems' => self::MAX_IDS,
-                    'description' => 'The IDs of several events, instead of `id`.',
+                    'description' => 'The UUIDs of several events, instead of `uuid`.',
                 ],
             ],
             'additionalProperties' => false,
@@ -75,7 +82,7 @@ final class DeleteEvent implements Tool
                 'not_found' => [
                     'type' => 'array',
                     'items' => ['type' => 'string'],
-                    'description' => 'Present when some of the IDs are of no stored event: deleted before, pushed '
+                    'description' => 'Present when some of the UUIDs are of no stored event: deleted before, pushed '
                         . 'out by newer events, or wrong.',
                 ],
             ],
@@ -85,7 +92,7 @@ final class DeleteEvent implements Tool
     }
 
     /**
-     * A repeated call deletes nothing more: it fails, as its IDs are unknown then.
+     * A repeated call deletes nothing more: it fails, as its UUIDs are unknown then.
      */
     #[\Override]
     public function annotations(): array
@@ -108,12 +115,12 @@ final class DeleteEvent implements Tool
         // Checked before the first deletion: a call that fails deletes nothing
         $found = \array_values(\array_filter($ids, fn(string $id): bool => $this->store->record($id) !== null));
         $found === [] and throw new \InvalidArgumentException(\sprintf(
-            '%s: %s deleted before or pushed out by newer events. Call `list_events` for the current IDs.',
-            \count($ids) === 1 ? "No event with ID `$ids[0]`" : 'None of the IDs is of a stored event',
+            '%s: %s deleted before or pushed out by newer events. Call `events_list` for the current UUIDs.',
+            \count($ids) === 1 ? "No event with UUID `$ids[0]`" : 'None of the UUIDs is of a stored event',
             \count($ids) === 1 ? 'it may have been' : 'they may have been',
         ));
 
-        // An event updated in place has the ID it came with too: two IDs of one event delete it once
+        // An event updated in place has the UUID it came with too: two UUIDs of one event delete it once
         $events = [];
         foreach ($found as $id) {
             $events[(string) $this->store->record($id)?->event->uuid] = true;
@@ -140,15 +147,15 @@ final class DeleteEvent implements Tool
     private static function ids(array $arguments): array
     {
         /** @var mixed $id */
-        $id = $arguments['id'] ?? null;
+        $id = $arguments['uuid'] ?? null;
         /** @var mixed $ids */
-        $ids = $arguments['ids'] ?? null;
+        $ids = $arguments['uuids'] ?? null;
         ($id === null) !== ($ids === null) or throw new \InvalidArgumentException(
-            'Pass either `id`, the ID of one event, or `ids`, a list of them.',
+            'Pass either `uuid`, the UUID of one event, or `uuids`, a list of them.',
         );
 
         if ($id !== null) {
-            \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`id` must be a non-empty string.');
+            \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`uuid` must be a non-empty string.');
 
             return [$id];
         }
@@ -157,7 +164,7 @@ final class DeleteEvent implements Tool
             $ids,
             static fn(mixed $item): bool => \is_string($item) && $item !== '',
         ) === $ids or throw new \InvalidArgumentException(\sprintf(
-            '`ids` must be a list of 1 to %d non-empty strings.',
+            '`uuids` must be a list of 1 to %d non-empty strings.',
             self::MAX_IDS,
         ));
         /** @var non-empty-list<non-empty-string> $ids */

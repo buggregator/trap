@@ -100,7 +100,7 @@ $session->stop();
   - To watch a process while it runs, start Trap with `TRAP_PHPSPY_PATH=<dir>` (and `TRAP_PHPSPY_PERIOD=0.0101`
     for the wall time, else the timestamps of `phpspy -d t` give it) and write the trace there:
     `phpspy -p <pid> -o <dir>/trace.txt`. A file is a trace by its first record, a phpspy frame or metadata,
-    whatever its name. The profile is one event, updated in place every 5 to 60 seconds: `get_event` and the
+    whatever its name. The profile is one event, updated in place every 5 to 60 seconds: `event_get` and the
     `profile_*` tools read its latest state, and its time is of that update; it has a `replace_key`, its own ID,
     until it ends, and the web UI marks it «live». An event deleted while its trace grows comes back with the next
     update.
@@ -143,7 +143,7 @@ curl -s 'http://localhost:6060/debug/pprof/profile?seconds=10' \
 
 ## Read the profile
 
-1. `profile_summary` with `{"id": "<event id>"}`: the metrics the profile has, `peaks` (the total of each), the top
+1. `profile_summary` with `{"id": "<event uuid>"}`: the metrics the profile has, `peaks` (the total of each), the top
    10 functions and the `hot_path`, the heaviest chain of calls from the root down.
 2. `profile_top` with `{"id": ..., "filter": "App\\*"}`: the application functions by their own (`exclusive`) cost;
    `sort: inclusive` ranks by the cost with their callees.

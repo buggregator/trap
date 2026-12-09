@@ -33,7 +33,7 @@ final class SentryViewTest
         $trap = new Trap();
         $record = $trap->add(new SentryStore(self::fixture('sentry-store-2.http')));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)
             ->startsWith("sentry event {$record->event->uuid} at ")

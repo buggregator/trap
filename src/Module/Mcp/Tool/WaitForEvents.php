@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Caller;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
- * Waits until `list_events` with the same `since` and filter, `order: oldest` and `limit: count` lists
+ * Waits until `events_list` with the same `since` and filter, `order: oldest` and `limit: count` lists
  * `count` events, and returns that list.
  *
  * The call suspends the fiber of its request and the server goes on meanwhile. On each resume it checks
@@ -23,7 +25,7 @@ use Buggregator\Trap\Server\Event\EventStore;
  *
  * @psalm-import-type ListedEvent from ListEvents
  */
-final class WaitForEvents implements WaitingTool
+final class WaitForEvents implements WaitingTool, RenamedTool
 {
     public const DEFAULT_TIMEOUT = 30.0;
 
@@ -46,7 +48,13 @@ final class WaitForEvents implements WaitingTool
     #[\Override]
     public function name(): string
     {
-        return 'wait_for_events';
+        return 'events_wait';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('wait_for_events', result: ListEvents::oldResult(...));
     }
 
     #[\Override]
@@ -60,14 +68,14 @@ final class WaitForEvents implements WaitingTool
     {
         return \sprintf(
             'Waits until the running application sends events matching the filter, instead of polling '
-            . '`list_events`. Call it after triggering the code, such as running the tests or sending a request. '
-            . 'The result is what `list_events` with the same arguments and `limit: count` returns once it holds '
+            . '`events_list`. Call it after triggering the code, such as running the tests or sending a request. '
+            . 'The result is what `events_list` with the same arguments and `limit: count` returns once it holds '
             . '`count` events, or once the texts of `include: text` fill it; after `timeout` seconds (%d by '
             . 'default, %d at most) it is what that call returns then, possibly no events, with `timed_out: true`, '
             . 'which is not an error. Without `since` it waits for the events changed after the call starts; '
-            . 'events the code sends before that are missed, so to be safe take a `cursor` from `list_events` '
-            . '(or from an earlier wait) before triggering the code, and pass it as `since`. Pass the returned '
-            . '`cursor` to the next wait or `list_events` to miss nothing. Traces, Sentry transactions among '
+            . 'events the code sends before that are missed, so to be safe take a `cursor` from `events_list` '
+            . 'with `limit: 0` (or from an earlier wait) before triggering the code, and pass it as `since`. Pass '
+            . 'the returned `cursor` to the next wait or `events_list` to miss nothing. Traces, Sentry transactions among '
             . 'them, are not events and never arrive here: read them with `list_traces`. Neither does Sentry user '
             . 'feedback, an envelope of only feedback included: read it with `list_feedback`; nor do cron '
             . 'check-ins: read them with `list_crons`.',
@@ -109,7 +117,7 @@ final class WaitForEvents implements WaitingTool
                 'include' => [
                     ...$list['include'],
                     'description' => \sprintf(
-                        '`text` adds to each event its full text, as `get_event` shows it, cut to `max_length`. '
+                        '`text` adds to each event its full text, as `event_get` shows it, cut to `max_length`. '
                         . 'The texts of a response take %d characters at most: the events past that are left '
                         . 'to the next call, as past `count`.',
                         ListEvents::MAX_TOTAL_TEXT_LENGTH,
@@ -130,7 +138,7 @@ final class WaitForEvents implements WaitingTool
         $schema['properties']['events']['description'] = 'Oldest change first.';
         $schema['properties']['has_more'] = [
             'type' => 'boolean',
-            'description' => 'As with `list_events`: whether more matching events wait for the next call with '
+            'description' => 'As with `events_list`: whether more matching events wait for the next call with '
                 . 'the returned cursor, past `count`, past the texts of `include: text`, or left unchecked as the '
                 . 'time ran out.',
         ];
@@ -223,7 +231,7 @@ final class WaitForEvents implements WaitingTool
     {
         $page['events'] = \array_values(\array_filter(
             $page['events'],
-            fn(array $event): bool => $this->store->record($event['id']) !== null,
+            fn(array $event): bool => $this->store->record($event['uuid']) !== null,
         ));
 
         return $page;

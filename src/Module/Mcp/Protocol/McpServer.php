@@ -10,6 +10,7 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Support\Json;
 
 /**
@@ -25,13 +26,20 @@ final class McpServer
     private const INSTRUCTIONS = "Buggregator Trap is a local debug server. It catches what the developer's "
         . 'application sends while running: dumps, logs, exceptions, mails, HTTP requests and profiles as events, '
         . 'and OpenTelemetry traces, Sentry user feedback and cron check-ins. Use its tools to read them: the '
-        . '`*_events` tools for events, `list_traces` and `get_trace` for traces, `list_feedback` for user feedback, '
+        . '`events_*` and `event_*` tools for events, `list_traces` and `get_trace` for traces, `list_feedback` for user feedback, '
         . '`list_crons` for cron jobs and their runs. With the `--xdebug` option on, the `xdebug_*` tools step through '
         . 'PHP code with Xdebug: breakpoints, stack, variables, eval; start with `xdebug_sessions`.';
+
+    /** The `_meta` key of the result of a tool called by its old name. */
+    public const DEPRECATED = 'buggregator.dev/deprecated';
+
+    /** @var array<non-empty-string, true> The old names called in this run. */
+    private array $calledOldNames = [];
 
     public function __construct(
         private readonly Tools $tools,
         private readonly McpStatus $status = new McpStatus(),
+        private readonly ?Logger $logger = null,
     ) {}
 
     /**
@@ -147,31 +155,66 @@ final class McpServer
     {
         $name = $params['name'] ?? null;
         \is_string($name) or throw RpcError::invalidParams('Tool name must be a string.');
-        $tool = $this->tools->get($name) ?? throw RpcError::invalidParams("Unknown tool: $name");
+        $tool = $this->tools->get($name);
+        $old = $tool === null ? $this->tools->renamed($name) : null;
+        $route = $old?->oldRoute();
+        $tool ??= $old ?? throw RpcError::invalidParams("Unknown tool: $name");
+        $meta = $route === null ? [] : ['_meta' => [self::DEPRECATED => "renamed to {$tool->name()}"]];
         if ($batch && $tool instanceof WaitingTool) {
             return self::result(
                 "`$name` can't run in a JSON-RPC batch: the batch is answered once all its calls are done, "
                 . 'so the wait would hold up the rest. Send it as a request of its own.',
                 isError: true,
-            );
+            ) + $meta;
         }
 
         $arguments = $params['arguments'] ?? [];
         \is_array($arguments) && ($arguments === [] || !\array_is_list($arguments)) or throw RpcError::invalidParams('Tool arguments must be an object.');
 
         $this->status->toolCalled();
+        $route === null or $this->deprecated($route->name, $tool->name());
         try {
-            Arguments::declared($arguments, $tool->inputSchema(), $name);
-            $result = $tool->call($arguments);
+            if ($route === null) {
+                Arguments::declared($arguments, $tool->inputSchema(), $name);
+                $result = $tool->call($arguments);
+            } else {
+                Arguments::declared($arguments, $route->inputSchema($tool->inputSchema()), $name);
+                try {
+                    $result = $route->result($tool->call($route->arguments($arguments)));
+                } catch (\Throwable $e) {
+                    // The tool names its new arguments, which the old route refuses
+                    return self::result($route->message($e->getMessage()), isError: true) + $meta;
+                }
+            }
+
             if (\is_string($result)) {
-                return self::result($result);
+                return self::result($result) + $meta;
             }
 
             $structured = self::object($result, $name);
             // The same JSON as text too: clients of 2025-03-26 and the ones that give the model only `content`
-            return self::result(Json::encode($structured)) + ['structuredContent' => $structured];
+            return self::result(Json::encode($structured)) + ['structuredContent' => $structured] + $meta;
         } catch (\Throwable $e) {
-            return self::result($e->getMessage(), isError: true);
+            return self::result($e->getMessage(), isError: true) + $meta;
         }
+    }
+
+    /**
+     * Logs the first call of each old name in a run, so the user learns what to update.
+     *
+     * @param non-empty-string $old
+     */
+    private function deprecated(string $old, string $new): void
+    {
+        if (isset($this->calledOldNames[$old])) {
+            return;
+        }
+
+        $this->calledOldNames[$old] = true;
+        $this->logger?->warning(
+            'MCP tool `%s` is called by its old name: it is renamed to `%s`, and the old name goes in Trap 2.0.',
+            $old,
+            $new,
+        );
     }
 }

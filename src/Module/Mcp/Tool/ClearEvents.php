@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
@@ -12,7 +13,7 @@ use Buggregator\Trap\Server\Event\EventStore;
  *
  * @internal
  */
-final class ClearEvents implements Tool
+final class ClearEvents implements RenamedTool
 {
     public function __construct(
         private readonly EventStore $store,
@@ -23,7 +24,13 @@ final class ClearEvents implements Tool
     #[\Override]
     public function name(): string
     {
-        return 'clear_events';
+        return 'events_clear';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('clear_events');
     }
 
     #[\Override]
@@ -36,10 +43,10 @@ final class ClearEvents implements Tool
     public function description(): string
     {
         return 'Deletes the caught events, all of them or those that match the filter: the same filter as '
-            . '`list_events` takes, by type, project, time, text and fields. The Trap web UI drops them on its '
+            . '`events_list` takes, by type, project, time, text and fields. The Trap web UI drops them on its '
             . 'next load: a page already open keeps showing them. Returns the number of deleted events. The '
-            . 'matching pinned events, pinned in the web UI or with `pin_event`, stay, counted in `kept_pinned`, '
-            . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `list_events` '
+            . 'matching pinned events, pinned in the web UI or with `event_pin`, stay, counted in `kept_pinned`, '
+            . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `events_list` '
             . 'instead. '
             . \sprintf(
                 'A call stops checking events after %s seconds, as a text search over many large events may take '
@@ -57,7 +64,7 @@ final class ClearEvents implements Tool
             'properties' => [
                 'since' => [
                     'type' => 'string',
-                    'description' => 'The `cursor` of an incomplete call, or of `list_events`: only the events '
+                    'description' => 'The `cursor` of an incomplete call, or of `events_list`: only the events '
                         . 'changed after it. All the events when omitted or empty, or when the cursor is of another Trap '
                         . 'process; a malformed cursor is an error.',
                 ],
@@ -124,7 +131,7 @@ final class ClearEvents implements Tool
         $raw = $arguments['since'] ?? '';
         // A typo must not turn "the newer ones" into "everything": only a well-formed cursor is taken
         $raw === '' || \is_string($raw) && \preg_match('/^[^:]++:\d++$/D', $raw) === 1
-            or throw new \InvalidArgumentException('`since` must be a `cursor` returned by `list_events` or `clear_events`.');
+            or throw new \InvalidArgumentException('`since` must be a `cursor` returned by `events_list`, `events_wait` or `events_clear`.');
         $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
         $filter = $this->filters->parse($arguments);
         $includePinned = Arguments::boolean($arguments, 'include_pinned');
