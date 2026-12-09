@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.28.0](https://github.com/buggregator/trap/compare/1.27.0...1.28.0) (2026-12-09)
+
+
+### Features
+
+* **profiler:** tell the web UI what a profile measures: `metrics`, `sampled` with `samples` and `period_ns`, and `count_type` ([#426](https://github.com/buggregator/trap/issues/426)) ([26ac47d](https://github.com/buggregator/trap/commit/26ac47d25089606ee7d781f1f7e0151f238c4b3b)), closes [#414](https://github.com/buggregator/trap/issues/414)
+
+
+### Bug Fixes
+
+* **profiler:** keep what a profile measures when a remote sender passes it on to another Trap ([#427](https://github.com/buggregator/trap/issues/427)) ([5703904](https://github.com/buggregator/trap/commit/57039041a678857d55686fce0acf4acff94bb412))
+* **ui:** update the web UI to buggregator/frontend 1.47.0 ([#424](https://github.com/buggregator/trap/issues/424)) ([355dd0f](https://github.com/buggregator/trap/commit/355dd0f34471ceb041340c0cfc12a3485c7000ed))
+
 ## [1.27.0](https://github.com/buggregator/trap/compare/1.26.0...1.27.0) (2026-12-08)
 
 
