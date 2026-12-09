@@ -6,7 +6,6 @@ namespace Buggregator\Trap\Module\Profiler\Frontend;
 
 use Buggregator\Trap\Module\Profiler\Frame as ProfilerFrame;
 use Buggregator\Trap\Module\Profiler\Frame\Payload as ProfilerPayload;
-use Buggregator\Trap\Module\Profiler\Frame\Type as ProfilerPayloadType;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\CallGraph;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\Comparison;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\FlameChart;
@@ -28,36 +27,6 @@ use Buggregator\Trap\Server\Proto\Frame;
  */
 final class Mapper implements EventMapper
 {
-    public const SAMPLES = 'samples';
-
-    /** Calls SPX saw at its sampling ticks: a call that stays on the stack across ticks counts once. */
-    public const SAMPLED_CALLS = 'sampled calls';
-
-    /**
-     * A sampling profiler counts the samples a function is on the stack in, not its calls; a pprof profile may count
-     * something else by its sample type, such as the allocated objects of a heap profile.
-     *
-     * @return non-empty-string|null The sample type, {@see self::SAMPLES} for the samples,
-     *         {@see self::SAMPLED_CALLS} for SPX in sampling mode, null for the calls.
-     */
-    public static function countType(ProfilerPayload $payload): ?string
-    {
-        $metadata = $payload->getProfile()->metadata;
-        if ($payload->type === ProfilerPayloadType::Pprof) {
-            /** @var mixed $type */
-            $type = $metadata['count_type'] ?? null;
-
-            return \is_string($type) && $type !== '' && \preg_match('/samples?$/i', $type) !== 1 ? $type : self::SAMPLES;
-        }
-
-        return match ($payload->type) {
-            ProfilerPayloadType::Speedscope => ($metadata['profile_type'] ?? null) === 'sampled' ? self::SAMPLES : null,
-            ProfilerPayloadType::SPX => isset($metadata['sampling_period']) ? self::SAMPLED_CALLS : null,
-            ProfilerPayloadType::Phpspy, ProfilerPayloadType::Collapsed, ProfilerPayloadType::Sentry => self::SAMPLES,
-            default => null,
-        };
-    }
-
     /**
      * @return Event<ProfilerPayload>
      */
@@ -116,10 +85,10 @@ final class Mapper implements EventMapper
                     key: 'ct',
                     label: 'CT',
                     sortable: true,
-                    description: match ($countType = self::countType($event->payload)) {
+                    description: match ($countType = $event->payload->countType()) {
                         null => 'Calls',
-                        self::SAMPLES => 'Samples with the function on the stack',
-                        self::SAMPLED_CALLS => 'Calls seen at the sampling ticks; a call over several ticks counts once',
+                        ProfilerPayload::SAMPLES => 'Samples with the function on the stack',
+                        ProfilerPayload::SAMPLED_CALLS => 'Calls seen at the sampling ticks; a call over several ticks counts once',
                         default => "$countType of the function and its callees",
                     },
                     values: [new TopFunctions\Value(key: 'ct', format: 'number')],
@@ -150,9 +119,9 @@ final class Mapper implements EventMapper
     ): CallGraph {
         $profile = $event->payload->getProfile();
         $graph = $profile->calls;
-        $countType = self::countType($event->payload);
+        $countType = $event->payload->countType();
         // Every call counts once; a sample counts once however deep the recursion it is in
-        $callCounts = $countType === null || $countType === self::SAMPLED_CALLS;
+        $callCounts = $countType === null || $countType === ProfilerPayload::SAMPLED_CALLS;
         $nodes = [];
         $edges = [];
 
@@ -193,11 +162,11 @@ final class Mapper implements EventMapper
                     $cost->ct === 0 => $name,
                     $countType === null && $recursive > 0 => \sprintf('%s (%dx, %d recursive)', $name, $cost->ct, $recursive),
                     $countType === null => \sprintf('%s (%dx)', $name, $cost->ct),
-                    $countType === self::SAMPLES
+                    $countType === ProfilerPayload::SAMPLES
                         => \sprintf('%s (%d %s)', $name, $cost->ct, $cost->ct === 1 ? 'sample' : 'samples'),
-                    $countType === self::SAMPLED_CALLS && $recursive > 0
+                    $countType === ProfilerPayload::SAMPLED_CALLS && $recursive > 0
                         => \sprintf('%s (%d sampled calls, %d recursive)', $name, $cost->ct, $recursive),
-                    $countType === self::SAMPLED_CALLS
+                    $countType === ProfilerPayload::SAMPLED_CALLS
                         => \sprintf('%s (%d sampled %s)', $name, $cost->ct, $cost->ct === 1 ? 'call' : 'calls'),
                     default => \sprintf('%s (%d %s)', $name, $cost->ct, $countType),
                 },

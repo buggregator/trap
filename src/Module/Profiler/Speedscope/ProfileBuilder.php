@@ -119,7 +119,8 @@ final class ProfileBuilder
 
     /**
      * @param array $document Decoded speedscope document. Of several profiles, the active one is taken, or the first.
-     * @param Metadata $metadata Gets `exporter`, `clock` and `profile_type`; a profile name goes to the `name` tag.
+     * @param Metadata $metadata Gets `exporter`, `clock`, `profile_type`, and the `period` of a sampled profile
+     *        in a time unit; a profile name goes to the `name` tag.
      *        Gets `compacted` too when the tree was over the node limit: what {@see Report::toArray()} tells
      *        and the `limit`.
      * @param array<non-empty-string, non-empty-string> $tags
@@ -165,6 +166,7 @@ final class ProfileBuilder
         \is_string($exporter) && $exporter !== '' and $metadata['exporter'] = $exporter;
         $metadata['clock'] = $cpuClock ? 'cpu' : 'wall';
         $metadata['profile_type'] = $type;
+        $type === 'sampled' && $scale !== null && $period !== null and $metadata['period'] = $period;
         $name ??= self::name($document['name'] ?? null) ?? self::name($profile['name'] ?? null);
         $name === null or $tags += ['name' => $name];
 

@@ -7,8 +7,16 @@ and of the [Blackfire probe](blackfire.md) in place of its agent, and shows them
 To profile your own code, see [Profiling code](profiling.md). Xdebug function traces, every call with its
 arguments, are a separate kind: see [Xdebug traces](xdebug-traces.md).
 
-The web UI names the format of a profile and the file it was read from, and its views offer only the metrics whose
-peaks are not zero: a profile without CPU time or memory doesn't show them.
+The web UI names the format of a profile and the file it was read from, and its views offer only the metrics the
+profile measures: a profile without CPU time or memory doesn't show them, and a memory profile opens on memory.
+It names the counts by what they count: calls, samples, the calls SPX saw at its sampling ticks, or the sample type
+of a pprof profile, such as `inuse_objects`. A sampled profile (phpspy, reli-prof, collapsed stacks, a sampled
+Speedscope profile, pprof counting samples) says so, with the number of samples and the sampling period when known.
+
+The `profiler` events carry this in their payload, for the web UI and the
+[Buggregator Server](https://github.com/buggregator/server) alike: `metrics`, the measured ones of `wt`, `cpu`, `mu`
+and `pmu`; `sampled: true` when `ct` counts samples, with `samples` and `period_ns` when known; `count_type` when `ct`
+counts neither calls nor samples (`sampled calls` of SPX, a pprof sample type).
 
 ## Endpoints
 
