@@ -8,7 +8,7 @@ use Buggregator\Trap\Module\Console\Renderer as RendererInterface;
 use Buggregator\Trap\Module\Console\Support\Common;
 use Buggregator\Trap\Module\Console\Support\Tables;
 use Buggregator\Trap\Module\Profiler\Frame as ProfilerFrame;
-use Buggregator\Trap\Module\Profiler\Frontend\Mapper;
+use Buggregator\Trap\Module\Profiler\Frame\Payload;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\TopFunctions\Func;
 use Buggregator\Trap\Module\Profiler\Struct\Metric;
 use Buggregator\Trap\Module\Profiler\Struct\Profile;
@@ -82,7 +82,7 @@ final class Renderer implements RendererInterface
         }
 
         $peaks = $profile->peaks;
-        $countLabel = self::countLabel(Mapper::countType($frame->payload));
+        $countLabel = self::countLabel($frame->payload->countType());
         Tables::renderKeyValueTable($output, 'Peak values', \array_filter([
             'Wall time' => $peaks->wt > 0 ? Metric::WallTime->format($peaks->wt) : null,
             'CPU time' => $peaks->cpu > 0 ? Metric::CpuTime->format($peaks->cpu) : null,
@@ -103,13 +103,13 @@ final class Renderer implements RendererInterface
     }
 
     /**
-     * @param non-empty-string|null $countType See {@see Mapper::countType()}.
+     * @param non-empty-string|null $countType See {@see Payload::countType()}.
      */
     private static function countLabel(?string $countType): string
     {
         return match ($countType) {
             null => 'Calls',
-            Mapper::SAMPLES => 'Samples',
+            Payload::SAMPLES => 'Samples',
             default => \ucfirst(self::text($countType)),
         };
     }

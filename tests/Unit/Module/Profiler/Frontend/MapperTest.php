@@ -332,7 +332,7 @@ final class MapperTest
             $event = new Event($profile->uuid, 'profiler', $payload, 0.0);
             $graph = self::json((new Mapper())->callGraph($event, threshold: 0));
 
-            Assert::same(Mapper::countType($payload), 'samples');
+            Assert::same($payload->countType(), 'samples');
             Assert::same(self::json((new Mapper())->topFunctions($event, 'wt'))['schema'][1]['description'], 'Samples with the function on the stack');
             Assert::same(\array_column(\array_column($graph['nodes'], 'data'), 'name'), ['main() (2 samples)', 'foo (1 sample)']);
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Profiler\Frame;
 
 use Buggregator\Trap\Module\Profiler\Frame\Type as PayloadType;
+use Buggregator\Trap\Module\Profiler\Struct\Metric;
 use Buggregator\Trap\Module\Profiler\Struct\Peaks;
 use Buggregator\Trap\Module\Profiler\Struct\Profile;
 
@@ -32,10 +33,26 @@ use Buggregator\Trap\Module\Profiler\Struct\Profile;
  */
 final class Payload implements \JsonSerializable
 {
+    public const SAMPLES = 'samples';
+
+    /** Calls SPX saw at its sampling ticks: a call that stays on the stack across ticks counts once. */
+    public const SAMPLED_CALLS = 'sampled calls';
+
+    /** Nanoseconds in a unit of a pprof sampling period. */
+    private const PPROF_PERIOD_UNITS = [
+        'nanoseconds' => 1.0,
+        'ns' => 1.0,
+        'microseconds' => 1e3,
+        'us' => 1e3,
+        'milliseconds' => 1e6,
+        'ms' => 1e6,
+        'seconds' => 1e9,
+        's' => 1e9,
+    ];
+
     /**
-     * Metadata of a profile the Sentry SDK sampled that the web UI reads: with `sampled`, it hides CPU and memory,
-     * names `ct` «Samples» and labels the profile as Sentry's. So only the {@see PayloadType::Sentry} type sends it,
-     * whatever the metadata a client sent with another one.
+     * Metadata of a profile the Sentry SDK sampled that the web UI reads: `source` labels the profile as Sentry's.
+     * So only the {@see PayloadType::Sentry} type sends it, whatever the metadata a client sent with another one.
      */
     private const SENTRY_KEYS = [
         'source' => true,
@@ -88,16 +105,40 @@ final class Payload implements \JsonSerializable
     }
 
     /**
-     * @return array<non-empty-string, mixed> The type and {@see ProfileData}, and the {@see self::SENTRY_KEYS}
-     *         of a Sentry profile.
+     * A sampling profiler counts the samples a function is on the stack in, not its calls; a pprof profile may count
+     * something else by its sample type, such as the allocated objects of a heap profile.
+     *
+     * @return non-empty-string|null The sample type, {@see self::SAMPLES} for the samples,
+     *         {@see self::SAMPLED_CALLS} for SPX in sampling mode, null for the calls.
+     */
+    public function countType(): ?string
+    {
+        $metadata = $this->getProfile()->metadata;
+        if ($this->type === PayloadType::Pprof) {
+            /** @var mixed $type */
+            $type = $metadata['count_type'] ?? null;
+
+            return \is_string($type) && $type !== '' && \preg_match('/samples?$/i', $type) !== 1 ? $type : self::SAMPLES;
+        }
+
+        return match ($this->type) {
+            PayloadType::Speedscope => ($metadata['profile_type'] ?? null) === 'sampled' ? self::SAMPLES : null,
+            PayloadType::SPX => isset($metadata['sampling_period']) ? self::SAMPLED_CALLS : null,
+            PayloadType::Phpspy, PayloadType::Collapsed, PayloadType::Sentry => self::SAMPLES,
+            default => null,
+        };
+    }
+
+    /**
+     * @return array<non-empty-string, mixed> The type and {@see ProfileData}, what the profile measures
+     *         ({@see self::measures()}), and the {@see self::SENTRY_KEYS} of a Sentry profile.
      */
     public function toArray(): array
     {
         $profile = $this->getProfile();
+        $sentry = $this->type === PayloadType::Sentry ? \array_intersect_key($profile->metadata, self::SENTRY_KEYS) : [];
 
-        return ['type' => $this->type->value] + $profile->jsonSerialize() + ($this->type === PayloadType::Sentry
-            ? \array_intersect_key($profile->metadata, self::SENTRY_KEYS)
-            : []);
+        return ['type' => $this->type->value] + $profile->jsonSerialize() + $sentry + $this->measures();
     }
 
     /**
@@ -107,5 +148,67 @@ final class Payload implements \JsonSerializable
     public function jsonSerialize(): array
     {
         return $this->toArray();
+    }
+
+    /**
+     * What the profile measures, for the web UI: `metrics`, the measured ones of `wt`, `cpu`, `mu` and `pmu`;
+     * `sampled` when `ct` counts samples, with their number in `samples` and the sampling period in `period_ns`
+     * when known; `count_type` when `ct` counts neither calls nor samples.
+     *
+     * @return array<non-empty-string, mixed>
+     */
+    private function measures(): array
+    {
+        $profile = $this->getProfile();
+        $measures = [];
+
+        $metrics = [];
+        foreach (Metric::measured($profile->peaks) as $metric) {
+            $metric === Metric::Count or $metrics[] = $metric->value;
+        }
+        $metrics === [] or $measures['metrics'] = $metrics;
+
+        $countType = $this->countType();
+        if ($countType !== self::SAMPLES) {
+            $countType === null or $measures['count_type'] = $countType;
+            return $measures;
+        }
+
+        $measures['sampled'] = true;
+        // The root sums the samples; a pprof profile without a count column counts its sample records, not samples
+        $counted = $this->type !== PayloadType::Pprof || isset($profile->metadata['count_type']);
+        $counted && $profile->peaks->ct > 0 and $measures['samples'] = $profile->peaks->ct;
+        $period = $this->periodNs();
+        $period === null or $measures['period_ns'] = $period;
+
+        return $measures;
+    }
+
+    /**
+     * The sampling period in nanoseconds: the `period` the readers keep is in seconds, a pprof one in the unit
+     * of its `period_type`, which a heap profile gives in bytes.
+     *
+     * @return positive-int|null
+     */
+    private function periodNs(): ?int
+    {
+        $metadata = $this->getProfile()->metadata;
+        /** @var mixed $period */
+        $period = $metadata['period'] ?? null;
+        if (!\is_int($period) && !\is_float($period) || !\is_finite((float) $period) || $period <= 0) {
+            return null;
+        }
+
+        if ($this->type === PayloadType::Pprof) {
+            /** @var mixed $periodType */
+            $periodType = $metadata['period_type'] ?? null;
+            $parts = \is_string($periodType) ? \explode('/', $periodType) : [];
+            $scale = self::PPROF_PERIOD_UNITS[\end($parts)] ?? null;
+        } else {
+            $scale = 1e9;
+        }
+
+        $ns = $scale === null ? 0.0 : \round((float) $period * $scale);
+        return $ns >= 1 && $ns < \PHP_INT_MAX ? \max(1, (int) $ns) : null;
     }
 }

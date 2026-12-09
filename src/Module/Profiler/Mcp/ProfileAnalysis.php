@@ -7,7 +7,6 @@ namespace Buggregator\Trap\Module\Profiler\Mcp;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
 use Buggregator\Trap\Module\Profiler\Frame\Payload;
-use Buggregator\Trap\Module\Profiler\Frontend\Mapper;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\TopFunctions\Func;
 use Buggregator\Trap\Module\Profiler\Struct\Edge;
 use Buggregator\Trap\Module\Profiler\Struct\Metric;
@@ -80,7 +79,7 @@ final class ProfileAnalysis
         private readonly ?\Closure $nodeBudget = null,
     ) {
         $this->profile = $payload->getProfile();
-        $this->countType = Mapper::countType($payload) ?? 'calls';
+        $this->countType = $payload->countType() ?? 'calls';
         $this->metrics = Metric::measured($this->profile->peaks);
         $this->timeSlices = $timeSlices ?? static fn(): TimeSlice => new TimeSlice();
     }
