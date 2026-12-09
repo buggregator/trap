@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.46.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.47.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -84,6 +84,8 @@ sessions and steps through the ones Trap drives, and its setup guide shows the d
 
 The UI has pages for features of the Buggregator Server that Trap has not: metrics, the mock server, updates.
 They show no data, and the menu of the mock server stays while HTTP dumps are on: hide it in Settings › Menu.
+The Rules tab of the SMTP section, also opened by the «Make rule from this mail» button of an email, says the
+server has no SMTP rules.
 Other features of the server stay hidden, as Trap answers 404 to their endpoints: the Broadcast page, the «Send to
 inbox» button of an email (Settings › Email relay says the server can't send email), sign-in and the audit log.
 

@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/smtp-talk-Cgewykpd.js","assets/@vue-DLd-m4R2.js","assets/index-HkI3g8yV.js","assets/index-BVmmRiDe.css","assets/smtp-talk-DjAjztuk.css"])))=>i.map(i=>d[i]);
+import{_ as o}from"./index-HkI3g8yV.js";import{W as t}from"./@vue-DLd-m4R2.js";const e=t(()=>o(()=>import("./smtp-talk-Cgewykpd.js"),__vite__mapDeps([0,1,2,3,4])));export{e as S};

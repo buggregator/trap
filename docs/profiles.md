@@ -7,6 +7,9 @@ and of the [Blackfire probe](blackfire.md) in place of its agent, and shows them
 To profile your own code, see [Profiling code](profiling.md). Xdebug function traces, every call with its
 arguments, are a separate kind: see [Xdebug traces](xdebug-traces.md).
 
+The web UI names the format of a profile and the file it was read from, and its views offer only the metrics whose
+peaks are not zero: a profile without CPU time or memory doesn't show them.
+
 ## Endpoints
 
 Trap receives profiles on any of its ports:
