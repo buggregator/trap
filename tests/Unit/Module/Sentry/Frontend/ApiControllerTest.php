@@ -11,9 +11,12 @@ use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceView;
 use Buggregator\Trap\Module\Sentry\Frontend\ApiController;
 use Buggregator\Trap\Module\Sentry\Frontend\ClearController;
+use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
+use Buggregator\Trap\Module\Tracing\Http\OtlpTrap\JsonTracesDecoder;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Feedback;
@@ -27,6 +30,7 @@ use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Lifecycle\BeforeTest;
 use Testo\Test;
 
@@ -226,6 +230,36 @@ final class ApiControllerTest
         ]);
         Assert::numeric($all['n_plus_one'][0]['total_ms'])->between(4.99, 5.01);
         Assert::same($other['n_plus_one'], []);
+    }
+
+    /**
+     * A real OTel trace of a page that loads the posts of each author and the comments of each post, five levels
+     * under a second server span nested in the root one.
+     */
+    #[DataSet([false], 'in one batch')]
+    #[DataSet([true], 'server spans in the last batch')]
+    public function testTraceTellsRepeatedQueriesOfOpenTelemetryRequest(bool $serverSpansLast): void
+    {
+        $mapper = new TelemetryMapper($this->telemetry);
+        $json = (string) \file_get_contents(Info::TRAP_ROOT . '/tests/Stub/otlp-n-plus-one.json');
+        foreach (self::otlpBatches($json, $serverSpansLast) as $batch) {
+            $mapper->map((new JsonTracesDecoder())->decode($batch, new \DateTimeImmutable()));
+        }
+
+        $result = $this->api->trace('62dd1091b3b27f6bcad15ac76059212d');
+
+        Assert::same(\array_map(
+            static fn(array $finding): array => [$finding['count'], $finding['total_ms']],
+            $result['n_plus_one'],
+        ), [[20, 7.879], [5, 1.761]]);
+        Assert::same(\array_unique(\array_column($result['n_plus_one'], 'transaction_id')), [$result['transaction']['id']]);
+        Assert::same(\array_column($result['n_plus_one'], 'query'), [
+            'SELECT "comment"."id" AS "c0", "comment"."author" AS "c1", "comment"."body" AS "c2", "comment"."post_id" AS "c3" FROM "comments" AS "comment" WHERE "comment"."post_id" = ? ORDER BY "comment"."id" ASC',
+            'SELECT "post"."id" AS "c0", "post"."title" AS "c1", "post"."author_id" AS "c2" FROM "posts" AS "post" WHERE "post"."author_id" = ?',
+        ]);
+        Assert::same($result['n_plus_one'][1]['span_ids'], [
+            '83579d2dd81d364a', '038790f14ff51076', 'f7f1a9cc8692a6cf', 'e740ecfaeb30a69a', '44a8b7a250b809e1',
+        ]);
     }
 
     public function testUnknownTraceIsNotFound(): void
@@ -478,6 +512,30 @@ final class ApiControllerTest
 
         $this->clear()->clear();
         Assert::same($this->api->feedback()['data'], []);
+    }
+
+    /**
+     * @return list<string> The OTLP JSON documents to send, in order.
+     */
+    private static function otlpBatches(string $json, bool $serverSpansLast): array
+    {
+        if (!$serverSpansLast) {
+            return [$json];
+        }
+
+        /** @var array{resourceSpans: list<array{scopeSpans: list<array{spans: list<array{kind: int}>}>}>} $doc */
+        $doc = \json_decode($json, true, flags: \JSON_THROW_ON_ERROR);
+        $spans = $doc['resourceSpans'][0]['scopeSpans'][0]['spans'];
+        $batches = [];
+        foreach ([false, true] as $server) {
+            $doc['resourceSpans'][0]['scopeSpans'][0]['spans'] = \array_values(\array_filter(
+                $spans,
+                static fn(array $span): bool => ($span['kind'] === 2) === $server,
+            ));
+            $batches[] = \json_encode($doc, \JSON_THROW_ON_ERROR);
+        }
+
+        return $batches;
     }
 
     private function fillFeedback(): void
