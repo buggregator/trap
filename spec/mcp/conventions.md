@@ -99,7 +99,8 @@ of the server:
 
 - The old name is not listed by `tools/list`: an agent sees the new tools only. It is callable: code written for it
   goes on working.
-- The old route takes the old arguments and returns the old output, whatever the new tool changed.
+- The old route takes the old arguments and returns the old output, whatever the new tool changed. Its errors name
+  the old arguments too: a caller that retried with a new name would be refused.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`. A server SHOULD log the
   first call of each old name in a run.
 - Once removed, a call of the old name gets an error that names the new one, not an unknown tool.

@@ -1,0 +1,22 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_delete.input.json",
+    "title": "event_delete input",
+    "type": "object",
+    "properties": {
+        "uuid": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The UUID of one event."
+        },
+        "uuids": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "The UUIDs of several events, instead of `uuid`."
+        }
+    },
+    "oneOf": [{"required": ["uuid"]}, {"required": ["uuids"]}],
+    "additionalProperties": false
+}

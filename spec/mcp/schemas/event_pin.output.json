@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_pin.output.json",
+    "title": "event_pin output",
+    "type": "object",
+    "properties": {
+        "uuid": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The UUID the event is stored under."
+        },
+        "is_pinned": {
+            "type": "boolean",
+            "description": "Whether the event is pinned now."
+        }
+    },
+    "required": ["uuid", "is_pinned"]
+}
