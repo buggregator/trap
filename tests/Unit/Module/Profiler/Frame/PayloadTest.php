@@ -36,6 +36,9 @@ final class PayloadTest
     /** What `ct` counts and how the samples were taken. */
     private const SAMPLING = ['sampled' => true, 'samples' => true, 'period_ns' => true, 'count_type' => true];
 
+    /** What the profile measures, see {@see Payload::toArray()}. */
+    private const MEASURES = self::SAMPLING + ['metrics' => true];
+
     public function testSentryProfileTellsWhatItSampledThroughTheFrame(): void
     {
         $frame = self::frame(Type::Sentry);
@@ -46,6 +49,81 @@ final class PayloadTest
         Assert::same(\array_intersect_key($data, self::SENTRY), self::SENTRY);
         Assert::same(\array_intersect_key($restored, self::SENTRY), self::SENTRY);
         Assert::false(\array_key_exists('exporter', $data));
+    }
+
+    public function testProfileTellsWhatItMeasuresThroughTheFrame(): void
+    {
+        // A remote sender sends the frame on to another Trap, which shows it in its web UI and console
+        $stacks = new StacksProfileBuilder();
+        $cpu = new PprofProfile();
+        $cpu->period = 10_000_000;
+        $cpu->periodType = ['cpu', 'nanoseconds'];
+        $cpu->sample([$cpu->frame('foo'), $cpu->frame('main')], [2, 20_000_000]);
+        $heap = new PprofProfile([['inuse_objects', 'count'], ['inuse_space', 'bytes']]);
+        $heap->sample([$heap->frame('foo'), $heap->frame('main')], [3, 512]);
+        $uncounted = new PprofProfile([['cpu', 'nanoseconds']]);
+        $uncounted->period = 10;
+        $uncounted->periodType = ['cpu', 'ms'];
+        $uncounted->sample([$uncounted->frame('main')], [20_000_000]);
+        $spx = Metadata::fromJson('{"enabled_metrics": ["wt"], "called_function_count": 2, "recorded_call_count": 2}');
+        $trace = "[events]\n0 1 0\n1 1 1000\n1 0 2000\n0 0 3000\n[functions]\nmain\nfoo\n";
+        $payloads = [
+            'phpspy' => self::payload(Type::Phpspy, $stacks->phpspy("0 foo /app/a.php:1\n1 <main> /app/a.php:2\n\n", period: 0.01)),
+            'collapsed' => self::payload(Type::Collapsed, $stacks->collapsed("<main>;foo 1\n<main> 2\n")),
+            'speedscope' => self::payload(Type::Speedscope, (new SpeedscopeProfileBuilder())->createProfile([
+                'shared' => ['frames' => [['name' => 'main']]],
+                'profiles' => [['type' => 'sampled', 'unit' => 'milliseconds', 'samples' => [[0]], 'weights' => [10]]],
+            ], period: 0.01)),
+            'pprof cpu' => self::payload(Type::Pprof, self::pprof($cpu)),
+            'pprof heap' => self::payload(Type::Pprof, self::pprof($heap)),
+            'pprof without counts' => self::payload(Type::Pprof, self::pprof($uncounted)),
+            'spx sampled' => self::payload(Type::SPX, (new SpxProfileBuilder())->createProfile($spx, [(string) \gzencode($trace)], samplingPeriod: 100)),
+            'spx' => self::payload(Type::SPX, (new SpxProfileBuilder())->createProfile($spx, [(string) \gzencode($trace)])),
+            'speedscope evented' => self::payload(Type::Speedscope, (new SpeedscopeProfileBuilder())->createProfile([
+                'shared' => ['frames' => [['name' => 'main']]],
+                'profiles' => [['type' => 'evented', 'unit' => 'milliseconds', 'startValue' => 0, 'endValue' => 5, 'events' => [
+                    ['type' => 'O', 'frame' => 0, 'at' => 0],
+                    ['type' => 'C', 'frame' => 0, 'at' => 5],
+                ]]],
+            ])),
+            'sentry' => self::frame(Type::Sentry)->payload,
+            'xhprof' => self::payload(Type::XHProf, (new XHProfProfileBuilder())->createProfile(calls: [
+                'main()' => ['ct' => 1, 'wt' => 100, 'cpu' => 90, 'mu' => 2048, 'pmu' => 4096],
+            ])),
+        ];
+
+        $sent = [];
+        $received = [];
+        foreach ($payloads as $name => $payload) {
+            $frame = new Frame($payload);
+            $restored = Frame::fromString((string) $frame, $frame->time)->payload;
+            $sent[$name] = [$payload->countType(), \array_intersect_key($payload->toArray(), self::MEASURES)];
+            $received[$name] = [$restored->countType(), \array_intersect_key($restored->toArray(), self::MEASURES)];
+        }
+
+        Assert::same($received, $sent);
+    }
+
+    public function testFrameWithoutWhatItMeasuresCountsByItsType(): void
+    {
+        // A Trap of an older version sends neither the fields nor the metadata they come from
+        $peaks = ['ct' => 2, 'wt' => 0, 'cpu' => 0, 'mu' => 0, 'pmu' => 0];
+        $phpspy = Payload::fromArray(['type' => Type::Phpspy->value, 'date' => 0, 'tags' => [], 'peaks' => $peaks]);
+        $pprof = Payload::fromArray(['type' => Type::Pprof->value, 'date' => 0, 'tags' => [], 'peaks' => $peaks, 'count_type' => 'inuse_objects']);
+        $xhprof = Payload::fromArray(['type' => Type::XHProf->value, 'date' => 0, 'tags' => [], 'peaks' => $peaks]);
+
+        Assert::same([$phpspy->countType(), $pprof->countType(), $xhprof->countType()], [Payload::SAMPLES, 'inuse_objects', null]);
+        Assert::same(\array_intersect_key($phpspy->toArray(), self::MEASURES), ['sampled' => true, 'samples' => 2]);
+    }
+
+    public function testFrameDropsWhatItCantMeasure(): void
+    {
+        $data = ['type' => Type::XHProf->value, 'date' => 0, 'tags' => [], 'peaks' => ['ct' => 2, 'wt' => 5, 'cpu' => 0, 'mu' => 0, 'pmu' => 0]];
+
+        $payload = Payload::fromArray($data + ['sampled' => 'yes', 'samples' => -1, 'count_type' => '', 'metrics' => ['bogus']]);
+
+        Assert::null($payload->countType());
+        Assert::same(\array_intersect_key($payload->toArray(), self::MEASURES), ['metrics' => ['wt']]);
     }
 
     public function testOtherProfileKeepsTheSentryFieldsOut(): void
