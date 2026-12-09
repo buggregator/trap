@@ -51,13 +51,14 @@ an origin: it can't call the UI API.
   A `br` body cut short can't be told from a whole one: ext-brotli doesn't report it, and the decoded part is kept.
 - An event keeps the first 128 KiB of a body, and the feed of the web UI gets the first 32 KiB; a longer body is
   cut there, with `request.body_truncated` set to `true` and the size of the whole body in `request.body_size`. The
-  body the web UI shows, its cURL copy and its raw request then carry only that start of the body, and the size on a
-  card of the feed is the size of the cut body. The console prints the first 256 bytes. A cut doesn't split a UTF-8
-  character.
+  web UI shows the whole size with «cut» on the card of the feed and says where the body is cut; its cURL copy and
+  raw request carry only that start of the body and open with a comment line that says so. The console prints the
+  first 256 bytes. A cut doesn't split a UTF-8 character.
 - The fields of a form, url-encoded or multipart, go to `request.post` with `request.body` left empty, under the
   same limits: their names and values together, in their order, up to 128 KiB in the event and 32 KiB in the feed,
   and 1000 fields at most, nested ones included. The value at the limit keeps its start, the fields after it are
-  dropped, and `request.post_truncated` is `true`. Uploaded files are kept whole. A url-encoded body over 4 MB is
+  dropped, and `request.post_truncated` is `true`; the web UI then says the form fields are cut, as it says for
+  `request.files_truncated` that the file list is. Uploaded files are kept whole. A url-encoded body over 4 MB is
   not parsed: it stays in `request.body`, cut as any other body, and `request.post` is empty.
 - A body sent with `Transfer-Encoding: chunked` is dumped decoded, with `Content-Length` in place of `Transfer-Encoding`;
   `Transfer-Encoding` wins over a `Content-Length` sent with it. Before `chunked` it may list `gzip`, `x-gzip` and

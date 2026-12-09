@@ -162,9 +162,9 @@ limit gets `413`.
 `Transfer-Encoding` may list `gzip`, `x-gzip`, `deflate` (ext-zlib) before `chunked`; another transfer coding gets
 `501`, and one that doesn't end with `chunked` gets `400`. An event keeps the first 128 KiB of a body, the web UI's
 feed the first 32 KiB: a cut body has `request.body_truncated` and the whole size in `request.body_size`, and the
-body the UI shows, its cURL copy, its raw request and the size on a feed card hold only that start. A url-encoded or
-multipart form leaves `request.body` empty and puts its fields in `request.post` under the same limits for names and
-values together and 1000 fields at most: the field at the limit is cut, the later ones dropped, with
+UI marks the card «cut» with the whole size; its cURL copy and raw request hold only that start, opened by a comment
+line that says so. A url-encoded or multipart form leaves `request.body` empty and puts its fields in
+`request.post` under the same limits for names and values together and 1000 fields at most: the field at the limit is cut, the later ones dropped, with
 `request.post_truncated`; a url-encoded body over 4 MB stays an unparsed `request.body`, cut as any body, with an
 empty `request.post`. Uploaded files are kept whole; `request.files` lists the first 20, each name and media type cut
 to 1 KiB, with `request.files_truncated` when any of it is cut. A cut doesn't split a UTF-8 character.

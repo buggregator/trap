@@ -172,7 +172,8 @@ curl -s 'http://localhost:6060/debug/pprof/profile?seconds=10' \
   as those of `profile_top`, sum all the calls of a function, so a callee may show more than its caller on the path.
 - A sampled profile counts samples, not calls: a function absent from it took less than the period.
 - After the fix, profile the same input again and compare the `peaks` of the two summaries; the web UI compares two
-  profiles side by side for the user.
+  profiles side by side for the user. It names the format and the file of a profile and offers only the metrics
+  whose peaks are not zero.
 
 ## Trace the calls
 
