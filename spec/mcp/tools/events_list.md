@@ -63,7 +63,7 @@ checks no events. A client takes it before it runs the code it watches, then rea
 3. `events_wait` with `{"since": "5f3a9c1e:12", "type": "smtp"}`, or `events_list` with the same `since`.
 
 `limit: 0` takes no other argument: a filter, `since` or `include` with it fails the call with `-32602`, as it would
-change nothing.
+change nothing. An argument sent as `null` counts as not sent.
 
 ## Order
 

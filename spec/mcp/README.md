@@ -15,7 +15,11 @@ A server is Trap or Buggregator Server; a client is code or an agent that calls 
 | [tools/README.md](tools/README.md)             | The tools of the contract, their old names, what is specified so far |
 | [tools/event_filter.md](tools/event_filter.md) | The filter of `events_list`, `events_wait` and `events_clear`        |
 | [tools/events_list.md](tools/events_list.md)   | `events_list`                                                        |
+| [tools/events_wait.md](tools/events_wait.md)   | `events_wait`                                                        |
 | [tools/event_get.md](tools/event_get.md)       | `event_get`                                                          |
+| [tools/event_delete.md](tools/event_delete.md) | `event_delete`                                                       |
+| [tools/events_clear.md](tools/events_clear.md) | `events_clear`                                                       |
+| [tools/event_pin.md](tools/event_pin.md)       | `event_pin`                                                          |
 | [schemas/](schemas/)                           | JSON Schema of the input and the output of each specified tool       |
 
 ## Scope

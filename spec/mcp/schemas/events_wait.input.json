@@ -1,0 +1,47 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_wait.input.json",
+    "title": "events_wait input",
+    "type": "object",
+    "allOf": [{"$ref": "event_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The `cursor` to wait from: the events changed after it count, the ones before the call too. Only the events changed after the call starts when omitted or empty."
+        },
+        "type": true,
+        "project": true,
+        "from": true,
+        "to": true,
+        "search": true,
+        "regex": true,
+        "where": true,
+        "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 1,
+            "description": "The number of matching events to wait for; the most events to return."
+        },
+        "timeout": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 30,
+            "description": "Seconds to wait at most."
+        },
+        "include": {
+            "enum": ["summary", "text"],
+            "default": "summary",
+            "description": "`text` adds the text of each event, as `event_get` gives it, cut to `max_length`."
+        },
+        "max_length": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 50000,
+            "default": 2000,
+            "description": "`include: text` only: the length to cut the text of each event at."
+        }
+    },
+    "unevaluatedProperties": false
+}

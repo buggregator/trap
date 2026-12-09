@@ -1,0 +1,20 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_pin.input.json",
+    "title": "event_pin input",
+    "type": "object",
+    "properties": {
+        "uuid": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The UUID of the event."
+        },
+        "pinned": {
+            "type": "boolean",
+            "default": true,
+            "description": "`false` unpins the event."
+        }
+    },
+    "required": ["uuid"],
+    "additionalProperties": false
+}
