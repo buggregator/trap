@@ -28,7 +28,7 @@ final class DeleteEventTest
         $trap->store->listen($listener);
         $id = $records[1]->event->uuid;
 
-        $result = $trap->get(DeleteEvent::class)->call(['id' => $id]);
+        $result = $trap->get(DeleteEvent::class)->call(['uuid' => $id]);
 
         Assert::same($result, ['deleted' => 1]);
         Assert::null($trap->store->record($id));
@@ -42,7 +42,7 @@ final class DeleteEventTest
         $first = $records[0]->event->uuid;
         $last = $records[2]->event->uuid;
 
-        $result = $trap->get(DeleteEvent::class)->call(['ids' => [$first, 'nope', $last, $first]]);
+        $result = $trap->get(DeleteEvent::class)->call(['uuids' => [$first, 'nope', $last, $first]]);
 
         Assert::same($result, ['deleted' => 2, 'not_found' => ['nope']]);
         Assert::same(\array_keys(\iterator_to_array($trap->store)), [$records[1]->event->uuid]);
@@ -54,7 +54,7 @@ final class DeleteEventTest
         $trap->store->add(new Event('a', 'monolog', [], 1.0, replaceKey: 'k'));
         $trap->store->add(new Event('b', 'monolog', [], 2.0, replaceKey: 'k'));
 
-        $result = $trap->get(DeleteEvent::class)->call(['ids' => ['a', 'b']]);
+        $result = $trap->get(DeleteEvent::class)->call(['uuids' => ['a', 'b']]);
 
         Assert::same($result, ['deleted' => 1]);
         Assert::count($trap->store, 0);
@@ -65,9 +65,9 @@ final class DeleteEventTest
         [$trap] = self::trap();
 
         Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('No event with ID `nope`: it may have been deleted before or pushed out by newer events. Call `list_events` for the current IDs.');
+            ->withMessage('No event with UUID `nope`: it may have been deleted before or pushed out by newer events. Call `events_list` for the current UUIDs.');
 
-        $trap->get(DeleteEvent::class)->call(['id' => 'nope']);
+        $trap->get(DeleteEvent::class)->call(['uuid' => 'nope']);
     }
 
     public function testDeletedIdFailsAndDeletesNothingMore(): void
@@ -75,26 +75,27 @@ final class DeleteEventTest
         [$trap, $records] = self::trap();
         $tool = $trap->get(DeleteEvent::class);
         $id = $records[0]->event->uuid;
-        $tool->call(['id' => $id]);
+        $tool->call(['uuid' => $id]);
 
         try {
-            $tool->call(['ids' => [$id, 'nope']]);
+            $tool->call(['uuids' => [$id, 'nope']]);
             Assert::fail('The call must fail.');
         } catch (\InvalidArgumentException $e) {
-            Assert::string($e->getMessage())->startsWith('None of the IDs is of a stored event: they may have been deleted');
+            Assert::string($e->getMessage())->startsWith('None of the UUIDs is of a stored event: they may have been deleted');
         }
 
         Assert::count($trap->store, 2);
     }
 
-    #[DataSet([[], 'Pass either `id`'], 'nothing')]
-    #[DataSet([['id' => 'a', 'ids' => ['b']], 'Pass either `id`'], 'both')]
-    #[DataSet([['id' => ''], '`id` must be a non-empty string.'], 'empty id')]
-    #[DataSet([['id' => 42], '`id` must be a non-empty string.'], 'number id')]
-    #[DataSet([['ids' => []], '`ids` must be a list of 1 to 200 non-empty strings.'], 'no ids')]
-    #[DataSet([['ids' => ['a', '']], '`ids` must be a list of 1 to 200 non-empty strings.'], 'empty item')]
-    #[DataSet([['ids' => 'a'], '`ids` must be a list of 1 to 200 non-empty strings.'], 'string ids')]
-    #[DataSet([['ids' => ['x' => 'a']], '`ids` must be a list of 1 to 200 non-empty strings.'], 'object ids')]
+    #[DataSet([[], 'Pass either `uuid`'], 'nothing')]
+    #[DataSet([['uuid' => 'a', 'uuids' => ['b']], 'Pass either `uuid`'], 'both')]
+    #[DataSet([['id' => 'a'], 'Pass either `uuid`'], 'old name')]
+    #[DataSet([['uuid' => ''], '`uuid` must be a non-empty string.'], 'empty uuid')]
+    #[DataSet([['uuid' => 42], '`uuid` must be a non-empty string.'], 'number uuid')]
+    #[DataSet([['uuids' => []], '`uuids` must be a list of 1 to 200 non-empty strings.'], 'no uuids')]
+    #[DataSet([['uuids' => ['a', '']], '`uuids` must be a list of 1 to 200 non-empty strings.'], 'empty item')]
+    #[DataSet([['uuids' => 'a'], '`uuids` must be a list of 1 to 200 non-empty strings.'], 'string uuids')]
+    #[DataSet([['uuids' => ['x' => 'a']], '`uuids` must be a list of 1 to 200 non-empty strings.'], 'object uuids')]
     public function testMalformedArgumentsDeleteNothing(array $arguments, string $message): void
     {
         [$trap] = self::trap();
@@ -115,7 +116,7 @@ final class DeleteEventTest
 
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining('1 to 200');
 
-        $trap->get(DeleteEvent::class)->call(['ids' => \array_map(\strval(...), \range(1, DeleteEvent::MAX_IDS + 1))]);
+        $trap->get(DeleteEvent::class)->call(['uuids' => \array_map(\strval(...), \range(1, DeleteEvent::MAX_IDS + 1))]);
     }
 
     #[DataSet([false], 'all found')]
@@ -125,27 +126,29 @@ final class DeleteEventTest
         [$trap, $records] = self::trap();
         $tool = $trap->get(DeleteEvent::class);
 
-        $result = $tool->call(['ids' => [$records[0]->event->uuid, ...($missing ? ['nope'] : [])]]);
+        $result = $tool->call(['uuids' => [$records[0]->event->uuid, ...($missing ? ['nope'] : [])]]);
 
         Assert::same(JsonSchema::errors($result, (array) $tool->outputSchema()), []);
     }
 
     public function testIsListedAsDestructiveAndIdempotent(): void
     {
-        $tool = (new Trap())->get(Tools::class)->get('delete_event');
+        $tool = (new Trap())->get(Tools::class)->get('event_delete');
 
         Assert::instanceOf($tool, DeleteEvent::class);
         Assert::same($tool->title(), 'Delete event');
+        Assert::same($tool->oldRoute()->name, 'delete_event');
+        Assert::same($tool->oldRoute()->arguments, ['id' => 'uuid', 'ids' => 'uuids']);
         Assert::string($tool->description())
-            ->contains('up to ' . DeleteEvent::MAX_IDS . ' with `ids`')
-            ->contains('use `clear_events`');
+            ->contains('up to ' . DeleteEvent::MAX_IDS . ' with `uuids`')
+            ->contains('use `events_clear`');
         Assert::same($tool->annotations(), [
             'readOnlyHint' => false,
             'destructiveHint' => true,
             'idempotentHint' => true,
             'openWorldHint' => false,
         ]);
-        Assert::same(\array_keys($tool->inputSchema()['properties']), ['id', 'ids']);
+        Assert::same(\array_keys($tool->inputSchema()['properties']), ['uuid', 'uuids']);
     }
 
     /**

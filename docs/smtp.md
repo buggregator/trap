@@ -54,7 +54,7 @@ a delivery report (`message/delivery-status`, `message/disposition-notification`
   their answers; a cancelled one is struck out. The invite is the first event of the first calendar version, or of the
   first calendar attachment (`text/calendar`, `application/ics` or a `.ics` name) when there is no such version.
 - The console prints each version as a body named by its kind, `Body 2 Apple Watch`, and the invite in an `Invite`
-  section in place of the calendar text it is read from, with the times in the zone of the event. `get_event` of the
+  section in place of the calendar text it is read from, with the times in the zone of the event. `event_get` of the
   [MCP server](mcp.md) shows the same text.
 
 In the event of the web UI API the versions are the `parts` of the payload, in the order of the email, and the
@@ -106,7 +106,7 @@ MAILER_DSN=smtp://john:secret@127.0.0.1:1025
 
 The credentials hold for every email of the SMTP session and show with each of them:
 
-- in the console and in `get_event` of the [MCP server](mcp.md), as `AUTH` (the mechanism), `USERNAME` and
+- in the console and in `event_get` of the [MCP server](mcp.md), as `AUTH` (the mechanism), `USERNAME` and
   `PASSWORD` in the `Protocol` table, plus `AUTHZID` when a `PLAIN` client acts for another user;
 - in the event of the web UI API, as the `auth` field of the payload:
   `{"mechanism": "LOGIN", "username": "john", "password": "secret", "authzid": null}`, or `null` for an email sent

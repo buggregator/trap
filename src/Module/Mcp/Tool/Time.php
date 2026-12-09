@@ -17,6 +17,9 @@ final class Time
     /** Seconds of the longest duration: 100 years of 365.25 days. */
     private const MAX_DURATION = 3_155_760_000.0;
 
+    /** The last second of the year 9999, in Unix seconds. */
+    private const MAX_TIMESTAMP = 253_402_300_799;
+
     /**
      * The pattern keeps out the words the date parser takes, such as `tomorrow`; its four-digit year keeps the
      * microseconds of any time it matches within an integer.
@@ -56,18 +59,20 @@ final class Time
     public static function schema(string $description): array
     {
         return [
-            'type' => 'string',
-            'description' => $description . ' ISO 8601 such as `2026-11-16T10:00:00Z` (UTC without an offset), '
+            'type' => ['string', 'number'],
+            'description' => $description . ' A `timestamp` of an event, Unix seconds as a number, which is that '
+                . 'exact moment; ISO 8601 such as `2026-11-16T10:00:00Z` (UTC without an offset), '
                 . 'which spans its last written unit, as a date the whole day; or a duration back from now: '
                 . '`30s`, `5m`, `2h`, `1d`, `1w`, the unit in lower case.',
         ];
     }
 
     /**
-     * Reads a time argument: ISO 8601, or a duration back from now as `30s`, `5m`, `2h`, `1d`, `1w`.
+     * Reads a time argument: a timestamp, ISO 8601, or a duration back from now as `30s`, `5m`, `2h`, `1d`, `1w`.
      *
-     * An ISO 8601 time stands for the whole span of its last written unit: `2026-11-16` for the day,
-     * `10:00` for the minute, `10:00:00.737` for the millisecond.
+     * A timestamp, Unix seconds as a JSON number, is an exact moment: the `timestamp` of an event passed back takes
+     * that event in. An ISO 8601 time stands for the whole span of its last written unit: `2026-11-16` for the day,
+     * `10:00` for the minute, `10:00:00.737` for the millisecond. A string of digits is no timestamp.
      *
      * @param array<array-key, mixed> $arguments
      * @param float $now Unix time in seconds the durations count back from.
@@ -85,7 +90,21 @@ final class Time
             return null;
         }
 
-        \is_string($value) or throw new \InvalidArgumentException("`$name` must be a string.");
+        if (\is_int($value) || \is_float($value)) {
+            // Microseconds of a later one may not fit an integer
+            \is_finite((float) $value) && $value >= 0 && $value <= self::MAX_TIMESTAMP
+                or throw new \InvalidArgumentException(\sprintf(
+                    '`%s` must be a timestamp from 0 to %d, in Unix seconds.',
+                    $name,
+                    self::MAX_TIMESTAMP,
+                ));
+
+            return self::micros((float) $value);
+        }
+
+        \is_string($value) or throw new \InvalidArgumentException(
+            "`$name` must be a timestamp in Unix seconds, or a string.",
+        );
         $value = \trim($value);
 
         // Lower case only: `M` reads as months as often as minutes
@@ -122,8 +141,8 @@ final class Time
         }
 
         throw new \InvalidArgumentException(\sprintf(
-            '`%s` must be ISO 8601, such as `2026-11-16T10:00:00Z`, or a duration back from now, such as '
-            . '`30s`, `5m`, `2h`, `1d` (the unit in lower case); got `%s`.',
+            '`%s` must be a timestamp in Unix seconds as a number, ISO 8601, such as `2026-11-16T10:00:00Z`, or '
+            . 'a duration back from now, such as `30s`, `5m`, `2h`, `1d` (the unit in lower case); got `%s`.',
             $name,
             $value,
         ));

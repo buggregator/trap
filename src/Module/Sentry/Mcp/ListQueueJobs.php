@@ -54,7 +54,7 @@ final class ListQueueJobs implements Tool
             . 'finished first. A job is the attempts of one `messaging.message.id` in one project and consumer; '
             . 'each has its status, attempts, failures, the time the message waited in the queue (`latency_ms`) and the duration of its '
             . 'last attempt, the transaction that queued it, and its latest attempts with their trace IDs for '
-            . '`get_trace` and their errors with IDs for `get_event`. A job fails when its last attempt fails: '
+            . '`get_trace` and their errors with UUIDs for `event_get`. A job fails when its last attempt fails: '
             . 'whether the worker retries it is not sent. Narrow by `project`, `queue`, `job`, `status`, the end '
             . 'of the last attempt (`from`, `to`) or one job `id`.';
     }
@@ -162,7 +162,7 @@ final class ListQueueJobs implements Tool
                                             'items' => [
                                                 'type' => 'object',
                                                 'properties' => [
-                                                    'uuid' => $string + ['description' => 'The ID for `get_event`.'],
+                                                    'uuid' => $string + ['description' => 'The UUID for `event_get`.'],
                                                     'type' => $string,
                                                     'value' => $string,
                                                 ],

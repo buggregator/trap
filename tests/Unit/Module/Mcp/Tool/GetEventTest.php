@@ -22,7 +22,7 @@ final class GetEventTest
         $trap = new Trap();
         $record = $trap->add(Trap::dump(['order' => 'get-event'], ['project' => 'shop']));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)
             ->startsWith("var-dump event {$record->event->uuid} at 2023-11-14T22:13:20.500+00:00, project shop\n"
@@ -37,7 +37,7 @@ final class GetEventTest
         $record = $trap->add(Trap::log('health', context: ['replace_key' => 'health']));
         $trap->store->pin($record->event->uuid);
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)->contains(', updated in place by replace key `health`, pinned' . "\n");
     }
@@ -47,7 +47,7 @@ final class GetEventTest
         $trap = new Trap();
         $record = $trap->add(Trap::log('health', context: ['replace_key' => "a\nb`c"]));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)->contains(', updated in place by replace key `a b c`' . "\n");
     }
@@ -57,7 +57,7 @@ final class GetEventTest
         $trap = new Trap();
         $record = $trap->add(Trap::dump(\str_repeat('long ', 100)));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid, 'max_length' => 120]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid, 'max_length' => 120]);
 
         [$kept, $notice] = \explode("\n\n[Truncated: ", $text);
         Assert::same(\mb_strlen($kept), 120);
@@ -72,8 +72,8 @@ final class GetEventTest
         $header = "scripted event long at 1970-01-01T00:00:01.000+00:00, project default\nscripted\n\n";
         $length = \strlen($header) + 200_000;
 
-        $first = $tool->call(['id' => 'long', 'max_length' => 1_000]);
-        $second = $tool->call(['id' => 'long']);
+        $first = $tool->call(['uuid' => 'long', 'max_length' => 1_000]);
+        $second = $tool->call(['uuid' => 'long']);
 
         Assert::same(
             $first,
@@ -89,9 +89,9 @@ final class GetEventTest
         $trap = Trap::scripted();
         $trap->store->add(ScriptedView::event('long', \str_repeat('x', 200_000)));
         $tool = $trap->get(GetEvent::class);
-        $tool->call(['id' => 'long']);
+        $tool->call(['uuid' => 'long']);
 
-        $text = $tool->call(['id' => 'long', 'max_length' => 1_000_000]);
+        $text = $tool->call(['uuid' => 'long', 'max_length' => 1_000_000]);
 
         Assert::string($text)->endsWith(\str_repeat('x', 200_000))->notContains('[Truncated');
         Assert::same($trap->view()->renders, 2);
@@ -102,7 +102,7 @@ final class GetEventTest
         $trap = new Trap();
         $record = $trap->add(Trap::log('short'));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid, 'max_length' => 100_000]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid, 'max_length' => 100_000]);
 
         Assert::string($text)->contains('MONOLOG')->notContains('[Truncated');
     }
@@ -112,16 +112,17 @@ final class GetEventTest
         $trap = new Trap();
         $record = $trap->add(Trap::log('m', context: ['n' => 1, 'addr' => '127.0.0.1:19999']));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)->contains("context:\n            n: 1\n            addr: 127.0.0.1:19999\n");
     }
 
     public function testUnknownEventFails(): never
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with ID `missing`');
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('No event with UUID `missing`: it may have been deleted. Call `events_list` for the current UUIDs.');
 
-        (new Trap())->get(GetEvent::class)->call(['id' => 'missing']);
+        (new Trap())->get(GetEvent::class)->call(['uuid' => 'missing']);
     }
 
     public function testDeletedEventFails(): never
@@ -130,15 +131,16 @@ final class GetEventTest
         $record = $trap->add(Trap::log('deleted'));
         $trap->store->delete($record->event->uuid);
 
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with ID');
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with UUID');
 
-        $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
     }
 
-    #[DataSet([[], '`id` must be a non-empty string.'], 'no ID')]
-    #[DataSet([['id' => ''], '`id` must be a non-empty string.'], 'empty ID')]
-    #[DataSet([['id' => 1], '`id` must be a non-empty string.'], 'ID number')]
-    #[DataSet([['id' => 'x', 'max_length' => 99], '`max_length` must be an integer from 100 to'], 'small limit')]
+    #[DataSet([[], '`uuid` must be a non-empty string.'], 'no UUID')]
+    #[DataSet([['uuid' => ''], '`uuid` must be a non-empty string.'], 'empty UUID')]
+    #[DataSet([['uuid' => 1], '`uuid` must be a non-empty string.'], 'UUID number')]
+    #[DataSet([['id' => 'x'], '`uuid` must be a non-empty string.'], 'old name')]
+    #[DataSet([['uuid' => 'x', 'max_length' => 99], '`max_length` must be an integer from 100 to'], 'small limit')]
     public function testInvalidArguments(array $arguments, string $message): never
     {
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining($message);
@@ -150,10 +152,12 @@ final class GetEventTest
     {
         $tool = (new Trap())->get(GetEvent::class);
 
-        Assert::same($tool->name(), 'get_event');
+        Assert::same($tool->name(), 'event_get');
+        Assert::same($tool->oldRoute()->name, 'get_event');
+        Assert::same($tool->oldRoute()->arguments, ['id' => 'uuid']);
         Assert::same($tool->title(), 'Get event');
-        Assert::string($tool->description())->contains('in full as plain text')->contains('`list_events`');
-        Assert::same($tool->inputSchema()['required'], ['id']);
+        Assert::string($tool->description())->contains('in full as plain text')->contains('`events_list`');
+        Assert::same($tool->inputSchema()['required'], ['uuid']);
         Assert::null($tool->outputSchema(), 'The result is plain text, with no structured content.');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
     }

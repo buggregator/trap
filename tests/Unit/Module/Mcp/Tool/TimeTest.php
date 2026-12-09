@@ -64,10 +64,12 @@ final class TimeTest
     #[DataSet(['2023-02-30'], 'no such day')]
     #[DataSet(['2023-13-01T00:00:00Z'], 'no such month')]
     #[DataSet([''], 'empty')]
+    #[DataSet(['1765102242'], 'digits')]
+    #[DataSet(['1765102242.5'], 'digits with a fraction')]
     public function testRejectsMalformed(string $value): never
     {
         Expect::exception(\InvalidArgumentException::class)
-            ->withMessage("`from` must be ISO 8601, such as `2026-11-16T10:00:00Z`, or a duration back from now, such as `30s`, `5m`, `2h`, `1d` (the unit in lower case); got `$value`.");
+            ->withMessage("`from` must be a timestamp in Unix seconds as a number, ISO 8601, such as `2026-11-16T10:00:00Z`, or a duration back from now, such as `30s`, `5m`, `2h`, `1d` (the unit in lower case); got `$value`.");
 
         Time::fromArguments(['from' => $value], 'from', self::NOW);
     }
@@ -88,11 +90,50 @@ final class TimeTest
         Assert::same(Time::fromArguments(['from' => '5217w'], 'from', self::NOW), self::NOW_US - 5217 * 604_800_000_000);
     }
 
-    public function testRejectsNotString(): never
+    #[DataSet([true], 'boolean')]
+    #[DataSet([['5m']], 'list')]
+    public function testRejectsNeitherNumberNorString(mixed $value): never
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessage('`from` must be a string.');
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('`from` must be a timestamp in Unix seconds, or a string.');
 
-        Time::fromArguments(['from' => 300], 'from', self::NOW);
+        Time::fromArguments(['from' => $value], 'from', self::NOW);
+    }
+
+    #[DataSet([1_700_000_000, 1_700_000_000_000_000], 'integer')]
+    #[DataSet([1_700_000_000.25, 1_700_000_000_250_000], 'float')]
+    #[DataSet([1_763_287_200.737401, 1_763_287_200_737_401], 'microseconds')]
+    #[DataSet([0, 0], 'epoch')]
+    #[DataSet([253_402_300_799, 253_402_300_799_000_000], 'last second of 9999')]
+    public function testTimestampIsAnExactMoment(int|float $value, int $micros): void
+    {
+        Assert::same(Time::fromArguments(['from' => $value], 'from', self::NOW), $micros);
+        Assert::same(Time::fromArguments(['to' => $value], 'to', self::NOW, end: true), $micros);
+    }
+
+    public function testTimestampTakesItsMomentOnly(): void
+    {
+        $timestamp = 1_763_287_200.7374;
+
+        $range = Time::range(['from' => $timestamp, 'to' => $timestamp], self::NOW);
+
+        Assert::true($range->contains($timestamp));
+        Assert::false($range->contains($timestamp - 0.000001));
+        Assert::false($range->contains($timestamp + 0.000001));
+    }
+
+    #[DataSet([-1], 'negative')]
+    #[DataSet([-0.5], 'negative fraction')]
+    #[DataSet([253_402_300_800], 'after the year 9999')]
+    #[DataSet([1e300], 'too large')]
+    #[DataSet([\INF], 'infinity')]
+    #[DataSet([\NAN], 'not a number')]
+    public function testRejectsTimestampOutOfRange(int|float $value): never
+    {
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('`from` must be a timestamp from 0 to 253402300799, in Unix seconds.');
+
+        Time::fromArguments(['from' => $value], 'from', self::NOW);
     }
 
     public function testRange(): void
@@ -124,9 +165,10 @@ final class TimeTest
     {
         $schema = Time::schema('Events since this time.');
 
-        Assert::same($schema['type'], 'string');
+        Assert::same($schema['type'], ['string', 'number']);
         Assert::string($schema['description'])
-            ->startsWith('Events since this time. ISO 8601')
+            ->startsWith('Events since this time. A `timestamp` of an event, Unix seconds as a number')
+            ->contains('ISO 8601')
             ->contains('`5m`');
     }
 

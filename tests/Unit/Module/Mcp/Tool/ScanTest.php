@@ -250,7 +250,7 @@ final class ScanTest
      */
     private static function ids(array $result): array
     {
-        return \array_column($result['events'], 'id');
+        return \array_column($result['events'], 'uuid');
     }
 
     /**

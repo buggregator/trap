@@ -219,7 +219,8 @@ final class ClearEventsTest
     {
         $tool = (new Trap())->get(ClearEvents::class);
 
-        Assert::same($tool->name(), 'clear_events');
+        Assert::same($tool->name(), 'events_clear');
+        Assert::same($tool->oldRoute()->name, 'clear_events');
         Assert::same($tool->title(), 'Clear events');
         Assert::same($tool->annotations(), [
             'readOnlyHint' => false,

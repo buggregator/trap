@@ -13,7 +13,7 @@ final class Arguments
 {
     /**
      * Fails on an argument the schema doesn't declare when it allows no other: a misspelt condition left out
-     * would widen the call, as `clear_events` with `sinse` deleting every event.
+     * would widen the call, as `events_clear` with `sinse` deleting every event.
      *
      * @param array<array-key, mixed> $arguments
      * @param array<array-key, mixed> $schema The input schema of the tool.
@@ -110,7 +110,7 @@ final class Arguments
             return [];
         }
 
-        // An empty list would read as no condition: a filter of `clear_events` would delete every event
+        // An empty list would read as no condition: a filter of `events_clear` would delete every event
         $values = \is_string($value) ? [$value] : $value;
         \is_array($values) && $values !== [] && \array_is_list($values) && \array_filter($values, 'is_string') === $values
             or throw new \InvalidArgumentException("`$name` must be a string or a non-empty list of strings.");

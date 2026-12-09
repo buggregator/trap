@@ -1,6 +1,6 @@
 ---
 name: trap
-description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `list_events`, or when code calls trap(), tr() or td().
+description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `events_list`, or when code calls trap(), tr() or td().
 ---
 
 # Trap
@@ -19,20 +19,20 @@ the agent reads back through Trap's MCP tools.
    stopped. Then run detect once more. MCP still silent, Trap missing, or its
    ports held by another process → [server.md](references/server.md); ask the user before changing their setup.
    The events live in that process only: a restart loses them.
-3. **Pick the client.** With Trap's tools in your tool list (`list_events`, `get_event`…, often under a prefix such
+3. **Pick the client.** With Trap's tools in your tool list (`events_list`, `event_get`…, often under a prefix such
    as `mcp__trap__`), call them. Otherwise call the same tools with `php <skill-dir>/scripts/mcp.php`, see
    [mcp.md](references/mcp.md#two-clients).
 4. **Run the loop**, once per attempt:
-   1. `list_events` with `{"order": "newest", "limit": 1}` → keep `cursor`;
+   1. `events_list` with `{"limit": 0}` → keep `cursor`, the cursor of now;
    2. trigger the code: the test, the command, the request;
-   3. `wait_for_events` with `{"since": "<cursor>", ...filter}` → the first event, at once if it is there;
-   4. once the code has finished, `list_events` with `{"since": "<cursor>"}` → all the events of the run;
-      `get_event` gives the full text of one.
+   3. `events_wait` with `{"since": "<cursor>", ...filter}` → the first event, at once if it is there;
+   4. once the code has finished, `events_list` with `{"since": "<cursor>"}` → all the events of the run, each
+      with its `uuid`; `event_get` with `{"uuid": "<uuid>"}` gives the full text of one.
 
    What to add to the code or the settings first, and how to read the result, is in the reference for the task.
 5. **Clean up.** Done when a grep of the files you touched finds none of the `trap()`, `tr()`, `td()`, `dump()`,
    logger or profiling calls you added, the settings you changed to reach Trap are restored unless the user keeps
-   them, and the events of your runs are deleted: `delete_event` by ID, or `clear_events` with `since` set to the
+   them, and the events of your runs are deleted: `event_delete` by `uuid`, or `events_clear` with `since` set to the
    cursor taken before your first run, and the Trap you started is stopped. The user sees the same events in the
    console and the web UI.
 

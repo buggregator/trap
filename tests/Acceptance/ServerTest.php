@@ -410,23 +410,25 @@ final class ServerTest
             \var_export(\realpath(Info::TRAP_ROOT . '/vendor/autoload.php'), true),
         ));
 
-        $cursor = $this->callMcpTool('list_events', [])['cursor'];
+        $cursor = $this->callMcpTool('events_list', ['limit' => 0])['cursor'];
         TrapProcess::http($this->port, 'POST', '/acceptance/mcp-http', '{"order":"mcp-http-marker"}');
         [$exitCode] = $this->runPhp($script, [
             'VAR_DUMPER_FORMAT' => 'server',
             'VAR_DUMPER_SERVER' => "127.0.0.1:$this->port",
         ]);
         $events = TrapProcess::waitFor(function () use ($cursor): ?array {
-            $events = $this->callMcpTool('list_events', ['since' => $cursor])['events'];
+            $events = $this->callMcpTool('events_list', ['since' => $cursor])['events'];
             return \count($events) >= 2 ? \array_column($events, null, 'type') : null;
         }, 'two events listed by the MCP server');
-        $dump = $this->callMcpTool('get_event', ['id' => $events['var-dump']['id']]);
-        $request = $this->callMcpTool('get_event', ['id' => $events['http-dump']['id']]);
-        $stale = $this->callMcpTool('list_events', ['since' => 'stale:1'])['events'];
+        $dump = $this->callMcpTool('event_get', ['uuid' => $events['var-dump']['uuid']]);
+        $request = $this->callMcpTool('event_get', ['uuid' => $events['http-dump']['uuid']]);
+        $stale = $this->callMcpTool('events_list', ['since' => 'stale:1'])['events'];
         // The marker is in the request body: in the text of the event, not in its summary
-        $found = $this->callMcpTool('list_events', ['search' => 'MCP-HTTP-MARKER', 'include' => 'text'])['events'];
-        $dumps = $this->callMcpTool('list_events', ['search' => 'mcp-dump-marker', 'from' => '5m'])['events'];
-        $posts = $this->callMcpTool('list_events', ['where' => ['method' => 'post', 'path' => '/acceptance/*']])['events'];
+        $found = $this->callMcpTool('events_list', ['search' => 'MCP-HTTP-MARKER', 'include' => 'text'])['events'];
+        $dumps = $this->callMcpTool('events_list', ['search' => 'mcp-dump-marker', 'from' => '5m'])['events'];
+        $posts = $this->callMcpTool('events_list', ['where' => ['method' => 'post', 'path' => '/acceptance/*']])['events'];
+        $timestamp = $events['var-dump']['timestamp'];
+        $exact = $this->callMcpTool('events_list', ['from' => $timestamp, 'to' => $timestamp])['events'];
 
         Assert::same($exitCode, 0);
         Assert::string($cursor)->matchesRegex('/^[0-9a-f]{8}:0$/');
@@ -439,9 +441,10 @@ final class ServerTest
         Assert::string($request)->contains('/acceptance/mcp-http')->contains('{"order":"mcp-http-marker"}');
         Assert::same(\array_column($found, 'type'), ['http-dump']);
         Assert::string($found[0]['text'])->contains('{"order":"mcp-http-marker"}');
-        Assert::same(\array_column($dumps, 'id'), [$events['var-dump']['id']]);
-        Assert::same(\array_column($posts, 'id'), [$events['http-dump']['id']]);
+        Assert::same(\array_column($dumps, 'uuid'), [$events['var-dump']['uuid']]);
+        Assert::same(\array_column($posts, 'uuid'), [$events['http-dump']['uuid']]);
         Assert::same($posts[0]['fields']['path'], '/acceptance/mcp-http');
+        Assert::same(\array_column($exact, 'uuid'), [$events['var-dump']['uuid']]);
     }
 
     /**
@@ -464,8 +467,8 @@ final class ServerTest
             "<?php\nrequire %s;\ntrap(['acceptance' => 'mcp-wait-marker']);\n",
             \var_export(\realpath(Info::TRAP_ROOT . '/vendor/autoload.php'), true),
         ));
-        $cursor = $this->callMcpTool('list_events', [])['cursor'];
-        $body = self::toolCall('wait_for_events', ['since' => $cursor, 'type' => 'var-dump', 'timeout' => 20]);
+        $cursor = $this->callMcpTool('events_list', ['limit' => 0])['cursor'];
+        $body = self::toolCall('events_wait', ['since' => $cursor, 'type' => 'var-dump', 'timeout' => 20]);
         $socket = \stream_socket_client("tcp://127.0.0.1:$this->uiPort", $errno, $error, 5)
             ?: throw new \RuntimeException("Unable to connect to port $this->uiPort: $error");
 
@@ -476,7 +479,7 @@ final class ServerTest
             \strlen($body),
             $body,
         ));
-        $probe = $this->callMcpTool('list_events', []);
+        $probe = $this->callMcpTool('events_list', []);
         $read = [$socket];
         $none = null;
         $answeredEarly = \stream_select($read, $none, $none, 0) === 1;
@@ -514,8 +517,8 @@ final class ServerTest
             ],
             [$this->port, $this->uiPort],
         );
-        $cursor = $this->callMcpTool('list_events', [])['cursor'];
-        $body = self::toolCall('wait_for_events', ['since' => $cursor, 'timeout' => 20]);
+        $cursor = $this->callMcpTool('events_list', ['limit' => 0])['cursor'];
+        $body = self::toolCall('events_wait', ['since' => $cursor, 'timeout' => 20]);
         $socket = \stream_socket_client("tcp://127.0.0.1:$this->uiPort", $errno, $error, 5)
             ?: throw new \RuntimeException("Unable to connect to port $this->uiPort: $error");
 
@@ -533,17 +536,17 @@ final class ServerTest
         // The server goes around its loop until the request is caught, seeing the closed connection meanwhile
         [$status] = TrapProcess::http($this->port, 'POST', '/acceptance/after-close', '{"order":"after-close"}');
         $events = TrapProcess::waitFor(
-            fn(): ?array => $this->callMcpTool('list_events', ['since' => $cursor])['events'] ?: null,
+            fn(): ?array => $this->callMcpTool('events_list', ['since' => $cursor])['events'] ?: null,
             'the request sent after the closed wait',
         );
         $started = \microtime(true);
-        $next = $this->callMcpTool('wait_for_events', ['since' => $cursor]);
+        $next = $this->callMcpTool('events_wait', ['since' => $cursor]);
         $elapsed = \microtime(true) - $started;
 
         Assert::false($answered, 'The wait goes on until the client closes the connection.');
         Assert::same($status, 404);
         Assert::same(\array_column($events, 'summary'), ['POST /acceptance/after-close']);
-        Assert::same(\array_column($next['events'], 'id'), \array_column($events, 'id'));
+        Assert::same(\array_column($next['events'], 'uuid'), \array_column($events, 'uuid'));
         Assert::numeric($elapsed)->lessThan(5.0);
     }
 
@@ -596,6 +599,9 @@ final class ServerTest
             ->notContains("\e[");
     }
 
+    /**
+     * By the names the event tools had before the MCP contract: they stay routes to the renamed tools until 2.0.
+     */
     public function testMcpShowsAndDeletesSentryEvent(): void
     {
         $this->trap = TrapProcess::start(
@@ -640,10 +646,22 @@ final class ServerTest
             'the Sentry event listed by the MCP server',
         );
         $text = $this->callMcpTool('get_event', ['id' => $events[0]['id']]);
-        $deleted = $this->callMcpTool('delete_event', ['id' => $events[0]['id']]);
+        [$deleteStatus, , $deleteBody] = TrapProcess::http(
+            $this->uiPort,
+            'POST',
+            '/mcp',
+            self::toolCall('delete_event', ['id' => $events[0]['id']]),
+            ['Content-Type' => 'application/json'],
+        );
+        $deleted = self::toolResult($deleteStatus, $deleteBody);
         $left = $this->callMcpTool('list_events', ['type' => 'sentry'])['events'];
 
         Assert::same($status, 200);
+        Assert::same(\array_keys($events[0]), ['id', 'type', 'project', 'time', 'summary', 'fields']);
+        Assert::same(
+            self::json($deleteBody)['result']['_meta'],
+            ['buggregator.dev/deprecated' => 'renamed to event_delete'],
+        );
         Assert::same($events[0]['summary'], 'App\\PaymentFailed: Payment declined');
         Assert::same($events[0]['fields']['exception'], ['PDOException', 'App\\PaymentFailed']);
         Assert::string($text)
@@ -668,7 +686,7 @@ final class ServerTest
             [$this->port, $this->uiPort],
         );
 
-        $cursor = $this->callMcpTool('list_events', [])['cursor'];
+        $cursor = $this->callMcpTool('events_list', ['limit' => 0])['cursor'];
         [$status] = TrapProcess::http(
             $this->port,
             'POST',
@@ -677,12 +695,12 @@ final class ServerTest
             ['Content-Type' => 'application/json'],
         );
         $events = TrapProcess::waitFor(
-            fn(): ?array => $this->callMcpTool('list_events', ['since' => $cursor, 'type' => 'profiler'])['events'] ?: null,
+            fn(): ?array => $this->callMcpTool('events_list', ['since' => $cursor, 'type' => 'profiler'])['events'] ?: null,
             'the profile listed by the MCP server',
         );
-        $summary = $this->callMcpTool('profile_summary', ['id' => $events[0]['id']]);
-        $top = $this->callMcpTool('profile_top', ['id' => $events[0]['id'], 'metric' => 'cpu', 'limit' => 3]);
-        $calls = $this->callMcpTool('profile_calls', ['id' => $events[0]['id'], 'function' => 'main()']);
+        $summary = $this->callMcpTool('profile_summary', ['id' => $events[0]['uuid']]);
+        $top = $this->callMcpTool('profile_top', ['id' => $events[0]['uuid'], 'metric' => 'cpu', 'limit' => 3]);
+        $calls = $this->callMcpTool('profile_calls', ['id' => $events[0]['uuid'], 'function' => 'main()']);
 
         Assert::same($status, 200);
         Assert::same(

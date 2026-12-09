@@ -96,7 +96,7 @@ final class Traces
         \is_string($uuid) && $uuid !== '' or throw new \InvalidArgumentException('`uuid` must be a non-empty string.');
         $event = $this->events->get($uuid);
         $event !== null && $event->type === Frame::TYPE && \is_array($event->payload) or throw new \InvalidArgumentException(
-            "No Xdebug trace with UUID `$uuid`. List them with `list_events` and the type `xdebug-trace`.",
+            "No Xdebug trace with UUID `$uuid`. List them with `events_list` and the type `xdebug-trace`.",
         );
 
         /** @var Event<array> $event */
