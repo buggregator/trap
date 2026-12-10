@@ -325,7 +325,7 @@ final class EndpointTest
     {
         $trap = new Trap();
         $gone = false;
-        $request = self::post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait_for_events"}}')
+        $request = self::post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"events_wait"}}')
             ->withAttribute(Middleware::DISCONNECTED, static function () use (&$gone): bool {
                 return $gone;
             });

@@ -12,11 +12,11 @@ with `1` and the message when the call fails.
 
 ```bash
 php <skill-dir>/scripts/mcp.php tools                  # the tool names
-php <skill-dir>/scripts/mcp.php tools list_events      # the description and argument schema of one
-php <skill-dir>/scripts/mcp.php list_events order=newest limit=1
-php <skill-dir>/scripts/mcp.php wait_for_events since=5f3a9c1e:12 type=monolog where.level=error
-php <skill-dir>/scripts/mcp.php get_event id=0b9e4a1c-...
-echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/mcp.php list_events -
+php <skill-dir>/scripts/mcp.php tools events_list      # the description and argument schema of one
+php <skill-dir>/scripts/mcp.php events_list limit=0    # the cursor of now
+php <skill-dir>/scripts/mcp.php events_wait since=5f3a9c1e:12 type=monolog where.level=error
+php <skill-dir>/scripts/mcp.php event_get uuid=0b9e4a1c-...
+echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/mcp.php events_list -
 ```
 
 - `key=value` takes numbers, `true`, `false` and `null` as such and anything else as a string; dots nest:
@@ -25,7 +25,7 @@ echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/m
   PowerShell.
 - One JSON object as the only argument, or `-` to read it from stdin; pipe it from stdin in Windows PowerShell 5.1,
   which mangles quotes in arguments.
-- An argument the tool doesn't take fails the call before it is sent, so a typo can't widen a `clear_events`.
+- An argument the tool doesn't take fails the call before it is sent, so a typo can't widen an `events_clear`.
 - `TRAP_MCP_URL` (default `http://127.0.0.1:8000/mcp`), or `TRAP_MCP_PORT` alone, and `TRAP_MCP_TOKEN` select
   the server, as for Trap itself.
 
@@ -39,12 +39,12 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 
 | Tool              | Does                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `list_events`     | The events changed after `since`, oldest first; with `order: newest` the latest ones                  |
-| `wait_for_events` | Waits until `count` events (1 by default) match, up to `timeout` seconds (30, at most 50)             |
-| `get_event`       | One event as plain text: the full dump, log record, exception, mail, request, CSP report, HTML page   |
-| `delete_event`    | Deletes events by `id` or `ids`                                                                       |
-| `clear_events`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
-| `pin_event`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
+| `events_list`     | The events changed after `since`, oldest first; with `order: newest` the latest ones                  |
+| `events_wait`     | Waits until `count` events (1 by default) match, up to `timeout` seconds (30, at most 50)             |
+| `event_get`       | One event as plain text: the full dump, log record, exception, mail, request, CSP report, HTML page   |
+| `event_delete`    | Deletes events by `uuid` or `uuids`                                                                   |
+| `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
+| `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
 | `list_traces`     | Sentry and OpenTelemetry traces; filters by project, source, service, name, duration, errors          |
 | `get_trace`       | One trace as a tree of its spans and transactions, under its findings such as N+1 queries             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
@@ -54,24 +54,32 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `xdebug_*`        | Step debugging with Xdebug, see [xdebug.md](xdebug.md)                                                |
 | `xdebug_trace_*`  | Walk the call tree of an `xdebug-trace` event, see [profiling.md](profiling.md#trace-the-calls)       |
 
+The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events` and `pin_event` still
+answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` that names the new tool, until Trap
+2.0. Write the new names and fields.
+
 ## Reading
 
-- Read after the trigger with `wait_for_events` rather than `list_events`: an event reaches the buffer a moment
+- Take the cursor of now with `events_list` and `{"limit": 0}`: no events, only `cursor`. `limit: 0` takes no
+  other argument.
+- Read after the trigger with `events_wait` rather than `events_list`: an event reaches the buffer a moment
   after the code that sent it has finished. The wait returns at once when the events are already there. A wait
-  for `count: 1` returns with the first event; once the code has finished, `list_events` with the same `since`
+  for `count: 1` returns with the first event; once the code has finished, `events_list` with the same `since`
   gives all of them.
+- A listed event has `uuid` (for `event_get` and the other tools that take an event), `type`, `project`, `timestamp` (Unix seconds, the microseconds as the fraction), `is_pinned`, `summary`,
+  and `fields`, `replace_key` and `is_sticky: true` when it has them.
 - A summary is one line, cut at about 160 characters, with the `{placeholders}` of a log message filled in; the
-  full text is in `get_event` or `include: "text"`.
+  full text is in `event_get` or `include: "text"`.
 - `timed_out: true`: nothing matching arrived within `timeout`; trigger again or widen the filter. To wait past 50
   seconds, wait again with the returned cursor.
 - `include: "text"` adds the texts to a list, cut to `max_length` characters (2 000 by default).
 - Pass the returned `cursor` as `since` for the next run. A cursor of an earlier Trap process lists all the events.
-- A Sentry event comes from `get_event` as a compact text: the exception chain with code around the innermost and the
+- A Sentry event comes from `event_get` as a compact text: the exception chain with code around the innermost and the
   application frames, vendor frames collapsed, then the request, contexts and breadcrumbs.
 
 ## Filters
 
-`list_events`, `wait_for_events` and `clear_events` take the same filter; an event matches all the arguments given.
+`events_list`, `events_wait` and `events_clear` take the same filter; an event matches all the arguments given.
 
 | Argument  | Matches                                                                                                                 |
 | --------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -81,6 +89,9 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `to`      | Caught at this time or earlier, in the same forms                                                                       |
 | `search`  | Text in the summary or the text of the event, in any case; `regex: true` makes it a PCRE pattern                        |
 | `where`   | Fields of the event, below                                                                                              |
+
+`from` and `to` of every tool also take a `timestamp`, Unix seconds as a JSON number, an exact moment: an event's
+own `timestamp` passed back takes that event in. A string of digits is no timestamp.
 
 | Type        | Fields                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------- |
@@ -134,22 +145,22 @@ and `unknown`; whether the worker retries it is not sent. `attempts` counts the 
 attempt reports earlier retries; `failed_attempts` the stored ones that failed. `latency_ms` is the time in the queue
 before the last attempt, always milliseconds (sentry-laravel's seconds are converted). Each job holds
 `dispatched_by`, the transaction that queued it, and its latest 10 attempts with their `trace_id` for `get_trace` and
-errors with `uuid` for `get_event`; an error shows on one attempt only. Filters: `project`, `id` (a job's `id`:
+errors with `uuid` for `event_get`; an error shows on one attempt only. Filters: `project`, `id` (a job's `id`:
 `project/consumer/message-id`, without `consumer/` when it has none), `queue`, `job` (the class), `status` (`ok`,
 `failed`, `retried`), `from`, `to` (the end of the last attempt). The jobs live in the stored traces: the same
 limits and clearing.
 
 ## User feedback
 
-Sentry user feedback (`feedback` and `user_report` items) is not an event either: `wait_for_events` never sees it,
+Sentry user feedback (`feedback` and `user_report` items) is not an event either: `events_wait` never sees it,
 an envelope of only feedback included, so read it with `list_feedback`. `event_id` takes the Sentry event ID of an
-error, with or without dashes; `error_uuid` in the result is that error's `id` for `get_event`. The last 1 000
+error, with or without dashes; `error_uuid` in the result is that error's `uuid` for `event_get`. The last 1 000
 entries are kept, pinned errors or not. Clearing the Sentry pages of the web UI drops them too, but the feedback on
 a pinned error when the clear keeps the pinned events.
 
 ## Cron jobs
 
-Cron check-ins are not events either: `wait_for_events` never sees them, so read the jobs with `list_crons`
+Cron check-ins are not events either: `events_wait` never sees them, so read the jobs with `list_crons`
 (`project`, `slug` as the job sent it or as Trap keeps it, `attention: true` for the jobs whose last run failed,
 timed out or was missed, `check_ins`: the newest runs of each, 5 by default, 0 to 100). A job reports
 `in_progress`, `ok` and `error`; Trap writes `missed` (no check-in within `checkin_margin` minutes of a slot),

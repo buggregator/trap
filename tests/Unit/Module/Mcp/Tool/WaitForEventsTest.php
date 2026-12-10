@@ -164,7 +164,7 @@ final class WaitForEventsTest
         self::finish($fiber);
         $result = $fiber->getReturn();
 
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(5)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(5)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, $arguments, $result);
     }
@@ -291,7 +291,7 @@ final class WaitForEventsTest
         Assert::int($first)->lessThan(10);
         Assert::same($trap->store->cursor(), $cursor);
         Assert::same($trap->view()->renders, 10);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(10)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(10)]);
         Assert::false($result['timed_out']);
         Assert::false($result['has_more']);
     }
@@ -314,7 +314,7 @@ final class WaitForEventsTest
 
         Assert::int($first)->lessThan(10);
         Assert::same($trap->view()->renders, 10);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(10)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(10)]);
         Assert::false($result['timed_out']);
     }
 
@@ -354,7 +354,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::int($midWalk)->lessThan(3);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(4)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(4)]);
         Assert::false($result['timed_out']);
         Assert::numeric(\microtime(true) - $start)->lessThan(1.0);
         self::assertListed($trap, $arguments, $result);
@@ -437,7 +437,7 @@ final class WaitForEventsTest
 
         Assert::same([$first, $second, $third], [3, 4, 5]);
         Assert::true($waiting);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(1), self::uuid(5)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(1), self::uuid(5)]);
         Assert::same($trap->view()->renders, 6, 'The matching event is not filtered again either.');
         self::assertListed($trap, $arguments, $result);
     }
@@ -457,12 +457,14 @@ final class WaitForEventsTest
     {
         $tool = (new Trap())->get(WaitForEvents::class);
 
-        Assert::same($tool->name(), 'wait_for_events');
+        Assert::same($tool->name(), 'events_wait');
+        Assert::same($tool->oldRoute()->name, 'wait_for_events');
         Assert::same($tool->title(), 'Wait for events');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
         Assert::string($tool->description())
             ->contains(\sprintf('(%d by default, %d at most)', WaitForEvents::DEFAULT_TIMEOUT, WaitForEvents::MAX_TIMEOUT))
-            ->contains('`list_events`')
+            ->contains('`events_list`')
+            ->contains('`limit: 0`')
             ->contains('`list_traces`')
             ->contains('`list_feedback`')
             ->contains('`list_crons`');
@@ -588,7 +590,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The update counts no new event.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(1), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(1), self::uuid(3)]);
         Assert::same(\array_column($result['events'], 'text'), ['second', 'first, updated', 'third']);
         Assert::false($result['timed_out']);
         Assert::false($result['has_more']);
@@ -651,7 +653,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The deleted event counts no more.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(3)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, [...$arguments, 'since' => $since], $result);
     }
@@ -674,7 +676,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The event that stopped matching counts no more.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(3)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, [...$arguments, 'since' => $since], $result);
     }
@@ -733,16 +735,16 @@ final class WaitForEventsTest
 
         Assert::true($waiting, 'The texts of 499 500 characters fit.');
         Assert::count($result['events'], 10);
-        Assert::array(\array_column($result['events'], 'id'))->notContains(self::uuid(11));
+        Assert::array(\array_column($result['events'], 'uuid'))->notContains(self::uuid(11));
         Assert::true($result['has_more']);
         Assert::false($result['timed_out']);
-        Assert::same(\array_column($next['events'], 'id'), [self::uuid(11)]);
+        Assert::same(\array_column($next['events'], 'uuid'), [self::uuid(11)]);
         Assert::same($next['events'][0]['text'], \str_repeat('y', $perEvent));
         self::assertListed($trap, $arguments, $result);
     }
 
     /**
-     * The result is that of `list_events` with the same arguments and `limit: count`.
+     * The result is that of `events_list` with the same arguments and `limit: count`.
      *
      * @param array<non-empty-string, mixed> $arguments Of the wait, with `since`.
      */

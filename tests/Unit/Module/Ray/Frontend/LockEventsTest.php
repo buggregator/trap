@@ -97,7 +97,7 @@ final class LockEventsTest
     }
 
     /**
-     * AI agents read the state from the summary `list_events` and `get_event` show.
+     * AI agents read the state from the summary `events_list` and `event_get` show.
      */
     public function testMcpSummaryShowsTheState(): void
     {

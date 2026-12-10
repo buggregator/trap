@@ -174,7 +174,7 @@ final class ProfileSummaryTest
 
         Expect::exception(\InvalidArgumentException::class)
             ->withMessage(\sprintf(
-                'Event `%s` is a `var-dump` event, not a profile. Call `list_events` with `type: profiler` for the profiles.',
+                'Event `%s` is a `var-dump` event, not a profile. Call `events_list` with `type: profiler` for the profiles.',
                 $record->event->uuid,
             ));
 

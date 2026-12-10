@@ -26,65 +26,76 @@ the Sentry and OpenTelemetry
 `--mcp` alone too. An event deleted in the UI is gone for the agent. An event
 the agent deletes is gone from the UI on its next load; a page already open keeps showing it.
 
-| Tool              | Arguments                                                                          | Result                                                                                                         |
-| ----------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `list_events`     | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `id`, `type`, `project`, `time`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more` |
-| `wait_for_events` | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `list_events`, and `timed_out`; see [Waiting for events](#waiting-for-events)                               |
-| `get_event`       | `id`, `max_length`                                                                 | The event as plain text: a header line, then the text of its module, as for a Sentry event, or the console one |
-| `delete_event`    | `id`, or `ids` (200 at most)                                                       | `deleted`: the number of deleted events; `not_found`: the IDs of no stored event, when some are                |
-| `clear_events`    | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit) |
-| `pin_event`       | `id`, `pinned` (`true` by default)                                                 | `id`: the ID the event is stored under; `pinned`: whether it is pinned now                                     |
+| Tool           | Arguments                                                                          | Result                                                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `events_list`  | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more`       |
+| `events_wait`  | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                         |
+| `event_get`    | `uuid`, `max_length`                                                               | The event as plain text: a header line, then the text of its module, as for a Sentry event, or the console one                           |
+| `event_delete` | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                        |
+| `events_clear` | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                           |
+| `event_pin`    | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                        |
 
-- `list_events` returns the events added or updated after `since`, oldest first, at most `limit` of them
+These names follow the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator Server; the old ones still
+work for now, see [Renamed tools](#renamed-tools).
+
+- `events_list` returns the events added or updated after `since`, oldest first, at most `limit` of them
   (50 by default, 200 at most). `since` is the opaque `cursor` of an earlier call; without it, or with a cursor
   of an earlier run of Trap, the tool lists all the events.
+- `limit: 0` returns no events, only the `cursor` of the latest change, with `has_more: false`: the way to take a
+  cursor before triggering the code. It takes no other argument: `limit: 0` with any other fails the call.
 - `order: newest` returns the latest `limit` matching events, newest first. Then `has_more` tells that older
   matching events were left out, and `cursor` still points at the latest change: the next call with it gets only
   the events changed after this one.
+- `timestamp` is when the event was caught: Unix seconds as a number, the microseconds as the fraction, as
+  `1794823842.033412`.
 - `fields` of an event are the ones [`where`](#filters) filters by; an event without fields has no `fields`.
-- `replace_key` is the key an event is [updated in place](web-ui.md#events-updated-in-place) by; `sticky: true`
-  marks one that came to stay on top of the web UI list, `pinned: true` a pinned one. Each is absent otherwise.
-  The header line of `get_event` tells the same, with the line breaks, other control characters and backticks of
+- `is_pinned` tells whether the event is pinned, in every event. `replace_key` is the key an event is
+  [updated in place](web-ui.md#events-updated-in-place) by; `is_sticky: true` marks one that came to stay on top of
+  the web UI list. Each of these two is absent otherwise.
+  The header line of `event_get` tells the same, with the line breaks, other control characters and backticks of
   the key as spaces. A pin or unpin does not list the event again with `since`.
-- `include: text` adds `text` to each event: its text as `get_event` gives it, without the header line, cut to
+- `include: text` adds `text` to each event: its text as `event_get` gives it, without the header line, cut to
   `max_length` characters, 2 000 by default and 50 000 at most. The texts of one response take 500 000 characters
   at most: the call stops before the event that would exceed that, with `has_more: true`. With `order: oldest`
   the returned `cursor` goes on from that event; with `order: newest` it still points at the latest change, and
   the events left out are the older ones, as past `limit`.
-- `get_event` cuts a text longer than `max_length` characters, 50 000 by default, and says so. A Sentry event has
+- `event_get` cuts a text longer than `max_length` characters, 50 000 by default, and says so. A Sentry event has
   [a text of its own](#sentry-events).
-- `delete_event` deletes the events of the given IDs. The store keeps no trace of a deleted event, so an ID deleted
+- `event_delete` deletes the events of the given UUIDs. The store keeps no trace of a deleted event, so a UUID deleted
   before, pushed out by newer events or mistyped is the same: it is listed in `not_found`, and a call that finds none
-  of its IDs fails. A repeated call deletes nothing more, so the tool is marked idempotent.
-- `clear_events` without arguments deletes all the events but the pinned ones, pinned in the [web UI](web-ui.md) or
-  with `pin_event`. With a filter too, it keeps the matching pinned events and returns their number as
+  of its UUIDs fails. A repeated call deletes nothing more, so the tool is marked idempotent.
+- `events_clear` without arguments deletes all the events but the pinned ones, pinned in the [web UI](web-ui.md) or
+  with `event_pin`. With a filter too, it keeps the matching pinned events and returns their number as
   `kept_pinned`, present when it kept some. `include_pinned: true` deletes them too: the tool tells the agent to pass it only when the user asks to
   delete the pinned events. A malformed `since` is an error, so a typo doesn't turn "the newer ones" into all
   of them.
-- `pin_event` pins an event, or unpins it with `pinned: false`. A pinned event is kept by a clear and pushed out
+- `event_pin` pins an event, or unpins it with `pinned: false`. A pinned event is kept by a clear and pushed out
   last. The web UI shows a pin made here when it loads the event list again, as a pin made in another tab.
 - An argument a tool doesn't declare, such as a misspelt `sinse`, fails the call with the list of the arguments
-  the tool takes, and nothing runs. Ignored, it would widen the call: `clear_events` would delete every event.
+  the tool takes, and nothing runs. Ignored, it would widen the call: `events_clear` would delete every event.
 - A tool that returns JSON declares its `outputSchema` and sends the object as `structuredContent`,
   and as JSON text for clients that read only `content`.
 
 ### Filters
 
-`list_events`, `wait_for_events` and `clear_events` take the same filter. An event must match all the arguments given.
+`events_list`, `events_wait` and `events_clear` take the same filter. An event must match all the arguments given.
 
-| Argument  | Matches                                                                                                                          |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `type`    | One event type or a list: `var-dump`, `smtp`, `monolog`, `ray`, `sentry`, `profiler`, `http-dump`, `xdebug-trace`, `csp`, `html` |
-| `project` | One project or a list; events sent without a project belong to `default`                                                         |
-| `from`    | Events caught at this time or later: ISO 8601 (UTC without an offset) or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w` |
-| `to`      | Events caught at this time or earlier, in the same forms                                                                         |
-| `search`  | Events whose summary or text, as `get_event` gives it without the header line, contains this text in any case                    |
-| `regex`   | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                                     |
-| `where`   | Events whose fields match all the given ones                                                                                     |
+| Argument  | Matches                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`    | One event type or a list: `var-dump`, `smtp`, `monolog`, `ray`, `sentry`, `profiler`, `http-dump`, `xdebug-trace`, `csp`, `html`              |
+| `project` | One project or a list; events sent without a project belong to `default`                                                                      |
+| `from`    | Events caught at this time or later: a timestamp, ISO 8601 (UTC without an offset) or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w` |
+| `to`      | Events caught at this time or earlier, in the same forms                                                                                      |
+| `search`  | Events whose summary or text, as `event_get` gives it without the header line, contains this text in any case                                 |
+| `regex`   | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                                                  |
+| `where`   | Events whose fields match all the given ones                                                                                                  |
+
+- A timestamp is Unix seconds as a JSON number, from 0 to 253402300799, and stands for that exact moment: the
+  `timestamp` of a listed event passed back as `from` or `to` takes that event in. A string of digits is not a
+  timestamp.
 
 - An ISO 8601 time stands for the whole span of its last written unit: `to: "2026-11-16"` takes the events of that
-  whole day, `to: "2026-11-16T10:00"` those of 10:00 too. So the `time` of a listed event, in milliseconds, passed
-  back as `from` or `to` takes that event too. A duration is exact.
+  whole day, `to: "2026-11-16T10:00"` those of 10:00 too. A duration is exact.
 - `search` looks through the summary and only the first 64 KB of the text of each event: the texts are kept for
   the next searches, and a longer one would make every search render it again. The cache holds that much for
   every event the buffer keeps ([`maxEvents`](configuration.md#trapxml)), but at least 16 MB and at most 256 MB.
@@ -99,8 +110,8 @@ the agent deletes is gone from the UI on its next load; a page already open keep
 - A duration takes its unit in lower case: `5M` fails the call rather than meaning 5 minutes. A duration longer
   than 100 years fails the call too.
 - A condition that takes nothing fails the call rather than being left out: an empty list of `type` or `project`,
-  `where` without fields, `regex` without `search`. Otherwise `clear_events` would delete every event.
-- A pattern that hits a PCRE limit, as nested quantifiers on a long text do, fails the call, and `clear_events`
+  `where` without fields, `regex` without `search`. Otherwise `events_clear` would delete every event.
+- A pattern that hits a PCRE limit, as nested quantifiers on a long text do, fails the call, and `events_clear`
   deletes nothing then.
 
 #### Time limit
@@ -108,17 +119,17 @@ the agent deletes is gone from the UI on its next load; a page already open keep
 Rendering the text of a large dump for `search` takes milliseconds, so a search over many large events can take
 seconds. Trap catches events and answers other requests meanwhile, and a call stops checking events after 5 seconds:
 
-- `list_events` returns the matching events found so far with `has_more: true`, even when they are fewer than
+- `events_list` returns the matching events found so far with `has_more: true`, even when they are fewer than
   `limit`. With `order: oldest` the returned `cursor` goes on from the first event left unchecked: call again with
   it as `since`. With `order: newest` the cursor still points at the latest change, so call again without it:
   the texts rendered so far are kept, and the next search gets further.
-- `clear_events` deletes the matching events found so far and returns `incomplete: true` with a `cursor`: call
+- `events_clear` deletes the matching events found so far and returns `incomplete: true` with a `cursor`: call
   again with the same filter and that cursor as `since` to delete the rest.
 - An event deleted or changed while the call runs is left out: the changed one comes with the next call that
-  passes the cursor, and `clear_events` deletes only the events that have not changed since they matched.
+  passes the cursor, and `events_clear` deletes only the events that have not changed since they matched.
 - A call goes on until it is done or out of time even when the client disconnects or cancels it;
   only [a wait](#waiting-for-events) stops then, in the middle of a check too.
-- Rendering the summaries counts too: a plain `list_events` over many very large events not rendered
+- Rendering the summaries counts too: a plain `events_list` over many very large events not rendered
   yet may return fewer than `limit` events with `has_more: true`.
 
 | Type        | Fields                                                                                                                            |
@@ -136,8 +147,8 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
 An `xdebug-trace` event has no fields: its summary starts with the URL or the name of the trace, so `search` finds it.
 The summary of an `smtp` event ends with the [other versions](smtp.md#other-versions-and-invites) of the email and
 its invite, as `Sprint review from ann@example.com to bob@example.com; versions: Apple Watch, Calendar; invite`,
-or `cancelled invite`, `invite reply`; `get_event` shows each version and the invite.
-The `list_events` description lists the fields too. Examples:
+or `cancelled invite`, `invite reply`; `event_get` shows each version and the invite.
+The `events_list` description lists the fields too. Examples:
 
 - Errors in the last 5 minutes: `{"from": "5m", "where": {"level": "error"}}`: the log records and the Sentry
   events of the `error` level.
@@ -147,23 +158,23 @@ The `list_events` description lists the fields too. Examples:
 
 ### Waiting for events
 
-`wait_for_events` saves the agent a loop of `list_events` calls while the code it has triggered runs. The result
-is what `list_events` with the same arguments, `order: oldest` and `limit: count` returns once it holds `count`
+`events_wait` saves the agent a loop of `events_list` calls while the code it has triggered runs. The result
+is what `events_list` with the same arguments, `order: oldest` and `limit: count` returns once it holds `count`
 events (1 by default, 50 at most), plus `timed_out: false`. After `timeout` seconds (30 by default, 50 at most)
 the result is what that call returns then, possibly no events, with `timed_out: true`: it is not an error.
 
 - Without `since` the wait counts only the events changed after it starts. The agent calls it after the command
-  that triggers the code, so the events sent before that are missed. Take a `cursor` with `list_events` before
-  triggering the code, and pass it as `since`: the events that came in between count, and a wait for the ones
-  already there returns at once.
-- `cursor` and `has_more` are those of `list_events`: pass the returned `cursor` to `list_events` or to the next
+  that triggers the code, so the events sent before that are missed. Take a `cursor` with `events_list` and
+  `limit: 0` before triggering the code, and pass it as `since`: the events that came in between count, and a wait
+  for the ones already there returns at once.
+- `cursor` and `has_more` are those of `events_list`: pass the returned `cursor` to `events_list` or to the next
   wait, and no event is missed.
 - An event updated while the call waits, as a Ray message updated by the application, is listed once, at its
   latest change. An event deleted, or updated so that it no longer matches, is not listed and doesn't count.
 - When the texts of `include: text` fill the result before `count` events, the call returns at once with
   `has_more: true`, as more events would not fit.
 - With a short `timeout`, or `0`, the events already there after an older `since` still get the full
-  [time limit](#time-limit) to be checked, as with `list_events`. A check that runs out of time goes on at once,
+  [time limit](#time-limit) to be checked, as with `events_list`. A check that runs out of time goes on at once,
   getting further each time, as the events already checked are not checked again.
 - The durations of `from` and `to`, such as `5m`, count back from the start of the wait.
 - A wait inside a JSON-RPC batch fails: the batch is answered once all its calls are done, so a wait would hold
@@ -181,19 +192,20 @@ the result is what that call returns then, possibly no events, with `timed_out: 
 
 The agent runs the tests and waits for the error they log:
 
-1. `list_events` with `{"order": "newest", "limit": 1}` → `{"events": [...], "cursor": "5f3a9c1e:12", ...}`.
+1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "5f3a9c1e:12", "has_more": false}`.
 2. The agent starts the tests.
-3. `wait_for_events` with `{"since": "5f3a9c1e:12", "type": "monolog", "where": {"level": "error"}}`
+3. `events_wait` with `{"since": "5f3a9c1e:12", "type": "monolog", "where": {"level": "error"}}`
    → as soon as the record arrives, or at once if it already has:
 
    ```json
    {
        "events": [
            {
-               "id": "7c1d2e3f-...",
+               "uuid": "7c1d2e3f-...",
                "type": "monolog",
                "project": "default",
-               "time": "2026-11-16T10:10:42.033+00:00",
+               "timestamp": 1794823842.033412,
+               "is_pinned": false,
                "summary": "ERROR app: Payment declined",
                "fields": {"level": "ERROR", "channel": "app"}
            }
@@ -208,7 +220,7 @@ The agent runs the tests and waits for the error they log:
 
 ### Sentry events
 
-`get_event` gives a [Sentry](sentry.md) event as a compact text to fix the error from, rather than as the console
+`event_get` gives a [Sentry](sentry.md) event as a compact text to fix the error from, rather than as the console
 prints it:
 
 - The metadata, one `Name: value` line each: event ID, type when not `event`, level, message, transaction and its
@@ -360,15 +372,15 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 
 ### User feedback
 
-[Sentry user feedback](sentry.md#user-feedback) is not an event either: `list_events` doesn't list it, and
-`wait_for_events` doesn't return for an envelope of only feedback. Read it with `list_feedback`.
+[Sentry user feedback](sentry.md#user-feedback) is not an event either: `events_list` doesn't list it, and
+`events_wait` doesn't return for an envelope of only feedback. Read it with `list_feedback`.
 
 | Tool            | Arguments                      | Result                                                                                                                               |
 | --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `list_feedback` | `project`, `event_id`, `limit` | `feedback`: `project`, `event_id`, `error_uuid`, `name`, `email`, `message`, `url`, `source`, `received` each, newest first; `total` |
 
 - `event_id` is the Sentry event ID of an error, with or without dashes: only the feedback on it. `error_uuid` is the
-  ID of that error for `get_event`, null when Trap no longer has it or the feedback is about no error.
+  UUID of that error for `event_get`, null when Trap no longer has it or the feedback is about no error.
 - `limit` is 20 by default, 100 at most; `total` counts all the matching entries.
 
 ### Queue jobs
@@ -389,13 +401,13 @@ when the worker continues the trace of the request that queued the job.
 - `latency_ms` is the time the message waited in the queue before the last attempt, in milliseconds whatever unit
   the SDK sent; `dispatched_by` is the `trace_id` and `name` of the transaction that queued the job, or null.
 - `attempt_list` holds the latest 10 stored attempts, oldest first: `attempt` (its number), `status`, `failed`,
-  `duration_ms`, `latency_ms`, `started`, `trace_id` for `get_trace`, and `errors`: the `uuid` for `get_event`,
+  `duration_ms`, `latency_ms`, `started`, `trace_id` for `get_trace`, and `errors`: the `uuid` for `event_get`,
   `type` and `value` of each [error of the attempt](sentry.md#queue-jobs).
 
 ### Cron jobs
 
 The runs of [cron jobs](sentry.md#crons), Sentry Crons check-ins and ping URLs, are no events either:
-`list_events` doesn't list them, and `wait_for_events` doesn't return for them. Read them with `list_crons`.
+`events_list` doesn't list them, and `events_wait` doesn't return for them. Read them with `list_crons`.
 
 | Tool         | Arguments                                   | Result                                                                                                                                                                                                         |
 | ------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -414,7 +426,7 @@ The runs of [cron jobs](sentry.md#crons), Sentry Crons check-ins and ping URLs, 
 
 The browser [security reports](csp.md) are `csp` events, one per request of the browser, which may carry several
 reports. The summary is the first report and its page, as `script-src-elem blocked https://cdn.example.com/x.js on
-https://localhost:8080/checkout (+1 more)`. `get_event` gives a block per report: the title, then the report type,
+https://localhost:8080/checkout (+1 more)`. `event_get` gives a block per report: the title, then the report type,
 the page, the directive, what was blocked, the disposition (`enforce`, blocked; `report`, Report-Only, not blocked),
 the source file with its line and column, the code sample, the message and ID of a report of another type, the
 failure, phase, status, elapsed time and server IP of a `network-error` report, the reason of a `crash`, the
@@ -427,8 +439,8 @@ policy and the user agent. A field of the report the browser left empty is left 
 ### HTML pages
 
 The [pages](html.md) a sender posts are `html` events. The summary is the title, else the start of the visible
-text, and the size, as `Nightly report (1.20 KiB)`. `get_event` gives the title, the size in bytes and the markup,
-cut to `max_length` as any text: `{"id": "<id>", "max_length": 200000}` reads a larger page whole. `search` looks
+text, and the size, as `Nightly report (1.20 KiB)`. `event_get` gives the title, the size in bytes and the markup,
+cut to `max_length` as any text: `{"uuid": "<uuid>", "max_length": 200000}` reads a larger page whole. `search` looks
 through the markup, so it finds a page by its text and by its tags and attributes too.
 
 - The pages of a report: `{"type": "html", "where": {"title": "Nightly*"}, "include": "text"}`.
@@ -437,7 +449,7 @@ through the markup, so it finds a page by its text and by its tags and attribute
 
 The [traffic no protocol takes](binary.md) is an `html` event too, as the web UI shows it: `kind` is `binary` for
 it and `page` for a page. The summary is the title with the guessed format and the size, as
-`Binary data: TLS ClientHello for api.example.com (517.00 B)`. `get_event` gives the size, the guessed format with
+`Binary data: TLS ClientHello for api.example.com (517.00 B)`. `event_get` gives the size, the guessed format with
 a hint, the entropy and a hexdump of the first 1024 bytes, not the markup of the viewer. `format` is the ID of the
 guessed format, none when Trap has no guess.
 
@@ -448,7 +460,7 @@ With the web UI on, `GET /api/binary/{id}` of its port gives all the bytes.
 
 ### Profiles
 
-The [profiles](profiles.md) are `profiler` events. `get_event` gives one as the console prints it; these tools let
+The [profiles](profiles.md) are `profiler` events. `event_get` gives one as the console prints it; these tools let
 an agent dig into it without reading the whole call graph.
 
 | Tool                 | Arguments                                              | Result                                                                                                        |
@@ -501,9 +513,8 @@ for it fails with the metrics the profile has:
 
 The agent profiles a slow request and finds what makes it slow:
 
-1. `list_events` with `{"order": "newest", "limit": 1}` → the `cursor`; the agent sends the request with
-   XHProf on.
-2. `wait_for_events` with `{"since": "5f3a9c1e:12", "type": "profiler"}` → the profile event, `"id": "9d0e..."`.
+1. `events_list` with `{"limit": 0}` → the `cursor`; the agent sends the request with XHProf on.
+2. `events_wait` with `{"since": "5f3a9c1e:12", "type": "profiler"}` → the profile event, `"uuid": "9d0e..."`.
 3. `profile_summary` with `{"id": "9d0e..."}` → wall time `"peaks": {"wt": 45310, ...}`, the top functions and the
    hot path, ending in `App\Repository\OrderRepository::findAll`.
 4. `profile_top` with `{"id": "9d0e...", "metric": "wt", "filter": "App\\*"}` → the application functions by their
@@ -535,7 +546,7 @@ The agent profiles a slow request and finds what makes it slow:
 
 ### Xdebug traces
 
-The [Xdebug traces](xdebug-traces.md) are `xdebug-trace` events: list them with `list_events` and `type:
+The [Xdebug traces](xdebug-traces.md) are `xdebug-trace` events: list them with `events_list` and `type:
 xdebug-trace`. These tools read the call tree from the trace file. Times are seconds, memory bytes.
 
 | Tool                   | Arguments                                  | Result                                                                                                       |
@@ -599,18 +610,19 @@ name the MCP client gave in `initialize`.
 
 The agent remembers where the buffer is, runs the code, and reads what the code sent:
 
-1. `list_events` → `{"events": [...], "cursor": "5f3a9c1e:12", "has_more": false}`
+1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "5f3a9c1e:12", "has_more": false}`
 2. The agent runs the tests or sends a request to the application.
-3. `list_events` with `{"since": "5f3a9c1e:12"}` → only the new events:
+3. `events_list` with `{"since": "5f3a9c1e:12"}` → only the new events:
 
    ```json
    {
        "events": [
            {
-               "id": "0b9e4a1c-...",
+               "uuid": "0b9e4a1c-...",
                "type": "var-dump",
                "project": "default",
-               "time": "2026-11-16T10:10:42.033+00:00",
+               "timestamp": 1794823842.033412,
+               "is_pinned": false,
                "summary": "array:2 [ \"hello\" => \"world\" \"n\" => 42 ]",
                "fields": {"value_type": "array", "file": "src/Checkout.php"}
            }
@@ -620,7 +632,7 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
    }
    ```
 
-4. `get_event` with `{"id": "0b9e4a1c-..."}` → the full dump:
+4. `event_get` with `{"uuid": "0b9e4a1c-..."}` → the full dump:
 
    ```text
    var-dump event 0b9e4a1c-... at 2026-11-16T10:10:42.033+00:00, project default
@@ -636,6 +648,26 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
      "n" => 42
    ]
    ```
+
+### Renamed tools
+
+The event tools took the names of the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator Server.
+The old names still work until Trap 2.0, which removes them:
+
+| Old name          | New name       | Arguments of the new one             |
+| ----------------- | -------------- | ------------------------------------ |
+| `list_events`     | `events_list`  | the same                             |
+| `wait_for_events` | `events_wait`  | the same                             |
+| `get_event`       | `event_get`    | `uuid` for `id`                      |
+| `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`   |
+| `clear_events`    | `events_clear` | the same                             |
+| `pin_event`       | `event_pin`    | `uuid` for `id`                      |
+
+- `tools/list` lists the new names only, so an agent sees only them.
+- A call of an old name takes the old arguments and returns the old output: events with `id`, the ISO 8601 `time`,
+  and `sticky: true` and `pinned: true` only when true; `{id, pinned}` of a pin.
+- Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`.
+- Trap logs a warning on the first call of each old name in a run, with the new name.
 
 ## Port
 

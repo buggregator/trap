@@ -107,7 +107,7 @@ final class EventFilterArgumentsTest
     #[DataSet([['type' => [1]], '`type` must be a string or a non-empty list of strings.'], 'type not a string')]
     #[DataSet([['type' => ['monolog', 'nope']], 'Unknown event type `nope`; known types: '], 'unknown type')]
     #[DataSet([['regex' => true], '`regex` needs `search`, the pattern to match.'], 'regex without search')]
-    #[DataSet([['from' => 'yesterday'], '`from` must be ISO 8601'], 'time')]
+    #[DataSet([['from' => 'yesterday'], '`from` must be a timestamp in Unix seconds as a number, ISO 8601'], 'time')]
     #[DataSet([['from' => '1m', 'to' => '1h'], '`from` is later than `to`.'], 'range')]
     #[DataSet([['search' => '(', 'regex' => true], '`search` is not a valid regular expression'], 'regex')]
     public function testInvalidArguments(array $arguments, string $message): never

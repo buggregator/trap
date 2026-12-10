@@ -1,0 +1,53 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_list.output.json",
+    "title": "events_list output",
+    "$defs": {
+        "event": {
+            "type": "object",
+            "properties": {
+                "uuid": {"type": "string", "minLength": 1},
+                "type": {"type": "string", "minLength": 1},
+                "project": {"type": "string", "minLength": 1},
+                "timestamp": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Unix seconds, the microseconds as the fraction."
+                },
+                "is_pinned": {"type": "boolean"},
+                "is_sticky": {"const": true, "description": "Present only when true."},
+                "replace_key": {"type": "string", "minLength": 1},
+                "summary": {"type": "string"},
+                "fields": {
+                    "type": "object",
+                    "description": "The fields `where` filters by; absent for an event without fields.",
+                    "additionalProperties": {
+                        "anyOf": [
+                            {"type": ["string", "number"]},
+                            {"type": "array", "items": {"type": ["string", "number"]}}
+                        ]
+                    }
+                },
+                "text": {
+                    "type": "string",
+                    "description": "With `include: text`: the text as `event_get` gives it without the header line, cut to `max_length`."
+                }
+            },
+            "required": ["uuid", "type", "project", "timestamp", "is_pinned", "summary"]
+        }
+    },
+    "type": "object",
+    "properties": {
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+        "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `since` of the next call."
+        },
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching events were left out: past `limit`, past the text budget or past the time limit."
+        }
+    },
+    "required": ["events", "cursor", "has_more"]
+}

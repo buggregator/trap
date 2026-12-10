@@ -1,0 +1,45 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_list.input.json",
+    "title": "events_list input",
+    "type": "object",
+    "allOf": [{"$ref": "event_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The opaque `cursor` of a previous call: only the events changed after it. All the events when omitted or empty, and for a cursor of another run of the server."
+        },
+        "type": true,
+        "project": true,
+        "from": true,
+        "to": true,
+        "search": true,
+        "regex": true,
+        "where": true,
+        "order": {
+            "enum": ["oldest", "newest"],
+            "default": "oldest",
+            "description": "`oldest`: the oldest change first, to page with `cursor`. `newest`: the latest `limit` events, newest first."
+        },
+        "include": {
+            "enum": ["summary", "text"],
+            "default": "summary",
+            "description": "`text` adds the text of each event, as `event_get` gives it, cut to `max_length`."
+        },
+        "max_length": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 50000,
+            "default": 2000,
+            "description": "`include: text` only: the length to cut the text of each event at."
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "default": 50,
+            "description": "The most events to return. `0` returns only the cursor of the latest change."
+        }
+    },
+    "unevaluatedProperties": false
+}

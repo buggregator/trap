@@ -44,8 +44,8 @@ final class ListFeedback implements Tool
     {
         return 'Lists what users wrote in the Sentry feedback widget (`feedback` envelope items) or in legacy '
             . '`user_report` items, newest first: name, email, message, page URL and the error it is about. '
-            . 'Feedback makes no event, so `list_events` does not show it. Narrow by `project` or by `event_id`, '
-            . 'the Sentry event ID of an error; `error_uuid` is the ID of that error for `get_event` while Trap '
+            . 'Feedback makes no event, so `events_list` does not show it. Narrow by `project` or by `event_id`, '
+            . 'the Sentry event ID of an error; `error_uuid` is the UUID of that error for `event_get` while Trap '
             . 'keeps it.';
     }
 
@@ -98,7 +98,7 @@ final class ListFeedback implements Tool
                             ],
                             'error_uuid' => [
                                 'type' => ['string', 'null'],
-                                'description' => 'The ID of that error for `get_event`; null when Trap has not it.',
+                                'description' => 'The UUID of that error for `event_get`; null when Trap has not it.',
                             ],
                             'name' => $string,
                             'email' => $string,

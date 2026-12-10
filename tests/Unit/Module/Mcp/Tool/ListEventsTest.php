@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Mcp\Tool\CollectMemo;
 use Buggregator\Trap\Module\Mcp\Tool\EventFilter;
 use Buggregator\Trap\Module\Mcp\Tool\EventFilterArguments;
 use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
+use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\Event;
@@ -34,10 +35,11 @@ final class ListEventsTest
         $result = $trap->get(ListEvents::class)->call([]);
 
         Assert::same($result['events'][0], [
-            'id' => $dump->event->uuid,
+            'uuid' => $dump->event->uuid,
             'type' => 'var-dump',
             'project' => 'default',
-            'time' => '2023-11-14T22:13:20.500+00:00',
+            'timestamp' => 1_700_000_000.5,
+            'is_pinned' => false,
             'summary' => 'first',
             'fields' => ['value_type' => 'string'],
         ]);
@@ -84,9 +86,77 @@ final class ListEventsTest
         [$keyed, $plain] = $tool->call([])['events'];
 
         Assert::same($keyed['replace_key'], 'health');
-        Assert::same($keyed['pinned'], true);
-        Assert::false(isset($keyed['sticky']));
-        Assert::false(isset($plain['replace_key']) || isset($plain['pinned']));
+        Assert::same($keyed['is_pinned'], true);
+        Assert::false(isset($keyed['is_sticky']));
+        Assert::false(isset($plain['replace_key']));
+        Assert::same($plain['is_pinned'], false);
+    }
+
+    public function testStickyEventIsMarked(): void
+    {
+        $trap = new Trap();
+        $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000001', 'monolog', ['message' => 'on top'], 1.0, sticky: true));
+        $trap->add(Trap::dump('plain'));
+
+        [$sticky, $plain] = $trap->get(ListEvents::class)->call([])['events'];
+
+        Assert::same($sticky['is_sticky'], true);
+        Assert::false(isset($plain['is_sticky']));
+    }
+
+    public function testZeroLimitGivesTheCursorOfTheLatestChange(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListEvents::class);
+        $trap->add(Trap::dump('a'));
+        $trap->add(Trap::dump('b'));
+
+        $now = $tool->call(['limit' => 0]);
+
+        Assert::same($now, ['events' => [], 'cursor' => $tool->call([])['cursor'], 'has_more' => false]);
+    }
+
+    public function testZeroLimitOfAnEmptyStore(): void
+    {
+        $trap = new Trap();
+
+        $now = $trap->get(ListEvents::class)->call(['limit' => 0]);
+
+        Assert::same($now['cursor'], $trap->store->id . ':0');
+    }
+
+    public function testCursorOfZeroLimitListsOnlyTheEventsAddedAfter(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListEvents::class);
+        $trap->add(Trap::dump('before'));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+        $trap->add(Trap::dump('after'));
+
+        $result = $tool->call(['since' => $cursor]);
+
+        Assert::same(self::summaries($result), ['after']);
+    }
+
+    #[DataSet([['limit' => 0, 'type' => 'monolog'], '`type`'], 'with a filter')]
+    #[DataSet([['limit' => 0, 'since' => 'abc:1'], '`since`'], 'with a cursor')]
+    #[DataSet([['limit' => 0, 'order' => 'newest', 'include' => 'text'], '`order`, `include`'], 'with several')]
+    public function testZeroLimitTakesNoOtherArgument(array $arguments, string $named): never
+    {
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage("`limit: 0` returns only the cursor of the latest change and takes no other argument; got $named.");
+
+        (new Trap())->get(ListEvents::class)->call($arguments);
+    }
+
+    public function testZeroLimitTakesNullArgumentsAsNotSent(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListEvents::class);
+
+        $now = $tool->call(['limit' => 0, 'since' => null, 'type' => null]);
+
+        Assert::same($now['cursor'], $trap->store->id . ':0');
     }
 
     #[DataSet(['0123abcd:1'], 'of another process')]
@@ -202,9 +272,9 @@ final class ListEventsTest
     #[DataSet([['max_length' => 50_001], '`max_length` must be an integer from 100 to 50000.'], 'max_length above')]
     #[DataSet([['where' => ['level' => null]], '`where.level` must be'], 'where')]
     #[DataSet([['since' => 1], '`since` must be a string.'], 'cursor integer')]
-    #[DataSet([['limit' => 0], '`limit` must be an integer from 1 to 200.'], 'zero limit')]
-    #[DataSet([['limit' => 201], '`limit` must be an integer from 1 to 200.'], 'limit above maximum')]
-    #[DataSet([['limit' => 1.5], '`limit` must be an integer from 1 to 200.'], 'fractional limit')]
+    #[DataSet([['limit' => -1], '`limit` must be an integer from 0 to 200.'], 'negative limit')]
+    #[DataSet([['limit' => 201], '`limit` must be an integer from 0 to 200.'], 'limit above maximum')]
+    #[DataSet([['limit' => 1.5], '`limit` must be an integer from 0 to 200.'], 'fractional limit')]
     public function testInvalidArguments(array $arguments, string $message): never
     {
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining($message);
@@ -395,7 +465,7 @@ final class ListEventsTest
 
         $event = $trap->get(ListEvents::class)->call([])['events'][0];
 
-        Assert::same(\array_keys($event), ['id', 'type', 'project', 'time', 'summary', 'fields']);
+        Assert::same(\array_keys($event), ['uuid', 'type', 'project', 'timestamp', 'is_pinned', 'summary', 'fields']);
     }
 
     public function testEventWithoutFieldsHasNoFieldsKey(): void
@@ -405,24 +475,74 @@ final class ListEventsTest
 
         $events = $trap->get(ListEvents::class)->call([])['events'];
 
-        Assert::same(\array_keys($events[0]), ['id', 'type', 'project', 'time', 'summary']);
+        Assert::same(\array_keys($events[0]), ['uuid', 'type', 'project', 'timestamp', 'is_pinned', 'summary']);
     }
 
-    #[DataSet(['from'], 'from')]
-    #[DataSet(['to'], 'to')]
-    public function testListedTimeTakesItsEventBack(string $bound): void
+    public function testKeysOfAPinnedStickyKeyedEventInContractOrder(): void
+    {
+        $trap = new Trap();
+        $trap->store->add(new Event(
+            '5a4f8e1c-0000-4000-8000-000000000001',
+            'monolog',
+            ['message' => 'bare'],
+            1.0,
+            replaceKey: 'health',
+            sticky: true,
+        ));
+        $trap->store->pin('5a4f8e1c-0000-4000-8000-000000000001');
+
+        $events = $trap->get(ListEvents::class)->call(['include' => 'text'])['events'];
+
+        Assert::same(
+            \array_keys($events[0]),
+            ['uuid', 'type', 'project', 'timestamp', 'is_pinned', 'is_sticky', 'replace_key', 'summary', 'text'],
+        );
+    }
+
+    #[DataSet(['from', ['listed', 'after']], 'from')]
+    #[DataSet(['to', ['before', 'listed']], 'to')]
+    #[DataSet(['ISO from', ['listed', 'after']], 'ISO from')]
+    #[DataSet(['ISO to', ['before', 'listed']], 'ISO to')]
+    public function testListedTimeTakesItsEventBack(string $bound, array $expected): void
     {
         $trap = new Trap();
         $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000001', 'monolog', ['message' => 'before'], 1_763_287_200.7369));
         $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000002', 'monolog', ['message' => 'listed'], 1_763_287_200.7374));
         $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000003', 'monolog', ['message' => 'after'], 1_763_287_200.738));
         $tool = $trap->get(ListEvents::class);
-        $time = $tool->call(['search' => 'listed'])['events'][0]['time'];
+        $timestamp = $tool->call(['search' => 'listed'])['events'][0]['timestamp'];
+        $iso = \str_starts_with($bound, 'ISO ');
 
-        $result = $tool->call([$bound => $time]);
+        $result = $tool->call([\substr($bound, $iso ? 4 : 0) => $iso ? Time::format($timestamp) : $timestamp]);
 
-        Assert::same($time, '2025-11-16T10:00:00.737+00:00');
-        Assert::same(self::summaries($result), $bound === 'from' ? ['listed', 'after'] : ['before', 'listed']);
+        Assert::same($timestamp, 1_763_287_200.7374);
+        Assert::same(self::summaries($result), $expected);
+    }
+
+    public function testTimestampAsFromAndToListsExactlyItsEvent(): void
+    {
+        $trap = new Trap();
+        $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000001', 'monolog', ['message' => 'before'], 1_763_287_200.737399));
+        $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000002', 'monolog', ['message' => 'listed'], 1_763_287_200.7374));
+        $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000003', 'monolog', ['message' => 'after'], 1_763_287_200.737401));
+        $tool = $trap->get(ListEvents::class);
+        $timestamp = $tool->call(['search' => 'listed'])['events'][0]['timestamp'];
+
+        $result = $tool->call(['from' => $timestamp, 'to' => $timestamp]);
+
+        Assert::same(self::summaries($result), ['listed']);
+    }
+
+    public function testIntegerTimestampIsAnExactSecond(): void
+    {
+        $trap = new Trap();
+        foreach ([1_763_287_199.999999, 1_763_287_200.0, 1_763_287_200.000001] as $i => $timestamp) {
+            $trap->store->add(new Event("5a4f8e1c-0000-4000-8000-00000000000$i", 'monolog', ['message' => "e$i"], $timestamp));
+        }
+
+        $result = $trap->get(ListEvents::class)->call(['from' => 1_763_287_200, 'to' => 1_763_287_200]);
+
+        Assert::same(self::summaries($result), ['e1']);
     }
 
     public function testDateTakesTheWholeDay(): void
@@ -453,10 +573,40 @@ final class ListEventsTest
     {
         $tool = (new Trap())->get(ListEvents::class);
 
-        Assert::same($tool->name(), 'list_events');
+        Assert::same($tool->name(), 'events_list');
+        Assert::same($tool->oldRoute()->name, 'list_events');
         Assert::same($tool->title(), 'List events');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('get_event')->contains('monolog: level, channel')->contains('list_traces')->contains('list_feedback')->contains('list_crons');
+        Assert::string($tool->description())->contains('`event_get`')->contains('`limit: 0`')->notContains('get_event')->contains('monolog: level, channel')->contains('list_traces')->contains('list_feedback')->contains('list_crons');
+    }
+
+    public function testOldResultHasTheShapeOfListEvents(): void
+    {
+        $trap = new Trap();
+        $trap->store->add(new Event(
+            '5a4f8e1c-0000-4000-8000-000000000001',
+            'monolog',
+            ['message' => 'kept'],
+            1_763_287_200.7374,
+            replaceKey: 'health',
+            sticky: true,
+        ));
+        $trap->store->add(new Event('5a4f8e1c-0000-4000-8000-000000000002', 'monolog', ['message' => 'plain'], 1.0));
+        $trap->store->pin('5a4f8e1c-0000-4000-8000-000000000001');
+        $result = $trap->get(ListEvents::class)->call(['include' => 'text']);
+
+        $old = ListEvents::oldResult($result);
+
+        [$kept, $plain] = $old['events'];
+        Assert::same(
+            \array_keys($kept),
+            ['id', 'type', 'project', 'time', 'summary', 'replace_key', 'sticky', 'pinned', 'text'],
+        );
+        Assert::same($kept['id'], '5a4f8e1c-0000-4000-8000-000000000001');
+        Assert::same($kept['time'], '2025-11-16T10:00:00.737+00:00');
+        Assert::same([$kept['sticky'], $kept['pinned']], [true, true]);
+        Assert::same(\array_keys($plain), ['id', 'type', 'project', 'time', 'summary', 'text']);
+        Assert::same([$old['cursor'], $old['has_more']], [$result['cursor'], $result['has_more']]);
     }
 
     public function testCollectWithAMemoDescribesAnUnchangedEventOnce(): void
@@ -515,6 +665,6 @@ final class ListEventsTest
      */
     private static function ids(array $result): array
     {
-        return \array_column($result['events'], 'id');
+        return \array_column($result['events'], 'uuid');
     }
 }

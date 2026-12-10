@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_clear.output.json",
+    "title": "events_clear output",
+    "type": "object",
+    "properties": {
+        "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The number of deleted events."
+        },
+        "kept_pinned": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The number of matching pinned events kept; absent when none were."
+        },
+        "incomplete": {
+            "const": true,
+            "description": "The call ran out of time: call again with the same filter and `cursor` as `since`."
+        },
+        "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "With `incomplete`: the `since` of the next call."
+        }
+    },
+    "required": ["removed"],
+    "dependentRequired": {"incomplete": ["cursor"], "cursor": ["incomplete"]}
+}

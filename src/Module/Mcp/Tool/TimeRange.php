@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
 /**
- * The `from` and `to` arguments, in whole microseconds: the tools list times in milliseconds, and a time compared
- * as a float may land a fraction off the one listed.
+ * The `from` and `to` arguments, in whole microseconds: a time compared as a float may land a fraction off the
+ * `timestamp` listed, and the ISO 8601 times some tools list have milliseconds only.
  *
  * @internal
  */

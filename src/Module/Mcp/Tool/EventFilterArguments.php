@@ -61,7 +61,7 @@ final class EventFilterArguments
             'from' => Time::schema('Only the events caught at this time or later.'),
             'to' => Time::schema('Only the events caught at this time or earlier.'),
             ...TextSearch::schema(\sprintf(
-                'events whose summary or text, as `get_event` shows it without its header line and only the '
+                'events whose summary or text, as `event_get` shows it without its header line and only the '
                 . 'first %d KB of the text,',
                 TextCache::MAX_SEARCHED_BYTES / 1024,
             )),
@@ -156,7 +156,7 @@ final class EventFilterArguments
         }
 
         // An empty JSON object is decoded as an empty array; it is rejected, as with no condition at all
-        // `clear_events` would delete every event
+        // `events_clear` would delete every event
         \is_array($where) && $where !== [] or throw new \InvalidArgumentException(
             '`where` must be an object of at least one field name and value, such as `{"level": "error"}`.',
         );

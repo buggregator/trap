@@ -18,7 +18,7 @@ you post to show the user a table, a diff or a chart in the web UI. The full ref
 - A page the user should keep in sight while you work, such as your findings or what to check next: add
   `"is_sticky": true` to keep it on top of the list, and `"replace_key"` to update that one page as you go
   instead of adding new ones; an `X-Buggregator-Replace-Key` header wins over it. Pin an event the user is to keep
-  with `pin_event`.
+  with `event_pin`.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/html/my-app -H 'Content-Type: application/json' \
@@ -29,9 +29,9 @@ curl -X POST http://127.0.0.1:8000/html/my-app -H 'Content-Type: application/jso
 
 ## Read a page
 
-- `list_events` `{"since": "<cursor>", "type": "html"}`: the summary is the title (else the start of the visible
+- `events_list` `{"since": "<cursor>", "type": "html"}`: the summary is the title (else the start of the visible
   text) and the size.
-- `get_event` gives the title, the size in bytes and the markup, cut to `max_length` (50 000 characters by default):
+- `event_get` gives the title, the size in bytes and the markup, cut to `max_length` (50 000 characters by default):
   raise it to read a larger page whole.
 - Filter with `where`: `title`; `kind: page` leaves out [binary data](#binary-data). `search` looks through the
   markup, tags and attributes included.
@@ -45,8 +45,8 @@ PostgreSQL, FastCGI (a PHP-FPM address that leads to Trap), Redis. Full referenc
 <https://github.com/buggregator/trap/blob/master/docs/binary.md>.
 
 - A connection that sends no bytes, as a port check or a TCP health check, makes no event; the console prints it.
-- `list_events` `{"type": "html", "where": {"kind": "binary"}}`; `where` `{"format": "tls"}` by the guessed format
+- `events_list` `{"type": "html", "where": {"kind": "binary"}}`; `where` `{"format": "tls"}` by the guessed format
   (`tls`, `http2`, `postgres`, `fastcgi`, `redis`, `gzip`, `json`, `text`…). A page has `kind` `page`.
-- `get_event` gives the size, the guessed format with a hint, the entropy and a hexdump of the first 1024 bytes.
-- With the web UI on, `GET http://127.0.0.1:8000/api/binary/<id>` downloads all the bytes; the UI shows a hexdump
+- `event_get` gives the size, the guessed format with a hint, the entropy and a hexdump of the first 1024 bytes.
+- With the web UI on, `GET http://127.0.0.1:8000/api/binary/<uuid>` downloads all the bytes; the UI shows a hexdump
   card and a viewer with search, strings and statistics.

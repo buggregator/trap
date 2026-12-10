@@ -67,7 +67,7 @@ hexdump on the feed card and a viewer of the bytes on the page of the event.
 
 The UI keeps the last 200 events; `/trap/events/@maxEvents` in [`trap.xml`](configuration.md#trapxml) changes it.
 A pinned event is pushed out last: only when all the kept events are pinned. A clear keeps the pinned events when
-the UI asks so; [`clear_events`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
+the UI asks so; [`events_clear`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
 tab shows a pin made in this one when it loads the event list again, e.g. on a reload.
 The «Keep on top of the list» button of a card, or the `t` key, keeps the event in a block above the feed while new
 events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events the button

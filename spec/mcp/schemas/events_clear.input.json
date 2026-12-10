@@ -1,0 +1,26 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_clear.input.json",
+    "title": "events_clear input",
+    "type": "object",
+    "allOf": [{"$ref": "event_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "A `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`: only the events changed after it. A malformed one fails the call."
+        },
+        "type": true,
+        "project": true,
+        "from": true,
+        "to": true,
+        "search": true,
+        "regex": true,
+        "where": true,
+        "include_pinned": {
+            "type": "boolean",
+            "default": false,
+            "description": "Delete the matching pinned events too."
+        }
+    },
+    "unevaluatedProperties": false
+}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Protocol;
 
 use Buggregator\Trap\Module\Mcp\Protocol\JsonRpc;
+use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\BrokenToolsModule;
@@ -109,7 +110,7 @@ final class JsonRpcTest
     public function testWaitInBatchFails(): void
     {
         $rpc = (new Trap())->get(JsonRpc::class);
-        $wait = ['name' => 'wait_for_events', 'arguments' => ['timeout' => 0]];
+        $wait = ['name' => 'events_wait', 'arguments' => ['timeout' => 0]];
 
         $batched = $rpc->process([
             ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => $wait],
@@ -119,8 +120,29 @@ final class JsonRpcTest
 
         Assert::true($batched[0]['result']['isError']);
         Assert::string($batched[0]['result']['content'][0]['text'])->contains("can't run in a JSON-RPC batch");
+        Assert::false(isset($batched[0]['result']['_meta']));
         Assert::same($batched[1]['id'], 2);
         Assert::false($single['result']['isError']);
+    }
+
+    public function testWaitByItsOldNameInBatchFailsAsDeprecated(): void
+    {
+        $rpc = (new Trap())->get(JsonRpc::class);
+
+        $batched = $rpc->process([
+            [
+                'jsonrpc' => '2.0',
+                'id' => 1,
+                'method' => 'tools/call',
+                'params' => ['name' => 'wait_for_events', 'arguments' => ['timeout' => 0]],
+            ],
+            ['jsonrpc' => '2.0', 'id' => 2, 'method' => 'ping'],
+        ]);
+
+        Assert::true($batched[0]['result']['isError']);
+        Assert::string($batched[0]['result']['content'][0]['text'])
+            ->contains("`wait_for_events` can't run in a JSON-RPC batch");
+        Assert::same($batched[0]['result']['_meta'], [McpServer::DEPRECATED => 'renamed to events_wait']);
     }
 
     public function testUndeclaredArgumentInBatchFailsOnlyItsCall(): void
@@ -132,13 +154,13 @@ final class JsonRpcTest
                 'jsonrpc' => '2.0',
                 'id' => 1,
                 'method' => 'tools/call',
-                'params' => ['name' => 'clear_events', 'arguments' => ['sinse' => 'x:1']],
+                'params' => ['name' => 'events_clear', 'arguments' => ['sinse' => 'x:1']],
             ],
             [
                 'jsonrpc' => '2.0',
                 'id' => 2,
                 'method' => 'tools/call',
-                'params' => ['name' => 'list_events', 'arguments' => ['limit' => 1]],
+                'params' => ['name' => 'events_list', 'arguments' => ['limit' => 1]],
             ],
         ]);
 

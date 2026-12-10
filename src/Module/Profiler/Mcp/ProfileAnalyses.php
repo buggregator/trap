@@ -38,7 +38,7 @@ final class ProfileAnalyses
     {
         return [
             'type' => 'string',
-            'description' => 'The ID of a `profiler` event from `list_events` or `wait_for_events`.',
+            'description' => 'The UUID of a `profiler` event from `events_list` or `events_wait`.',
         ];
     }
 
@@ -55,11 +55,11 @@ final class ProfileAnalyses
         $id = $arguments['id'] ?? null;
         \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`id` must be a non-empty string.');
         $record = $this->store->record($id) ?? throw new \InvalidArgumentException(
-            "No event with ID `$id`: it may have been deleted. Call `list_events` with `type: profiler` for the profiles.",
+            "No event with ID `$id`: it may have been deleted. Call `events_list` with `type: profiler` for the profiles.",
         );
         $payload = $record->event->payload;
         $payload instanceof Payload or throw new \InvalidArgumentException(\sprintf(
-            'Event `%s` is a `%s` event, not a profile. Call `list_events` with `type: profiler` for the profiles.',
+            'Event `%s` is a `%s` event, not a profile. Call `events_list` with `type: profiler` for the profiles.',
             $id,
             $record->event->type,
         ));
