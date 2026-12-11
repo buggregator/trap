@@ -1,7 +1,7 @@
 # Reading events
 
 Trap's MCP server answers at `http://127.0.0.1:8000/mcp` while Trap runs with `--mcp`. Its tools read the events
-Trap has caught, the Sentry and OpenTelemetry traces it has received and the Xdebug sessions of `--xdebug`. The full
+Trap has caught, the Sentry and OpenTelemetry traces and logs it has received and the Xdebug sessions of `--xdebug`. The full
 reference: <https://github.com/buggregator/trap/blob/master/docs/mcp.md>.
 
 ## Two clients
@@ -47,6 +47,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `pin_event`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
 | `list_traces`     | Sentry and OpenTelemetry traces; filters by project, source, service, name, duration, errors          |
 | `get_trace`       | One trace as a tree of its spans and transactions, under its findings such as N+1 queries             |
+| `logs_list`       | Monolog records, Sentry logs and OTel logs in one stream, newest first, see [Logs](#logs)             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
 | `list_feedback`   | Sentry user feedback, newest first; by `project` or `event_id` of the error it is about               |
 | `list_crons`      | Cron jobs of Sentry Crons check-ins and ping URLs with their newest runs, see [Cron jobs](#cron-jobs) |
@@ -113,7 +114,7 @@ the span tree with durations and attributes; a Sentry span is named `op: descrip
 error, in its `trace` context, opens the trace of the failed request. Slow traces of the last hour:
 `{"from": "1h", "min_duration_ms": 500}`. The least recently updated traces are dropped once the kept spans and
 transactions pass 10 000 (`TRAP_TELEMETRY_MAX_SPANS`), and clearing the Sentry pages of the web UI drops them too.
-OpenTelemetry logs and metrics have no MCP tool.
+OpenTelemetry metrics have no MCP tool.
 
 `findings` in `list_traces` counts the problems `get_trace` lists above the tree, heaviest first. `n_plus_one` is
 one SQL query (Redis and other NoSQL stores don't count), values shown as `?`, run 5 times or more in one
@@ -123,6 +124,27 @@ it in that code: load the rows in one query (eager loading, `WHERE id IN (…)`)
 finding is gone. The query is `db.query.text`, `db.statement` or the span description; spans without a transaction
 count under the one up their parents, else under the parent span that has not arrived. With `project`, only the
 spans of those projects count.
+
+## Logs
+
+`logs_list` reads every log line in one stream, newest first: Monolog records, and Sentry and OpenTelemetry logs,
+which are not events, so `list_events` and `wait_for_events` never see them. A line holds `source` (`monolog`,
+`sentry`, `otel`), `level` of one vocabulary (`trace`, `debug`, `info`, `warn`, `error`, `fatal`: Monolog's
+`WARNING` is `warn`, `NOTICE` `info`, `CRITICAL` and above `fatal`), `level_name` as sent, `body`, `channel`
+(Monolog) or `service_name`, `trace_id`, `span_id`, `timestamp`, `project` and `attributes` (`context` and `extra`
+of a Monolog record). The `id` of a Monolog line is its event for `get_event`. Filters: `source` and `level` (one,
+a list or a comma list; an unknown value fails the call), `channel`, `service`, `trace_id`, `span_id` (leaves
+Monolog out: it has no span), `project`, `from`, `to`, and `search`: every word in the message or a string or
+number value of the attributes, not a key, any order, case folded for Latin letters only; `"quoted text"` is one
+phrase. The logs of one request from every source: `{"trace_id": "<id>"}`; its errors: add
+`"level": ["error", "fatal"]`. `limit` is 50, 200 at most; `total` counts all the matches. Next page: `offset`, with
+`to` pinned to the first call's first `timestamp` so new lines don't shift it (a relative `from` goes as its ISO time of
+the first call); a late-delivered older line still
+does, repeating one line on the next page. A line without a time, or before 1970 or after 9999 (`timestamp` null),
+comes last and `from`/`to` leave it out, so the pinned pages skip it. A Monolog line's time is when Trap received
+it. Buggregator Server's `window` is `from` here:
+`{"from": "15m"}`. Trap keeps 5 000 Sentry and OTel logs (`TRAP_TELEMETRY_MAX_LOGS`), dropping the oldest tenth
+above it; clearing the Sentry pages of the web UI drops them too.
 
 ## Queue jobs
 

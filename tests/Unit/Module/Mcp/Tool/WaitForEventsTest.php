@@ -465,7 +465,8 @@ final class WaitForEventsTest
             ->contains('`list_events`')
             ->contains('`list_traces`')
             ->contains('`list_feedback`')
-            ->contains('`list_crons`');
+            ->contains('`list_crons`')
+            ->contains('`logs_list`');
     }
 
     public function testSchemaTakesTheListArgumentsWithCountAndTimeout(): void

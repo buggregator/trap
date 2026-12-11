@@ -135,6 +135,8 @@ its severity there too. It takes these filters:
 counts of a facet leave out its own filter, and `source` and `level` list every value, zero included.
 `GET /api/logs/histogram?bucket=60` counts them per bucket as `{bucket, data: [{t, total, error}]}`, where `error`
 counts the `error` and `fatal` lines; empty buckets are left out, and more than 1440 buckets get wider ones.
+AI agents read the same stream, with the same filters and search but the period only as `from` and `to`, with the
+MCP tool [`logs_list`](mcp.md#logs).
 
 The filter bar above a feed narrows it by the values Trap takes from the events; other events have none:
 

@@ -8,17 +8,16 @@ use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
-use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogStream;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as AssertSuccess;
 use Buggregator\Trap\Server\Handler\Router\Attribute\QueryParam;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
-use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
- * The one log stream of the Logs page, as buggregator/server answers it: Monolog records of the feed, and the Sentry
- * and OpenTelemetry logs of the {@see TelemetryStore}, with one level vocabulary, {@see LogLine::LEVELS}.
+ * The one {@see LogStream} of the Logs page, as buggregator/server answers it, with one level vocabulary,
+ * {@see LogLine::LEVELS}.
  *
  * Every endpoint takes the filters of {@see LogFilter::fromQuery()}: `source` and `level` as comma lists, `channel`,
  * `service`, `trace_id`, `span_id`, `search`, `project`, and the period: `window` (`1h`, `7d`, `all`) or `from`
@@ -40,8 +39,7 @@ final class LogsController
     private const MAX_TIME = 253_402_300_800.0;
 
     public function __construct(
-        private readonly EventStore $events,
-        private readonly TelemetryStore $telemetry,
+        private readonly LogStream $stream,
     ) {}
 
     /**
@@ -70,7 +68,7 @@ final class LogsController
             return new Error($filter, 400);
         }
 
-        $result = Json::page($this->lines($filter), Json::pageNumber($page), Json::limit($limit, 100));
+        $result = Json::page($this->stream->lines($filter), Json::pageNumber($page), Json::limit($limit, 100));
         $result['data'] = \array_map(static fn(LogLine $line): array => $line->json(), $result['data']);
 
         return $result;
@@ -108,7 +106,7 @@ final class LogsController
             LogFilter::FACET_SERVICE => [],
         ];
         foreach ($facets as $facet => $counts) {
-            foreach ($this->lines($filter, $facet) as $line) {
+            foreach ($this->stream->lines($filter, $facet) as $line) {
                 $value = match ($facet) {
                     LogFilter::FACET_SOURCE => $line->source,
                     LogFilter::FACET_LEVEL => $line->level,
@@ -162,7 +160,7 @@ final class LogsController
 
         $bucket = (int) $bucket;
         $lines = \array_filter(
-            $this->lines($filter),
+            $this->stream->lines($filter),
             static fn(LogLine $line): bool => $line->time !== null && $line->time >= 0 && $line->time < self::MAX_TIME,
         );
         if ($lines !== []) {
@@ -183,41 +181,5 @@ final class LogsController
         \ksort($buckets);
 
         return ['bucket' => $bucket, 'data' => \array_values($buckets)];
-    }
-
-    /**
-     * @param LogFilter::FACET_*|null $skip The facet whose own filter is left out.
-     * @return list<LogLine> The newest first; among equal times, the last received first.
-     */
-    private function lines(LogFilter $filter, ?string $skip = null): array
-    {
-        $lines = [];
-        if ($filter->wants(LogLine::MONOLOG, $skip)) {
-            // The store iterates from the newest event
-            foreach ($this->events as $event) {
-                if ($event->type !== LogLine::MONOLOG || !$filter->scope->contains($event->projectKey(), $event->timestamp)) {
-                    continue;
-                }
-
-                $line = LogLine::fromEvent($event);
-                $line !== null && $filter->matches($line, $skip) and $lines[] = $line;
-            }
-            $lines = \array_reverse($lines);
-        }
-
-        foreach ($this->telemetry->logs() as $log) {
-            if (!$filter->wants($log->source->value, $skip) || !$filter->scope->contains($log->project, $log->time)) {
-                continue;
-            }
-
-            $line = LogLine::fromLog($log);
-            $filter->matches($line, $skip) and $lines[] = $line;
-        }
-
-        // usort is stable: lines of equal times keep the order of arrival within a source, reversed
-        $lines = \array_reverse($lines);
-        \usort($lines, static fn(LogLine $a, LogLine $b): int => ($b->time ?? 0) <=> ($a->time ?? 0));
-
-        return $lines;
     }
 }

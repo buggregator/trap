@@ -17,8 +17,9 @@ around the frames, the request and the breadcrumbs, the fastest way to an except
 its error reporting. The `sentry` events are the errors: a transaction is a trace, read it with `list_traces` and
 `get_trace` (in an envelope with an error, the error is still the event; a transaction without a trace ID stays a
 `sentry` event). The console prints the message of a `captureMessage()` event (a string, or a
-`message` or `logentry` object); the web UI search finds the event by its `formatted` text and its template. Sentry logs and trace metrics make no event
-and show only on the Sentry pages of the web UI. User feedback (`feedback`, `user_report`) makes no event either: the
+`message` or `logentry` object); the web UI search finds the event by its `formatted` text and its template. Sentry logs make no event:
+`logs_list` reads them, see [mcp.md](mcp.md#logs). Trace metrics make none either and show only on the Sentry pages
+of the web UI. User feedback (`feedback`, `user_report`) makes no event either: the
 web UI shows it on its error and the Feedback tab, and `list_feedback` reads it, see
 [mcp.md](mcp.md#user-feedback). Queue job transactions (`queue.process`; sentry-laravel sends them with
 tracing on, `SENTRY_TRACES_SAMPLE_RATE=1`) are traces and the jobs of the Queues tab; `list_queue_jobs` reads them, see
@@ -126,7 +127,8 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 ```
 
 Read traces with `list_traces` and `get_trace`, not the event tools; they list Sentry traces too. Trap takes logs and metrics too
-(`/v1/logs`, `/v1/metrics`), but shows them only in the console and the web UI: no MCP tool reads them. `http/protobuf`
+(`/v1/logs`, `/v1/metrics`): `logs_list` reads the logs along with Monolog records and Sentry logs, see
+[mcp.md](mcp.md#logs); the metrics show only in the console and the web UI. `http/protobuf`
 needs `open-telemetry/gen-otlp-protobuf` and `google/protobuf` in the project that runs Trap. The web UI files the
 data under the project of the path `/api/{project}/integration/otlp/v1/traces` (also `/logs`, `/metrics`), else of the
 `X-Buggregator-Project` header (`OTEL_EXPORTER_OTLP_HEADERS=X-Buggregator-Project=shop`), else `default`. A numeric
@@ -176,7 +178,8 @@ both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs`
 Monolog's `WARNING` is `warn`, `CRITICAL` and above `fatal`) and the filters `source`, `level` (comma lists; an
 unknown value is `400`), `channel`, `service`, `trace_id`, `span_id`, `search` (all words in the message or a string
 or number value of context, extra or attributes, not keys; `"quoted phrase"`), `project`, `window`;
-`/api/logs/facets` and `/api/logs/histogram` count them.
+`/api/logs/facets` and `/api/logs/histogram` count them. Read the same stream yourself with `logs_list`, see
+[mcp.md](mcp.md#logs).
 A filter bar narrows every feed by the values Trap takes from the events; the MCP tools filter by event fields
 instead:
 

@@ -70,7 +70,8 @@ final class WaitForEvents implements WaitingTool
             . '`cursor` to the next wait or `list_events` to miss nothing. Traces, Sentry transactions among '
             . 'them, are not events and never arrive here: read them with `list_traces`. Neither does Sentry user '
             . 'feedback, an envelope of only feedback included: read it with `list_feedback`; nor do cron '
-            . 'check-ins: read them with `list_crons`.',
+            . 'check-ins: read them with `list_crons`; nor do Sentry and OpenTelemetry logs: read them with '
+            . '`logs_list`.',
             self::DEFAULT_TIMEOUT,
             self::MAX_TIMEOUT,
         );

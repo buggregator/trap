@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
 /**
- * The filters of the one log stream, `/api/logs` and its facets and histogram, as buggregator/server reads them.
+ * The filters of the one {@see LogStream}, `/api/logs` with its facets and histogram, and the MCP tool `logs_list`,
+ * as buggregator/server reads them.
  *
  * @internal
  */
@@ -34,10 +35,8 @@ final class LogFilter
     ) {}
 
     /**
-     * @param string|null $source Comma list of `monolog`, `sentry`, `otel`.
-     * @param string|null $level Comma list of {@see LogLine::LEVELS}.
-     * @param string|null $search Words that must all occur in the message or in a value of the attributes;
-     *        `"quoted text"` is one phrase.
+     * The filter of a query of the UI API, see {@see self::of()}.
+     *
      * @return self|non-empty-string The filter, or why the query is wrong.
      */
     public static function fromQuery(
@@ -45,6 +44,35 @@ final class LogFilter
         ?string $window = null,
         ?string $from = null,
         ?string $to = null,
+        ?string $source = null,
+        ?string $level = null,
+        ?string $channel = null,
+        ?string $service = null,
+        ?string $traceId = null,
+        ?string $spanId = null,
+        ?string $search = null,
+    ): self|string {
+        return self::of(
+            Scope::fromQuery($project, $window, $from, $to),
+            $source,
+            $level,
+            $channel,
+            $service,
+            $traceId,
+            $spanId,
+            $search,
+        );
+    }
+
+    /**
+     * @param string|null $source Comma list of `monolog`, `sentry`, `otel`.
+     * @param string|null $level Comma list of {@see LogLine::LEVELS}.
+     * @param string|null $search Words that must all occur in the message or in a value of the attributes;
+     *        `"quoted text"` is one phrase.
+     * @return self|non-empty-string The filter, or why the query is wrong, as `level: unknown value warning`.
+     */
+    public static function of(
+        Scope $scope,
         ?string $source = null,
         ?string $level = null,
         ?string $channel = null,
@@ -68,7 +96,7 @@ final class LogFilter
         }
 
         return new self(
-            Scope::fromQuery($project, $window, $from, $to),
+            $scope,
             $sources,
             $levels,
             self::text($channel),

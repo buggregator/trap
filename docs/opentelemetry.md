@@ -70,8 +70,8 @@ With the [`file` sender](senders.md#file), each export request is saved as one J
 
 ## Notes
 
-- Traces are given to AI agents by the [MCP server](mcp.md#traces), along with Sentry traces; logs and metrics
-  are not.
+- Traces are given to AI agents by the [MCP server](mcp.md#traces), along with Sentry traces, and logs by
+  [`logs_list`](mcp.md#logs), along with Monolog records and Sentry logs; metrics are not.
 - Exporters running in a browser are not supported: Trap does not answer CORS preflight requests.
 - One export request may carry up to 10 MB (after decompression) and up to 10 000 spans, log records or metric
   data points; a bigger one gets `413`. SDK batch processors export 512 spans at a time by default.

@@ -456,7 +456,7 @@ final class ListEventsTest
         Assert::same($tool->name(), 'list_events');
         Assert::same($tool->title(), 'List events');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('get_event')->contains('monolog: level, channel')->contains('list_traces')->contains('list_feedback')->contains('list_crons');
+        Assert::string($tool->description())->contains('get_event')->contains('monolog: level, channel')->contains('list_traces')->contains('list_feedback')->contains('list_crons')->contains('logs_list');
     }
 
     public function testCollectWithAMemoDescribesAnUnchangedEventOnce(): void

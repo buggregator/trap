@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Frontend;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogStream;
 use Buggregator\Trap\Module\Sentry\Frontend\LogsController;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -24,6 +25,7 @@ use Testo\Test;
 #[Covers(LogsController::class)]
 #[Covers(LogFilter::class)]
 #[Covers(LogLine::class)]
+#[Covers(LogStream::class)]
 #[Test]
 final class LogsControllerTest
 {
@@ -39,7 +41,7 @@ final class LogsControllerTest
     {
         $this->events = new EventStore();
         $this->telemetry = new TelemetryStore();
-        $this->api = new LogsController($this->events, $this->telemetry);
+        $this->api = new LogsController(new LogStream($this->events, $this->telemetry));
         $this->now = \microtime(true);
     }
 

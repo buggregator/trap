@@ -33,7 +33,7 @@ With [`--mcp`](mcp.md#sentry-events), AI agents read the events with their excep
 | `transaction` with op `queue.process`                  | a trace and an attempt of a [queue job](#queue-jobs)                              |
 | `transaction` without a trace ID                       | a `sentry` event, as `event` is: no trace can hold it                             |
 | `span`, `spans` (Span v2)                              | spans of a trace; a segment span is the transaction of its service                |
-| `log`                                                  | log records on the Sentry › Logs page of the web UI                               |
+| `log`                                                  | log records: the Logs page of the web UI, `logs_list`                             |
 | `trace_metric`                                         | metric values on the Sentry › Metrics page of the web UI                          |
 | `profile`                                              | a `profiler` event: the [profile](profiles.md#sentry-profiles) of the transaction |
 | sessions, client reports, attachments, `profile_chunk` | nothing                                                                           |

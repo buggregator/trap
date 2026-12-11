@@ -77,7 +77,8 @@ final class ListEvents implements Tool
             . 'gives the latest events first. Read an event in full with `get_event`, or get the texts of all the '
             . 'listed ones with `include: text`. Traces, Sentry transactions among them, are not events: read '
             . 'them with `list_traces`; neither is Sentry user feedback: read it with `list_feedback`, nor are cron '
-            . 'check-ins: read them with `list_crons`. '
+            . 'check-ins: read them with `list_crons`, nor are Sentry and OpenTelemetry logs: `logs_list` reads them '
+            . 'along with the Monolog records. '
             . self::budgetHelp($this->scan->budget);
     }
 
