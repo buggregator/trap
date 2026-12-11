@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.29.0](https://github.com/buggregator/trap/compare/1.28.0...1.29.0) (2026-12-11)
+
+
+### Features
+
+* **mcp:** add `logs_list`, the Monolog records, Sentry logs and OpenTelemetry logs in one stream, newest first, with the filters and search of `/api/logs` ([943979a](https://github.com/buggregator/trap/commit/943979a30be806c90041c5c3b95eb1abac83f6ed))
+* **sentry:** answer the log endpoints of the web UI 1.48: `/api/logs` lists Monolog, Sentry and OpenTelemetry logs in one stream, `/api/logs/facets` and `/api/logs/histogram` count them ([b634946](https://github.com/buggregator/trap/commit/b63494669bfd49e79dcc279254f610435b680f56))
+* **sentry:** answer the trace endpoints of the web UI 1.48: `/api/traces*`, `known`, `related`, one summary of a trace's spans and errors, and `by_source` counts ([d0a5d10](https://github.com/buggregator/trap/commit/d0a5d1035309c8a0de50682ceb5032b3f0364307))
+
+
+### Bug Fixes
+
+* **ui:** update the web UI to buggregator/frontend 1.48.0 ([57cb1c6](https://github.com/buggregator/trap/commit/57cb1c689a171bfa58641184d03dceb20468d873))
+
 ## [1.28.0](https://github.com/buggregator/trap/compare/1.27.0...1.28.0) (2026-12-09)
 
 
