@@ -73,6 +73,8 @@ final class StaticFilesTest
     #[DataSet(['/settings'])]
     #[DataSet(['/favorites'])]
     #[DataSet(['/logs'])]
+    #[DataSet(['/traces'])]
+    #[DataSet(['/smtp/rules'])]
     #[DataSet(['/sentry/crons'])]
     public function testUiPageOpenedInBrowserGetsIndex(string $path): void
     {

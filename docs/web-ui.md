@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.47.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.48.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -26,7 +26,7 @@ On a shared port the UI takes only its own requests, and the others stay [HTTP d
 
 - `/`, the files of the UI build and `/api/...` routes the UI has;
 - a page of the UI opened in a browser: a `GET` that accepts `text/html` of `/settings`, `/favorites`, `/logs`,
-  `/sentry/...`, `/{type}` or `/{type}/{id}` with an event type of the UI, as `/smtp/{uuid}`;
+  `/traces`, `/sentry/...`, `/{type}` or `/{type}/{id}` with an event type of the UI, as `/smtp/{uuid}`;
 - any `/api/...` call made from a page of the UI (`Sec-Fetch-Site: same-origin`), answered 404 when Trap has no
   such endpoint.
 
@@ -110,12 +110,14 @@ one, as in Buggregator Server 2.17: a state reported every few seconds stays one
 
 ## Logs and feed filters
 
-The Logs page lists the Monolog records with a full-text search over the message, the channel and the keys and
-values of context and extra, case-insensitive, the level and channel filters and a chart of the records over time:
-by minute, in wider bars over a long period.
+The Logs page lists the Monolog records, the Sentry logs and the OpenTelemetry logs in one stream, with filters by
+source, level, channel and service, the counts of each, a search and a chart of the lines over time: by minute, in
+wider bars over a long period. An unfolded line shows the context and extra of a Monolog record or the attributes of
+a Sentry or OpenTelemetry log, and a line with a trace ID lists the other lines of its request. New lines come in
+live.
 
-Apart from that page, `GET /api/logs` of the UI port lists the Monolog records, the Sentry logs and the
-OpenTelemetry logs in one stream, the newest first, as Buggregator Server 2.21 does. Each line has its `source`
+The page reads `GET /api/logs` of the UI port: the lines of all three sources, the newest first, as Buggregator
+Server 2.21 lists them. Each line has its `source`
 (`monolog`, `sentry`, `otel`) and a `level` of one vocabulary: `trace`, `debug`, `info`, `warn`, `error`, `fatal`.
 Monolog's `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`.
 `level_name` is the level as the Monolog record or the Sentry log gave it; an OpenTelemetry log has the level of
@@ -124,7 +126,7 @@ its severity there too. It takes these filters:
 - `source` and `level`, comma lists; an unknown value is `400`;
 - `channel` (Monolog), `service` (Sentry and OpenTelemetry), `trace_id`, `span_id` (it leaves out Monolog records,
   which have no span), `project`, and the period: `window` (`1h`, `7d`, `all`) or `from` and `to`;
-- `search`: unlike the search of the page, every word occurs in the message or in a string or number value of
+- `search`: every word occurs in the message or in a string or number value of
   context, extra or the attributes, not in a key or the channel, in any order. Case is ignored for Latin letters
   only. `"quoted text"` is one phrase;
 - `page` and `limit`: 100 lines by default, 500 at most.
@@ -150,12 +152,18 @@ in `extra.trace_id` or `context.trace_id`, and HTTP dumps and emails with a `sen
 
 ## Sentry pages
 
+Settings › Menu › Navigation lays the menu out in one of three ways: A puts Errors, Traces and Logs on top, above
+the sections of the SDKs (the default); B lists the kinds of data, each with its sources as a filter; C gives Errors,
+Traces and Logs one Observability screen with a tab each. Traces and Logs are pages of their own, `/traces` and
+`/logs`, whatever the layout; the Traces and Logs tabs of the Sentry section open them.
+
 The Sentry section has a page for each kind of data:
 
 - Exceptions: the [Sentry](sentry.md) error events, one by one or grouped by type and message.
 - Traces: the transactions and spans of [Sentry SDKs](sentry.md#what-an-envelope-gives) and
   [OpenTelemetry](opentelemetry.md#how-the-ui-shows-otlp-data) exporters, one trace even when it crosses both.
-  The list gives each trace the duration from its earliest start to its latest end, so work that outlives the
+  The list filters by source (Sentry or OpenTelemetry), route, service, a duration of the root transaction above a
+  limit and traces with errors, and sorts by time or by that duration, the longest first. It gives each trace the duration from its earliest start to its latest end, so work that outlives the
   request, such as a queued job, counts. Its errors are the failed spans and transactions, the exceptions with its
   trace ID and the error and fatal log lines with it, Monolog records included; a trace with any is failed,
   whatever the status of its root transaction. The span count takes every service of the trace, the root and the
