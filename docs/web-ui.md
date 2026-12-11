@@ -136,9 +136,12 @@ The Sentry section has a page for each kind of data:
 - Traces: the transactions and spans of [Sentry SDKs](sentry.md#what-an-envelope-gives) and
   [OpenTelemetry](opentelemetry.md#how-the-ui-shows-otlp-data) exporters, one trace even when it crosses both.
   The list gives each trace the duration from its earliest start to its latest end, so work that outlives the
-  request, such as a queued job, counts. A trace opens with the waterfall, the call sequence between services, the
-  related errors and logs, and a «Profile» link when the [Sentry SDK sent a profile](profiles.md#sentry-profiles)
-  of its transaction. The request view of a trace marks [repeated queries](#repeated-queries-n1) with an N+1 hint and groups their spans.
+  request, such as a queued job, counts. Its errors are the failed spans and transactions, the exceptions with its
+  trace ID and the error and fatal log lines with it, Monolog records included; a trace with any is failed,
+  whatever the status of its root transaction. The span count takes every service of the trace, the root and the
+  transactions included. With a project selected, the list counts only the part of the trace sent to it. A trace
+  opens with the waterfall, the call sequence between services, the related errors and logs, and a «Profile» link
+  when the [Sentry SDK sent a profile](profiles.md#sentry-profiles) of its transaction. The request view of a trace marks [repeated queries](#repeated-queries-n1) with an N+1 hint and groups their spans.
 - Service map: the services and what they call (other services, databases, caches, queues) over the period,
   with requests, errors and durations per service and per call, and the traces through each call. A call is a span
   with a peer: a database or cache address, an HTTP host, a queue; it leads to the service that served it when

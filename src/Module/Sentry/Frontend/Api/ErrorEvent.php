@@ -18,6 +18,7 @@ final class ErrorEvent
      * @param non-empty-string $uuid The feed event, which the UI opens.
      * @param non-empty-string $project
      * @param non-empty-string $fingerprint 16 hex digits: the first exception type and value, or the message.
+     * @param array|null $exception The first exception as sent, for {@see self::frame()}.
      */
     private function __construct(
         public readonly string $uuid,
@@ -34,6 +35,7 @@ final class ErrorEvent
         public readonly ?string $spanId = null,
         public readonly ?string $parentSpanId = null,
         public readonly ?float $capturedAt = null,
+        private readonly ?array $exception = null,
     ) {}
 
     /**
@@ -88,6 +90,7 @@ final class ErrorEvent
             spanId: $spanId === '' ? null : $spanId,
             parentSpanId: $parentSpanId === '' ? null : $parentSpanId,
             capturedAt: ItemReader::time($payload['timestamp'] ?? null),
+            exception: $exception,
         );
     }
 
@@ -97,6 +100,49 @@ final class ErrorEvent
     public function capturedTime(): float
     {
         return $this->capturedAt ?? $this->time;
+    }
+
+    /**
+     * Where the exception was thrown in the code of the application: the last frame with `in_app: true`, else the
+     * last frame; Sentry lists frames from the oldest call.
+     *
+     * @return array{file: string, line: int|null, function: string|null}|null Null without a frame with a file.
+     */
+    public function frame(): ?array
+    {
+        /** @var mixed $frames */
+        $frames = $this->exception['stacktrace']['frames'] ?? null;
+        if (!\is_array($frames)) {
+            return null;
+        }
+
+        $frames = \array_values(\array_filter($frames, \is_array(...)));
+        $frame = \end($frames);
+        foreach (\array_reverse($frames) as $candidate) {
+            if (($candidate['in_app'] ?? null) === true) {
+                $frame = $candidate;
+                break;
+            }
+        }
+
+        if ($frame === false) {
+            return null;
+        }
+
+        $file = self::string($frame['filename'] ?? null) ?: self::string($frame['abs_path'] ?? null);
+        if ($file === '') {
+            return null;
+        }
+
+        /** @var mixed $line */
+        $line = $frame['lineno'] ?? null;
+        $function = self::string($frame['function'] ?? null);
+
+        return [
+            'file' => $file,
+            'line' => \is_int($line) && $line > 0 ? $line : null,
+            'function' => $function === '' ? null : $function,
+        ];
     }
 
     /**

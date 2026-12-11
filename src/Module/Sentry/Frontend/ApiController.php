@@ -7,9 +7,11 @@ namespace Buggregator\Trap\Module\Sentry\Frontend;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Sequence;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ServiceMap;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceSummary;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceView;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
@@ -24,10 +26,13 @@ use Buggregator\Trap\Server\Telemetry\Feedback;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
 use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\Metric;
+use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Server\Telemetry\Trace;
+use Buggregator\Trap\Server\Telemetry\Transaction;
 
 /**
- * The `/api/sentry/*` endpoints of the Sentry pages of the UI, as buggregator/server answers them.
+ * The `/api/sentry/*` and `/api/traces*` endpoints of the Sentry pages of the UI, as buggregator/server answers them.
  *
  * Exceptions are the `sentry` events of the feed; traces, logs, metrics and user feedback come from the
  * {@see TelemetryStore}.
@@ -38,6 +43,8 @@ use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 final class ApiController
 {
     private const SOURCES = ['', 'sentry', 'otel'];
+    private const KNOWN_MAX = 200;
+    private const RELATED_LOGS_MAX = 200;
 
     public function __construct(
         private readonly EventStore $events,
@@ -55,22 +62,39 @@ final class ApiController
     ): array {
         $scope = Scope::fromQuery($project, $window, $from, $to);
 
-        $traces = [];
-        foreach ($this->telemetry->traces() as $id => $trace) {
+        // A trace with parts of both sources counts under each
+        $traces = 0;
+        $traceSources = $logSources = [Source::Sentry->value => 0, Source::Otel->value => 0];
+        foreach ($this->telemetry->traces() as $trace) {
             foreach ($trace->transactions as $transaction) {
                 if ($scope->contains($transaction->project, $transaction->start)) {
-                    $traces[$id] = true;
+                    ++$traces;
+                    foreach (self::sourcesOf($trace, $scope->project) as $source) {
+                        ++$traceSources[$source];
+                    }
                     break;
                 }
             }
         }
 
+        $logs = $this->scopedLogs($scope);
+        foreach ($logs as $log) {
+            ++$logSources[$log->source->value];
+        }
+
+        $exceptions = \count($this->scopedErrors($scope));
         return [
-            'exceptions' => \count($this->scopedErrors($scope)),
-            'traces' => \count($traces),
-            'logs' => \count($this->scopedLogs($scope)),
+            'exceptions' => $exceptions,
+            'traces' => $traces,
+            'logs' => \count($logs),
             'metrics' => \count($this->scopedMetrics($scope)),
             'feedback' => \count($this->scopedFeedback($scope)),
+            'by_source' => [
+                // Exceptions come from Sentry SDKs only
+                'exceptions' => [Source::Sentry->value => $exceptions, Source::Otel->value => 0],
+                'traces' => $traceSources,
+                'logs' => $logSources,
+            ],
         ];
     }
 
@@ -217,12 +241,19 @@ final class ApiController
     /**
      * One row per trace, the newest first: its root transaction, the one without a parent span, else
      * the earliest. Traces of spans only, without any transaction, are not listed.
+     * The counts and the `status` of a row are of the {@see TraceSummary}; `root_status` is the root's own.
      *
      * @param string|null $source `sentry` or `otel`: traces with any part from it.
      * @param string|null $service Traces any part of which comes from the service.
+     * @param string|null $name A part of the name of the root transaction, case-insensitive.
+     * @param string|null $minDuration Milliseconds, a whole number: the root transaction took at least as long.
+     * @param string|null $hasErrors `1` or `true`: only the traces with an error of {@see TraceSummary}.
+     * @param string|null $sort `recent`, by default, or `duration`: the longest root transaction first.
      */
     #[StaticRoute(Method::Get, 'api/sentry/traces')]
-    #[AssertSuccess(Method::Get, 'api/sentry/traces?source=otel&page=2')]
+    #[StaticRoute(Method::Get, 'api/traces')]
+    #[AssertSuccess(Method::Get, 'api/sentry/traces?source=otel&page=2'),
+        AssertSuccess(Method::Get, 'api/traces?name=orders&min_duration=100&has_errors=1&sort=duration'),]
     public function traces(
         #[QueryParam] ?string $project = null,
         #[QueryParam] ?string $window = null,
@@ -230,6 +261,10 @@ final class ApiController
         #[QueryParam] ?string $to = null,
         #[QueryParam] ?string $source = null,
         #[QueryParam] ?string $service = null,
+        #[QueryParam] ?string $name = null,
+        #[QueryParam('min_duration')] ?string $minDuration = null,
+        #[QueryParam('has_errors')] ?string $hasErrors = null,
+        #[QueryParam] ?string $sort = null,
         #[QueryParam] int $page = 1,
         #[QueryParam] int $limit = 50,
     ): array|Error {
@@ -237,12 +272,48 @@ final class ApiController
             return new Error('source must be sentry or otel', 400);
         }
 
+        $minDuration ??= '';
+        if ($minDuration !== '' && !\ctype_digit($minDuration)) {
+            return new Error('min_duration must be milliseconds, a whole number', 400);
+        }
+
+        $errorsOnly = match ($hasErrors ?? '') {
+            '', '0', 'false' => false,
+            '1', 'true' => true,
+            default => null,
+        };
+        if ($errorsOnly === null) {
+            return new Error('has_errors must be 1 or 0', 400);
+        }
+
+        $byDuration = match ($sort ?? '') {
+            '', 'recent' => false,
+            'duration' => true,
+            default => null,
+        };
+        if ($byDuration === null) {
+            return new Error('sort must be recent or duration', 400);
+        }
+
         $scope = Scope::fromQuery($project, $window, $from, $to);
         $service = \trim((string) $service);
+        $name = \trim((string) $name);
+        [$exceptions, $errorLogs] = $this->telemetry->traces() === [] ? [[], []] : $this->traceErrors($scope->project);
+        $summary = static fn(Trace $trace): TraceSummary => TraceSummary::of(
+            $trace,
+            $scope->project,
+            $exceptions[$trace->id] ?? 0,
+            $errorLogs[$trace->id] ?? 0,
+        );
+        /** @var list<array{Transaction, TraceView, Trace, TraceSummary|null, array{int, float|int}}> $rows */
         $rows = [];
         foreach ($this->telemetry->traces() as $trace) {
             $root = $trace->root($scope->project);
-            if ($root === null || !$scope->contains($root->project, $root->start)) {
+            if ($root === null
+                || !$scope->contains($root->project, $root->start)
+                || ($name !== '' && \mb_stripos($root->name, $name) === false)
+                || ($minDuration !== '' && ($root->durationMs() ?? -1) < (int) $minDuration)
+            ) {
                 continue;
             }
 
@@ -256,15 +327,26 @@ final class ApiController
                 }
             }
 
-            $rows[] = [$root, $view];
+            // Counted here only for the filter, and only when the cheaper counts have no error; the rows of the
+            // page are counted below
+            $counts = null;
+            if ($errorsOnly && !isset($exceptions[$trace->id]) && !isset($errorLogs[$trace->id])) {
+                $counts = $summary($trace);
+                if ($counts->errorCount() === 0) {
+                    continue;
+                }
+            }
+
+            $order = [$byDuration ? $root->durationMs() ?? -1 : 0, $root->start ?? 0];
+            $rows[] = [$root, $view, $trace, $counts, $order];
         }
 
-        \usort($rows, static fn(array $a, array $b): int => ($b[0]->start ?? 0) <=> ($a[0]->start ?? 0));
+        \usort($rows, static fn(array $a, array $b): int => $b[4] <=> $a[4]);
         $page = Json::pageNumber($page);
         $limit = Json::limit($limit, 50);
         $result = Json::page($rows, $page, $limit);
         $result['data'] = \array_map(
-            static fn(array $row): array => $row[1]->row($row[0]),
+            static fn(array $row): array => $row[1]->row($row[0], $row[3] ?? $summary($row[2])),
             $result['data'],
         );
 
@@ -272,18 +354,49 @@ final class ApiController
     }
 
     /**
+     * Which of the traces have a transaction stored, so that a feed card links only to a trace that has a page:
+     * SDKs put a trace ID on every error, with tracing off too.
+     *
+     * @param string|null $ids Comma-separated, at most 200.
+     */
+    #[StaticRoute(Method::Get, 'api/sentry/traces/known')]
+    #[StaticRoute(Method::Get, 'api/traces/known')]
+    #[AssertSuccess(Method::Get, 'api/traces/known?ids=a,b&project=shop', ['ids' => 'a,b', 'project' => 'shop'])]
+    public function known(#[QueryParam] ?string $ids = null, #[QueryParam] ?string $project = null): array|Error
+    {
+        $ids = \array_values(\array_unique(\array_filter(
+            \array_map('trim', \explode(',', (string) $ids)),
+            static fn(string $id): bool => $id !== '',
+        )));
+        if (\count($ids) > self::KNOWN_MAX) {
+            return new Error(\sprintf('at most %d ids', self::KNOWN_MAX), 400);
+        }
+
+        $project = self::project($project);
+        $known = [];
+        foreach ($ids as $id) {
+            $this->telemetry->trace($id)?->root($project) === null or $known[] = $id;
+        }
+
+        return ['known' => $known];
+    }
+
+    /**
      * Answers 404 for a trace without a transaction: the UI probes traces of error events by ID.
      */
-    #[RegexpRoute(Method::Get, '#^api/sentry/traces/(?<traceId>[\w-]++)$#')]
+    #[RegexpRoute(Method::Get, '#^api/(?:sentry/)?traces/(?!known$)(?<traceId>[\w-]++)$#')]
     #[AssertSuccess(Method::Get, 'api/sentry/traces/5b8efff798038103d269b633813fc60c', [
         'traceId' => '5b8efff798038103d269b633813fc60c',
         'project' => null,
     ]),
+        AssertSuccess(Method::Get, 'api/traces/5b8efff798038103d269b633813fc60c', [
+            'traceId' => '5b8efff798038103d269b633813fc60c',
+            'project' => null,
+        ]),
         AssertFail(Method::Get, 'api/sentry/traces/'),]
     public function trace(string $traceId, #[QueryParam] ?string $project = null): array|Error
     {
-        $project = \trim((string) $project);
-        $project = $project === '' ? null : $project;
+        $project = self::project($project);
         $trace = $this->telemetry->trace($traceId);
         $root = $trace?->root($project);
         if ($trace === null || $root === null) {
@@ -293,24 +406,44 @@ final class ApiController
         $findings = $this->insights->of($trace, $project === null ? [] : [$project]);
         $result = (new TraceView($trace, $project))->detail($root, $findings, $this->profileOf($root->id));
 
-        $related = [];
-        foreach ($this->scopedErrors(new Scope($project)) as $error) {
-            $error->traceId === $traceId and $related[] = $error;
-        }
-        \usort($related, static fn(ErrorEvent $a, ErrorEvent $b): int => $b->time <=> $a->time);
-        $result['related_errors'] = \array_map(static fn(ErrorEvent $error): array => [
-            'id' => $error->uuid,
-            'exception_type' => $error->type,
-            'received_at' => Json::time($error->time),
-        ], $related);
+        $errors = $this->traceExceptions($traceId, $project);
+        $logs = $this->traceLogs($traceId, $project);
+        $errorLogs = \count(\array_filter($logs, static fn(LogLine $line): bool => LogLine::isError($line->level)));
 
-        $logs = 0;
-        foreach ($this->telemetry->logs() as $log) {
-            $log->traceId === $traceId && ($project === null || $log->project === $project) and ++$logs;
-        }
-        $result['related_log_count'] = $logs;
+        $result['summary'] = TraceSummary::of($trace, $project, \count($errors), $errorLogs)->json($root->status);
+        $result['related_errors'] = \array_map(self::relatedError(...), $errors);
+        // The tab it names lists `/api/sentry/logs`, which has no Monolog records
+        $result['related_log_count'] = \count(\array_filter(
+            $logs,
+            static fn(LogLine $line): bool => $line->source !== LogLine::MONOLOG,
+        ));
 
         return $result;
+    }
+
+    /**
+     * The exceptions of a trace and its log lines of every source, the newest first: at most 200 lines,
+     * `logs_total` counts them all.
+     */
+    #[RegexpRoute(Method::Get, '#^api/traces/(?<traceId>[\w-]++)/related$#')]
+    #[AssertSuccess(Method::Get, 'api/traces/5b8efff798038103d269b633813fc60c/related?project=shop', [
+        'traceId' => '5b8efff798038103d269b633813fc60c',
+        'project' => 'shop',
+    ])]
+    public function related(string $traceId, #[QueryParam] ?string $project = null): array
+    {
+        $project = self::project($project);
+        $logs = $this->traceLogs($traceId, $project);
+
+        return [
+            'trace_id' => $traceId,
+            'exceptions' => \array_map(self::relatedError(...), $this->traceExceptions($traceId, $project)),
+            'logs' => \array_map(
+                static fn(LogLine $line): array => $line->json(),
+                \array_slice($logs, 0, self::RELATED_LOGS_MAX),
+            ),
+            'logs_total' => \count($logs),
+        ];
     }
 
     /**
@@ -318,7 +451,7 @@ final class ApiController
      * @param string|null $source `sentry` or `otel`.
      */
     #[StaticRoute(Method::Get, 'api/sentry/logs')]
-    #[AssertSuccess(Method::Get, 'api/sentry/logs?level=warn,error&trace_id=abc')]
+    #[AssertSuccess(Method::Get, 'api/sentry/logs?level=warn,error&trace_id=abc&span_id=def')]
     public function logs(
         #[QueryParam] ?string $project = null,
         #[QueryParam] ?string $window = null,
@@ -326,6 +459,7 @@ final class ApiController
         #[QueryParam] ?string $to = null,
         #[QueryParam] ?string $level = null,
         #[QueryParam('trace_id')] ?string $traceId = null,
+        #[QueryParam('span_id')] ?string $spanId = null,
         #[QueryParam] ?string $source = null,
         #[QueryParam] int $page = 1,
         #[QueryParam] int $limit = 100,
@@ -339,6 +473,7 @@ final class ApiController
             $this->scopedLogs(Scope::fromQuery($project, $window, $from, $to)),
             static fn(Log $log): bool => ($levels === [] || \in_array($log->level, $levels, true))
                 && ($traceId === null || $traceId === '' || $log->traceId === $traceId)
+                && ($spanId === null || $spanId === '' || $log->spanId === $spanId)
                 && ($source === null || $source === '' || $log->source->value === $source),
         );
         $logs = self::newestFirst($logs);
@@ -485,6 +620,18 @@ final class ApiController
         return $items;
     }
 
+    private static function relatedError(ErrorEvent $error): array
+    {
+        return [
+            'id' => $error->uuid,
+            'span_id' => $error->spanId,
+            'exception_type' => $error->type,
+            'exception_value' => $error->value,
+            'frame' => $error->frame(),
+            'received_at' => Json::time($error->time),
+        ];
+    }
+
     /**
      * @return non-empty-string|null Null for any project.
      */
@@ -492,6 +639,112 @@ final class ApiController
     {
         $project = \trim((string) $project);
         return $project === '' ? null : $project;
+    }
+
+    /**
+     * Where the data of the trace came from: `sentry`, `otel` or both.
+     *
+     * @param non-empty-string|null $project
+     * @return list<'sentry'|'otel'>
+     */
+    private static function sourcesOf(Trace $trace, ?string $project): array
+    {
+        $sources = [];
+        foreach ([$trace->transactions, $trace->spans] as $items) {
+            foreach ($items as $item) {
+                if ($project === null || $item->project === $project) {
+                    $sources[$item->source->value] = $item->source->value;
+                    if (\count($sources) === \count(Source::cases())) {
+                        return \array_values($sources);
+                    }
+                }
+            }
+        }
+
+        return \array_values($sources);
+    }
+
+    /**
+     * The exceptions and the error log lines of every trace, for the {@see TraceSummary} of a list.
+     *
+     * @param non-empty-string|null $project
+     * @return array{array<array-key, int<1, max>>, array<array-key, int<1, max>>} Counts by trace ID, an int key
+     *         for an all-digit one.
+     */
+    private function traceErrors(?string $project): array
+    {
+        $exceptions = $errorLogs = [];
+        foreach ($this->scopedErrors(new Scope($project)) as $error) {
+            $error->traceId === null or $exceptions[$error->traceId] = ($exceptions[$error->traceId] ?? 0) + 1;
+        }
+
+        // From the facets and fields, without a LogLine for every record
+        foreach ($this->events as $event) {
+            $trace = $event->facets[Facets::TRACE][0] ?? null;
+            if ($trace !== null
+                && $event->type === LogLine::MONOLOG
+                && ($project === null || $event->projectKey() === $project)
+                && LogLine::isError(LogLine::monologLevel($event->facets[Facets::LEVEL][0] ?? ''))
+            ) {
+                $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
+            }
+        }
+
+        foreach ($this->telemetry->logs() as $log) {
+            if ($log->traceId !== null
+                && ($project === null || $log->project === $project)
+                && LogLine::isError(\strtolower($log->level))
+            ) {
+                $errorLogs[$log->traceId] = ($errorLogs[$log->traceId] ?? 0) + 1;
+            }
+        }
+
+        return [$exceptions, $errorLogs];
+    }
+
+    /**
+     * @param non-empty-string|null $project
+     * @return list<ErrorEvent> The newest first.
+     */
+    private function traceExceptions(string $traceId, ?string $project): array
+    {
+        $errors = \array_values(\array_filter(
+            $this->scopedErrors(new Scope($project)),
+            static fn(ErrorEvent $error): bool => $error->traceId === $traceId,
+        ));
+        \usort($errors, static fn(ErrorEvent $a, ErrorEvent $b): int => $b->time <=> $a->time);
+
+        return $errors;
+    }
+
+    /**
+     * @param non-empty-string|null $project
+     * @return list<LogLine> The newest first.
+     */
+    private function traceLogs(string $traceId, ?string $project): array
+    {
+        $lines = [];
+        // The store iterates from the newest event
+        foreach ($this->events as $event) {
+            if (($event->facets[Facets::TRACE][0] ?? null) === $traceId
+                && ($project === null || $event->projectKey() === $project)
+            ) {
+                $line = LogLine::fromEvent($event);
+                $line === null or $lines[] = $line;
+            }
+        }
+
+        $lines = \array_reverse($lines);
+        foreach ($this->telemetry->logs() as $log) {
+            $log->traceId === $traceId && ($project === null || $log->project === $project)
+                and $lines[] = LogLine::fromLog($log);
+        }
+
+        // usort is stable: lines of equal times keep the order of arrival within a source, reversed
+        $lines = \array_reverse($lines);
+        \usort($lines, static fn(LogLine $a, LogLine $b): int => ($b->time ?? 0) <=> ($a->time ?? 0));
+
+        return $lines;
     }
 
     /**

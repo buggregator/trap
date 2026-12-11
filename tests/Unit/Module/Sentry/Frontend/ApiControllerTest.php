@@ -7,7 +7,9 @@ namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Frontend;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceSummary;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\TraceView;
 use Buggregator\Trap\Module\Sentry\Frontend\ApiController;
 use Buggregator\Trap\Module\Sentry\Frontend\ClearController;
@@ -37,6 +39,8 @@ use Testo\Test;
 #[Covers(ApiController::class)]
 #[Covers(ClearController::class)]
 #[Covers(TraceView::class)]
+#[Covers(TraceSummary::class)]
+#[Covers(LogLine::class)]
 #[Covers(ErrorEvent::class)]
 #[Covers(Scope::class)]
 #[Covers(Json::class)]
@@ -64,10 +68,22 @@ final class ApiControllerTest
     {
         $this->fill();
 
-        Assert::same($this->api->counts(), ['exceptions' => 3, 'traces' => 2, 'logs' => 3, 'metrics' => 2, 'feedback' => 0]);
-        Assert::same($this->api->counts(project: 'shop'), ['exceptions' => 2, 'traces' => 1, 'logs' => 2, 'metrics' => 1, 'feedback' => 0]);
-        Assert::same($this->api->counts(window: '1h'), ['exceptions' => 2, 'traces' => 1, 'logs' => 2, 'metrics' => 1, 'feedback' => 0]);
+        Assert::same($this->totals(), ['exceptions' => 3, 'traces' => 2, 'logs' => 3, 'metrics' => 2, 'feedback' => 0]);
+        Assert::same($this->totals(project: 'shop'), ['exceptions' => 2, 'traces' => 1, 'logs' => 2, 'metrics' => 1, 'feedback' => 0]);
+        Assert::same($this->totals(window: '1h'), ['exceptions' => 2, 'traces' => 1, 'logs' => 2, 'metrics' => 1, 'feedback' => 0]);
         Assert::same($this->api->counts(window: 'all'), $this->api->counts());
+    }
+
+    public function testCountsTracesAndLogsBySource(): void
+    {
+        $this->fill();
+
+        Assert::same($this->api->counts()['by_source'], [
+            'exceptions' => ['sentry' => 3, 'otel' => 0],
+            'traces' => ['sentry' => 2, 'otel' => 1],
+            'logs' => ['sentry' => 2, 'otel' => 1],
+        ]);
+        Assert::same($this->api->counts(project: 'other')['by_source']['traces'], ['sentry' => 1, 'otel' => 0]);
     }
 
     public function testGroupsExceptionsByFingerprint(): void
@@ -120,7 +136,10 @@ final class ApiControllerTest
         Assert::same($result['meta']['total'], 2);
         $row = $result['data'][0];
         Assert::same([$row['trace_id'], $row['transaction_id'], $row['transaction_name']], [self::T1, 'root', 'GET /orders']);
-        Assert::same([$row['duration_ms'], $row['span_count'], $row['error_count']], [1000, 2, 1]);
+        // Spans `http` and `db`, transactions `root` and `pay-txn`; span `http`, exceptions e1 and e2, log l3
+        Assert::same([$row['duration_ms'], $row['span_count'], $row['error_count']], [1000, 4, 4]);
+        Assert::same([$row['failed_spans'], $row['exceptions'], $row['error_logs']], [1, 2, 1]);
+        Assert::same([$row['status'], $row['root_status']], ['error', 'ok']);
         Assert::same($row['sources'], ['sentry', 'otel']);
         Assert::same($row['services'], ['shop-api', 'billing']);
         Assert::same(\array_column($row['preview_spans'], 'span_id'), ['http', 'db']);
@@ -145,10 +164,10 @@ final class ApiControllerTest
         $row = $this->api->traces()['data'][0];
         $shop = $this->api->traces(project: 'shop')['data'][0];
 
-        Assert::same([$row['duration_ms'], $row['span_count'], $row['error_count']], [530, 2, 1]);
+        Assert::same([$row['duration_ms'], $row['span_count'], $row['error_count']], [530, 4, 1]);
         $db = \array_column($row['preview_spans'], null, 'span_id')['db'];
         Assert::same($db['start_offset_ms'] + $db['duration_ms'], 528);
-        Assert::same([$shop['duration_ms'], $shop['span_count'], $shop['error_count']], [200, 1, 0]);
+        Assert::same([$shop['duration_ms'], $shop['span_count'], $shop['error_count'], $shop['status']], [200, 2, 0, 'ok']);
     }
 
     public function testFiltersTraces(): void
@@ -162,6 +181,227 @@ final class ApiControllerTest
         $error = $this->api->traces(source: 'zipkin');
         Assert::instanceOf($error, Error::class);
         Assert::same($error->httpCode(), 400);
+    }
+
+    public function testFiltersAndSortsTracesByTheRoot(): void
+    {
+        $this->fill();
+        $ids = static fn(array|Error $result): array => \array_column($result['data'], 'trace_id');
+
+        Assert::same($ids($this->api->traces(name: 'ORDERS')), [self::T1]);
+        Assert::same($ids($this->api->traces(minDuration: '1000')), [self::T1, self::T2]);
+        Assert::same($ids($this->api->traces(minDuration: '1001')), []);
+        Assert::same($ids($this->api->traces(hasErrors: '1')), [self::T1]);
+        Assert::same($ids($this->api->traces(hasErrors: 'false')), [self::T1, self::T2]);
+
+        $this->telemetry->add(self::batch('other', new Transaction('long', 'other', 'aa', null, null, 'cron', 'task', '', $this->now - 9000, $this->now - 8000, Source::Sentry, null)));
+        Assert::same($ids($this->api->traces(sort: 'duration')), ['aa', self::T1, self::T2]);
+        Assert::same($this->api->traces(sort: 'duration')['data'][0]['status'], 'ok');
+
+        foreach ([['minDuration' => '1.5'], ['minDuration' => '-1'], ['hasErrors' => 'yes'], ['sort' => 'name']] as $query) {
+            $error = $this->api->traces(...$query);
+            Assert::instanceOf($error, Error::class);
+            Assert::same($error->httpCode(), 400);
+        }
+    }
+
+    public function testCountsATransactionStoredAsASpanToo(): void
+    {
+        $now = $this->now;
+        $batch = self::batch(
+            'shop',
+            new Transaction('root', 'shop', self::T1, 'r', null, 'GET /', 'http.server', 'ok', $now - 2, $now - 1, Source::Otel, 'api'),
+            new Transaction('job', 'shop', self::T1, 'j', 'r', 'job', 'queue.process', 'internal_error', $now - 2, $now - 1, Source::Otel, 'worker'),
+        );
+        // The span of `job` is stored as a span too, failed
+        $batch->spans = [new Span('shop', self::T1, 'j', 'r', 'job', 'queue.process', 'job', 'error', $now - 2, $now - 1, Source::Otel, 'worker')];
+        $this->telemetry->add($batch);
+
+        $row = $this->api->traces()['data'][0];
+
+        Assert::same([$row['span_count'], $row['failed_spans'], $row['status']], [2, 1, 'error']);
+    }
+
+    public function testFrameFallsBackToTheLastFrameAndItsPath(): void
+    {
+        $this->fill();
+        $this->events->add(new Event('e4', 'sentry', [
+            'exception' => ['values' => [[
+                'type' => 'Error',
+                'stacktrace' => ['frames' => [
+                    ['filename' => 'vendor/a.php', 'in_app' => false],
+                    ['abs_path' => '/app/vendor/b.php', 'lineno' => 0, 'in_app' => false],
+                ]],
+            ]]],
+            'contexts' => ['trace' => ['trace_id' => self::T1]],
+        ], $this->now - 20, 'shop'));
+
+        Assert::same(
+            $this->api->related(self::T1)['exceptions'][0]['frame'],
+            ['file' => '/app/vendor/b.php', 'line' => null, 'function' => null],
+        );
+    }
+
+    public function testHasErrorsCountsExceptionsAndErrorLogsOfTheProject(): void
+    {
+        $this->fill();
+        // In T2 of project `other`: a Monolog error, and an exception of project `shop`
+        $this->events->add(self::monolog('m1', 'ERROR', self::T2, $this->now - 50, 'other'));
+        $this->events->add(new Event('e4', 'sentry', ['contexts' => ['trace' => ['trace_id' => self::T2]]], $this->now - 40, 'shop'));
+
+        $row = $this->api->traces(project: 'other')['data'][0];
+
+        Assert::same([$row['trace_id'], $row['exceptions'], $row['error_logs'], $row['status']], [self::T2, 0, 1, 'error']);
+        Assert::same(\array_column($this->api->traces(hasErrors: '1')['data'], 'trace_id'), [self::T1, self::T2]);
+        // A Monolog error of project `shop` is not an error of the part of T2 in `other`
+        $this->events->delete('m1');
+        $this->events->add(self::monolog('m2', 'CRITICAL', self::T2, $this->now - 30, 'shop'));
+        Assert::same($this->api->traces(project: 'other')['data'][0]['error_logs'], 0);
+        Assert::same($this->api->traces(project: 'other', hasErrors: '1')['data'], []);
+    }
+
+    public function testRelatedListsAtMost200Lines(): void
+    {
+        $this->fill();
+        $batch = new Batch('shop');
+        foreach (\range(1, 201) as $i) {
+            $batch->logs[] = new Log("x$i", 'shop', 'info', "line $i", $this->now - 1000 + $i, Source::Sentry, self::T2);
+        }
+        $this->telemetry->add($batch);
+
+        $related = $this->api->related(self::T2);
+
+        Assert::same([\count($related['logs']), $related['logs_total']], [200, 201]);
+        Assert::same($related['logs'][0]['id'], 'x201');
+    }
+
+    public function testFiltersByTheRootNotTheWholeTrace(): void
+    {
+        $now = $this->now;
+        // Root `r` of 200 ms; the trace lasts 530 ms with a job of another transaction
+        $this->telemetry->add(self::batch(
+            'shop',
+            new Transaction('root', 'shop', self::T1, 'r', null, 'POST /checkout', 'http.server', 'ok', $now - 10, $now - 9.8, Source::Sentry, 'api'),
+            new Transaction('job', 'shop', self::T1, 'w', 'r', 'order job', 'queue.process', 'ok', $now - 9.6, $now - 9.47, Source::Sentry, 'worker'),
+        ));
+        $this->telemetry->add(self::batch(
+            'shop',
+            new Transaction('o', 'shop', self::T2, null, null, 'GET /', 'http.server', 'ok', $now - 20, $now - 19.7, Source::Sentry, 'api'),
+        ));
+        $ids = static fn(array|Error $result): array => \array_column($result['data'], 'trace_id');
+
+        Assert::same($this->api->traces()['data'][0]['duration_ms'], 530);
+        Assert::same($ids($this->api->traces(minDuration: '300')), [self::T2]);
+        Assert::same($ids($this->api->traces(sort: 'duration')), [self::T2, self::T1]);
+        Assert::same($ids($this->api->traces(name: 'job')), []);
+    }
+
+    public function testHasErrorsKeepsATraceWhoseOnlyErrorIsASpan(): void
+    {
+        $this->fill();
+
+        // T2 of `other`: no exception or log of it, only a failed span
+        $spans = new Batch('other');
+        $spans->spans = [new Span('other', self::T2, 'f', null, 'o', 'db', 'SELECT', 'internal_error', $this->now - 7200, $this->now - 7199.5, Source::Sentry, 'worker')];
+        $this->telemetry->add($spans);
+        $row = $this->api->traces(project: 'other', hasErrors: '1')['data'][0];
+
+        Assert::same([$row['trace_id'], $row['failed_spans'], $row['error_count'], $row['status']], [self::T2, 1, 1, 'error']);
+        $detail = $this->api->trace(self::T2, project: 'other')['summary'];
+        Assert::same($detail, \array_intersect_key($row, $detail));
+        $shop = $this->api->trace(self::T1, project: 'shop')['summary'];
+        Assert::same($shop, \array_intersect_key($this->api->traces(project: 'shop')['data'][0], $shop));
+    }
+
+    public function testTellsWhichTracesAreStored(): void
+    {
+        $this->fill();
+
+        Assert::same($this->api->known(ids: self::T1 . ', unknown,' . self::T2 . ',' . self::T1), ['known' => [self::T1, self::T2]]);
+        Assert::same($this->api->known(ids: self::T1 . ',' . self::T2, project: 'other'), ['known' => [self::T2]]);
+        Assert::same($this->api->known(), ['known' => []]);
+        // A trace of spans only has no page
+        $spans = new Batch('shop');
+        $spans->spans = [new Span('shop', 'bb', 's', null, null, 'db', 'SELECT', 'ok', $this->now, $this->now, Source::Otel, null)];
+        $this->telemetry->add($spans);
+        Assert::same($this->api->known(ids: 'bb'), ['known' => []]);
+
+        $error = $this->api->known(ids: \implode(',', \range(1, 201)));
+        Assert::instanceOf($error, Error::class);
+        Assert::same($error->httpCode(), 400);
+    }
+
+    public function testTraceHasSummaryAndErrorsWithSpanAndFrame(): void
+    {
+        $this->fill();
+        $this->events->add(new Event('e4', 'sentry', [
+            'exception' => ['values' => [[
+                'type' => 'LogicException',
+                'value' => 'Nope',
+                'stacktrace' => ['frames' => [
+                    ['filename' => 'app/Http/Kernel.php', 'lineno' => 10, 'function' => 'handle', 'in_app' => true],
+                    ['filename' => 'app/Orders.php', 'lineno' => 42, 'function' => 'list', 'in_app' => true],
+                    ['abs_path' => '/app/vendor/lib/Db.php', 'lineno' => 7, 'in_app' => false],
+                ]],
+            ]]],
+            'contexts' => ['trace' => ['trace_id' => self::T1, 'span_id' => 'db']],
+        ], $this->now - 20, 'shop'));
+        $this->events->add(self::monolog('m1', 'ERROR', self::T1, $this->now - 50));
+
+        $result = $this->api->trace(self::T1);
+        $row = $this->api->traces()['data'][0];
+
+        $summary = \array_intersect_key($row, $result['summary']);
+        Assert::same($result['summary'], $summary);
+        Assert::same([$result['summary']['exceptions'], $result['summary']['error_logs']], [3, 2]);
+        // Of the Sentry and OTel logs that the tab it names lists
+        Assert::same($result['related_log_count'], 2);
+        Assert::same(\array_column($result['related_errors'], 'id'), ['e4', 'e2', 'e1']);
+        Assert::same($result['related_errors'][0], [
+            'id' => 'e4',
+            'span_id' => 'db',
+            'exception_type' => 'LogicException',
+            'exception_value' => 'Nope',
+            'frame' => ['file' => 'app/Orders.php', 'line' => 42, 'function' => 'list'],
+            'received_at' => Json::time($this->now - 20),
+        ]);
+        Assert::same([$result['related_errors'][1]['span_id'], $result['related_errors'][1]['frame']], [null, null]);
+        Assert::same($this->api->trace(self::T1, project: 'shop')['summary']['exceptions'], 2);
+    }
+
+    public function testRelatedListsExceptionsAndLogsOfEverySource(): void
+    {
+        $this->fill();
+        $this->events->add(self::monolog('m1', 'CRITICAL', self::T1, $this->now - 50));
+        $this->events->add(self::monolog('m2', 'INFO', self::T2, $this->now - 40));
+
+        $related = $this->api->related(self::T1);
+
+        Assert::same($related['trace_id'], self::T1);
+        Assert::same(\array_column($related['exceptions'], 'id'), ['e2', 'e1']);
+        Assert::same(\array_column($related['logs'], 'id'), ['l3', 'm1', 'l2']);
+        Assert::same($related['logs_total'], 3);
+        Assert::same($related['logs'][1], [
+            'source' => 'monolog',
+            'id' => 'm1',
+            'level' => 'fatal',
+            'level_name' => 'CRITICAL',
+            'body' => 'Disk full',
+            'channel' => 'app',
+            'service_name' => null,
+            'trace_id' => self::T1,
+            'span_id' => null,
+            'timestamp' => Json::time($this->now - 50),
+            'project' => 'shop',
+            'attributes' => ['context' => ['trace_id' => self::T1], 'extra' => []],
+        ]);
+        Assert::same(
+            [$related['logs'][2]['source'], $related['logs'][2]['service_name'], $related['logs'][2]['attributes']],
+            ['otel', 'billing', null],
+        );
+        Assert::same(\array_column($this->api->related(self::T1, project: 'other')['exceptions'], 'id'), ['e1']);
+        Assert::same($this->api->related(self::T1, project: 'other')['logs'], []);
+        Assert::same($this->api->related('unknown'), ['trace_id' => 'unknown', 'exceptions' => [], 'logs' => [], 'logs_total' => 0]);
     }
 
     public function testShowsTraceWithEntrySpansOfOtherServices(): void
@@ -285,6 +525,7 @@ final class ApiControllerTest
         Assert::same(\array_column($errors['data'], 'body'), ['newest', 'old']);
         Assert::same(\array_column($related['data'], 'trace_exists'), [true, true]);
         Assert::same(\array_column($this->api->logs(source: 'otel')['data'], 'body'), ['trace log']);
+        Assert::same(\array_column($this->api->logs(spanId: 'http')['data'], 'body'), ['newest']);
         Assert::same($all['data'][1]['service_name'], 'billing');
         Assert::instanceOf($this->api->logs(source: 'x'), Error::class);
     }
@@ -306,7 +547,7 @@ final class ApiControllerTest
 
         $this->clear()->clear(project: 'shop');
 
-        Assert::same($this->api->counts(), ['exceptions' => 1, 'traces' => 1, 'logs' => 1, 'metrics' => 1, 'feedback' => 0]);
+        Assert::same($this->totals(), ['exceptions' => 1, 'traces' => 1, 'logs' => 1, 'metrics' => 1, 'feedback' => 0]);
         Assert::notBlank($this->events->get('other'));
     }
 
@@ -316,7 +557,7 @@ final class ApiControllerTest
 
         $this->clear()->clear();
 
-        Assert::same($this->api->counts(), ['exceptions' => 0, 'traces' => 0, 'logs' => 0, 'metrics' => 0, 'feedback' => 0]);
+        Assert::same($this->totals(), ['exceptions' => 0, 'traces' => 0, 'logs' => 0, 'metrics' => 0, 'feedback' => 0]);
         Assert::notBlank($this->events->get('other'));
     }
 
@@ -538,6 +779,34 @@ final class ApiControllerTest
         return $batches;
     }
 
+    /**
+     * @param non-empty-string $project
+     */
+    private static function batch(string $project, Transaction ...$transactions): Batch
+    {
+        $batch = new Batch($project);
+        $batch->transactions = \array_values($transactions);
+
+        return $batch;
+    }
+
+    /**
+     * A Monolog record of the feed, as the Monolog module stores it.
+     *
+     * @param non-empty-string $uuid
+     * @param non-empty-string $trace
+     */
+    private static function monolog(string $uuid, string $level, string $trace, float $time, string $project = 'shop'): Event
+    {
+        return new Event($uuid, 'monolog', [
+            'message' => 'Disk full',
+            'level_name' => $level,
+            'channel' => 'app',
+            'context' => ['trace_id' => $trace],
+            'extra' => [],
+        ], $time, $project, facets: [Facets::TRACE => [$trace], Facets::LEVEL => [\strtolower($level)]]);
+    }
+
     private function fillFeedback(): void
     {
         $add = function (string $project, string $eventId, string $message, float $time): void {
@@ -559,6 +828,17 @@ final class ApiControllerTest
         $add('shop', '5a9d3b2c1e4f4a6b8c7d0e1f2a3b4c5d', 'Broken', $this->now - 7200);
         $add('billing', '', 'Billing', $this->now - 120);
         $add('shop', '', 'Later', $this->now - 60);
+    }
+
+    /**
+     * The counts without `by_source`.
+     */
+    private function totals(?string $project = null, ?string $window = null): array
+    {
+        $counts = $this->api->counts(project: $project, window: $window);
+        unset($counts['by_source']);
+
+        return $counts;
     }
 
     private function clear(): ClearController
@@ -595,7 +875,7 @@ final class ApiControllerTest
         ];
         $shop->logs = [
             new Log('l2', 'shop', 'info', 'trace log', $now - 99, Source::Otel, self::T1, service: 'billing'),
-            new Log('l3', 'shop', 'error', 'newest', $now - 10, Source::Sentry, self::T1),
+            new Log('l3', 'shop', 'error', 'newest', $now - 10, Source::Sentry, self::T1, 'http'),
         ];
         $shop->metrics = [new Metric('m1', 'shop', 'http.requests', 'counter', 3, $now - 5, Source::Sentry, traceId: self::T1)];
         $this->telemetry->add($shop);
