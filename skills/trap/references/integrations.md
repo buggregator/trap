@@ -172,8 +172,14 @@ to 1 KiB, with `request.files_truncated` when any of it is cut. A cut doesn't sp
 ## Web UI: logs, filters, the request of a trace
 
 With `--ui` the user reads Monolog records on the Logs page: a case-insensitive search over the message, channel,
-context and extra, and level and channel filters. A filter bar narrows every feed by the values Trap takes from the
-events; the MCP tools filter by event fields instead:
+context and extra, and level and channel filters. Apart from the page, `GET /api/logs` of the UI port lists Monolog
+records, Sentry logs and OTel logs in one stream, newest first, with one level vocabulary (`trace` … `fatal`;
+Monolog's `WARNING` is `warn`, `CRITICAL` and above `fatal`) and the filters `source`, `level` (comma lists; an
+unknown value is `400`), `channel`, `service`, `trace_id`, `span_id`, `search` (all words in the message or a string
+or number value of context, extra or attributes, not keys; `"quoted phrase"`), `project`, `window`;
+`/api/logs/facets` and `/api/logs/histogram` count them.
+A filter bar narrows every feed by the values Trap takes from the events; the MCP tools filter by event fields
+instead:
 
 - `monolog`: channel, level, host from `extra.hostname` (Monolog's `HostnameProcessor`);
 - `sentry`: host (`server_name`), environment, release, level, the logger as the channel, the user (email, username,

@@ -18,9 +18,10 @@ use Buggregator\Trap\Server\Telemetry\Log;
 final class LogLine
 {
     public const MONOLOG = 'monolog';
+    public const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
 
-    /** Monolog levels that are not in the vocabulary */
-    private const MONOLOG_LEVELS = [
+    /** Level names of Monolog and of other loggers that are not in the vocabulary */
+    private const LEVEL_NAMES = [
         '' => 'info',
         'warning' => 'warn',
         'notice' => 'info',
@@ -73,7 +74,7 @@ final class LogLine
             id: $event->uuid,
             source: self::MONOLOG,
             // The facet, as the trace list counts by it
-            level: self::monologLevel($event->facets[Facets::LEVEL][0] ?? ''),
+            level: self::level($event->facets[Facets::LEVEL][0] ?? ''),
             levelName: $levelName,
             body: \is_scalar($message) ? (string) $message : '',
             channel: $channel,
@@ -94,7 +95,7 @@ final class LogLine
         return new self(
             id: $log->id,
             source: $log->source->value,
-            level: \strtolower($log->level),
+            level: self::level($log->level),
             levelName: $log->level,
             body: $log->body,
             channel: null,
@@ -108,12 +109,13 @@ final class LogLine
     }
 
     /**
-     * The level of the vocabulary for a Monolog level name: `WARNING` is `warn`, `CRITICAL` is `fatal`.
+     * The level of the vocabulary for a level name as sent: Monolog's `WARNING` is `warn`, `CRITICAL` is `fatal`.
+     * A name it doesn't know stays, in lower case.
      */
-    public static function monologLevel(string $levelName): string
+    public static function level(string $levelName): string
     {
-        $lower = \strtolower($levelName);
-        return self::MONOLOG_LEVELS[$lower] ?? $lower;
+        $lower = \strtolower(\trim($levelName));
+        return self::LEVEL_NAMES[$lower] ?? $lower;
     }
 
     /**
@@ -122,6 +124,20 @@ final class LogLine
     public static function isError(string $level): bool
     {
         return $level === 'error' || $level === 'fatal';
+    }
+
+    /**
+     * The texts a search looks in: the message, and the string and number values of the attributes at any depth.
+     * Not their keys, and not the `type` of a typed Sentry attribute, `{"type": ..., "value": ...}`.
+     *
+     * @return list<string>
+     */
+    public function texts(): array
+    {
+        $texts = [$this->body];
+        self::collectTexts($this->attributes, $texts);
+
+        return $texts;
     }
 
     public function json(): array
@@ -140,5 +156,68 @@ final class LogLine
             'project' => $this->project,
             'attributes' => $this->attributes,
         ];
+    }
+
+    /**
+     * @param list<string> $texts
+     * @param-out list<string> $texts
+     */
+    private static function collectTexts(mixed $value, array &$texts): void
+    {
+        if (\is_string($value)) {
+            $texts[] = $value;
+        } elseif (\is_int($value) || \is_float($value)) {
+            $texts[] = self::numberText($value);
+        } elseif (\is_array($value)) {
+            /** @var mixed $item */
+            foreach ($value as $key => $item) {
+                $key === 'type' && \array_key_exists('value', $value) or self::collectTexts($item, $texts);
+            }
+        }
+    }
+
+    /**
+     * A number as JavaScript's `String(n)` writes it, the text the UI searches: the shortest digits that read back
+     * the same double, in exponent form from 1e21 and below 1e-6; `-0` is `0`.
+     * An int beyond 2^53 is read as the nearest double, as the UI reads it.
+     */
+    private static function numberText(int|float $number): string
+    {
+        if (\is_int($number) && \abs($number) <= 2 ** 53) {
+            return (string) $number;
+        }
+
+        $number = (float) $number;
+        if (\is_nan($number)) {
+            return 'NaN';
+        }
+        if (\is_infinite($number)) {
+            return $number > 0 ? 'Infinity' : '-Infinity';
+        }
+        if ($number == 0.0) {
+            return '0';
+        }
+
+        // The shortest round-trip digits, as `1.0E+20` or `0.30000000000000004`, whatever php.ini sets
+        $precision = \ini_set('serialize_precision', '-1');
+        $text = \var_export($number, true);
+        $precision === false or \ini_set('serialize_precision', $precision);
+        \preg_match('/^(-?)(\d+)(?:\.(\d+))?(?:E([+-]\d+))?$/', $text, $match);
+        [, $sign, $int, $fraction, $exponent] = $match + ['', '', '0', '', '0'];
+        $digits = $int . $fraction;
+        // value = 0.digits × 10^point
+        $point = \strlen($int) + (int) $exponent;
+        $trimmed = \ltrim($digits, '0');
+        $point -= \strlen($digits) - \strlen($trimmed);
+        $digits = \rtrim($trimmed, '0');
+        $count = \strlen($digits);
+
+        return $sign . match (true) {
+            $count <= $point && $point <= 21 => $digits . \str_repeat('0', $point - $count),
+            $point > 0 && $point <= 21 => \substr($digits, 0, $point) . '.' . \substr($digits, $point),
+            $point > -6 && $point <= 0 => '0.' . \str_repeat('0', -$point) . $digits,
+            default => ($count === 1 ? $digits : $digits[0] . '.' . \substr($digits, 1))
+                . 'e' . ($point - 1 < 0 ? '-' : '+') . \abs($point - 1),
+        };
     }
 }

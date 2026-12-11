@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Frontend;
+
+use Buggregator\Trap\Module\Frontend\Message\Error;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
+use Buggregator\Trap\Module\Sentry\Frontend\LogsController;
+use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Telemetry\Batch;
+use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\Source;
+use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Testo\Assert;
+use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
+use Testo\Lifecycle\BeforeTest;
+use Testo\Test;
+
+#[Covers(LogsController::class)]
+#[Covers(LogFilter::class)]
+#[Covers(LogLine::class)]
+#[Test]
+final class LogsControllerTest
+{
+    private const TRACE = '5b8efff798038103d269b633813fc60c';
+
+    private EventStore $events;
+    private TelemetryStore $telemetry;
+    private LogsController $api;
+    private float $now;
+
+    #[BeforeTest]
+    public function createStores(): void
+    {
+        $this->events = new EventStore();
+        $this->telemetry = new TelemetryStore();
+        $this->api = new LogsController($this->events, $this->telemetry);
+        $this->now = \microtime(true);
+    }
+
+    public function testListsEverySourceNewestFirst(): void
+    {
+        $this->fill();
+
+        $result = $this->api->logs();
+
+        Assert::same(\array_column($result['data'], 'id'), ['o1', 'm2', 's1', 'm1', 'old']);
+        Assert::same($result['meta'], ['total' => 5, 'page' => 1, 'limit' => 100]);
+    }
+
+    public function testLineOfEachSource(): void
+    {
+        $this->fill();
+
+        $lines = \array_column($this->api->logs()['data'], null, 'id');
+
+        Assert::same($lines['m2'], [
+            'source' => 'monolog',
+            'id' => 'm2',
+            'level' => 'warn',
+            'level_name' => 'WARNING',
+            'body' => 'Disk almost full',
+            'channel' => 'app',
+            'service_name' => null,
+            'trace_id' => self::TRACE,
+            'span_id' => null,
+            'timestamp' => $lines['m2']['timestamp'],
+            'project' => 'shop',
+            'attributes' => ['context' => ['trace_id' => self::TRACE, 'disk' => '/dev/sda1'], 'extra' => ['host' => 'web-1']],
+        ]);
+        Assert::same($lines['s1']['source'], 'sentry');
+        Assert::same($lines['s1']['level'], 'fatal');
+        Assert::same($lines['s1']['level_name'], 'critical');
+        Assert::same($lines['s1']['channel'], null);
+        Assert::same($lines['s1']['service_name'], 'checkout');
+        Assert::same($lines['s1']['span_id'], 'a1b2c3d4e5f60718');
+        Assert::same($lines['o1']['source'], 'otel');
+    }
+
+    public function testFiltersBySourceLevelChannelServiceAndTrace(): void
+    {
+        $this->fill();
+
+        Assert::same($this->ids(source: 'sentry, OTEL'), ['o1', 's1', 'old']);
+        Assert::same($this->ids(level: 'warn,fatal'), ['m2', 's1']);
+        Assert::same($this->ids(channel: 'app'), ['m2', 'm1']);
+        Assert::same($this->ids(service: 'checkout'), ['s1']);
+        Assert::same($this->ids(traceId: self::TRACE), ['m2', 's1']);
+        Assert::same($this->ids(project: 'billing'), ['o1']);
+        Assert::same($this->ids(window: '1h'), ['o1', 'm2', 's1', 'm1']);
+    }
+
+    public function testSpanFilterLeavesOutMonolog(): void
+    {
+        $this->fill();
+
+        // Monolog records carry no span
+        Assert::same($this->ids(spanId: 'a1b2c3d4e5f60718'), ['s1']);
+        Assert::same($this->ids(source: 'monolog', spanId: 'a1b2c3d4e5f60718'), []);
+    }
+
+    #[DataSet(['source', 'syslog', 'source: unknown value syslog'])]
+    #[DataSet(['level', 'warning', 'level: unknown value warning'])]
+    public function testUnknownSourceOrLevelIsBadRequest(string $param, string $value, string $message): void
+    {
+        foreach ([
+            $this->api->logs(...[$param => $value]),
+            $this->api->facets(...[$param => $value]),
+            $this->api->histogram(...[$param => $value]),
+        ] as $result) {
+            Assert::instanceOf($result, Error::class);
+            Assert::same($result->code, 400);
+            Assert::same($result->message, $message);
+        }
+    }
+
+    #[DataSet(['disk', ['m2', 'm1']], 'word in the message')]
+    #[DataSet(['DISK FULL', ['m2', 'm1']], 'words in any order and case')]
+    #[DataSet(['"disk full"', ['m1']], 'a quoted phrase')]
+    #[DataSet(['"almost full', ['m2']], 'an unclosed quote runs to the end')]
+    #[DataSet(['sda1', ['m2']], 'a value of the context')]
+    #[DataSet(['web-1 disk', ['m2']], 'words in the message and the extra')]
+    #[DataSet(['4242', ['s1']], 'a number value')]
+    #[DataSet(['order.id', []], 'not a key')]
+    #[DataSet(['integer', []], 'not the type of a typed attribute')]
+    #[DataSet(['DÜSSELDORF', []], 'only Latin letters are folded')]
+    #[DataSet(['Düsseldorf', ['o1']], 'other letters as they are')]
+    #[DataSet(["invoice\u{00A0}düsseldorf\u{FEFF}sent", ['o1']], 'words part at Unicode spaces')]
+    #[DataSet(["\" \u{2003}disk full \"", ['m1']], 'a phrase without its outer spaces')]
+    #[DataSet(['891234567', ['o1']], 'every digit of a float')]
+    #[DataSet(['0.30000000000000004', ['o1']], 'a float as it reads back')]
+    #[DataSet(['100000000000000000000', ['o1']], 'a large float without an exponent')]
+    #[DataSet(['0.00001', ['o1']], 'a small float without an exponent')]
+    #[DataSet(["invoice\u{0085}sent", []], 'NEL is no space in the UI')]
+    #[DataSet(['true', []], 'not a boolean')]
+    public function testSearch(string $search, array $ids): void
+    {
+        $this->fill();
+
+        Assert::same($this->ids(search: $search), $ids);
+    }
+
+    #[DataSet(['WARNING', 'warn'])]
+    #[DataSet(['Critical', 'fatal'])]
+    #[DataSet(['alert', 'fatal'])]
+    #[DataSet(['emergency', 'fatal'])]
+    #[DataSet(['NOTICE', 'info'])]
+    #[DataSet([' error ', 'error'])]
+    #[DataSet(['', 'info'])]
+    #[DataSet(['verbose', 'verbose'])]
+    public function testLevelOfAnySource(string $name, string $level): void
+    {
+        Assert::same(LogLine::level($name), $level);
+    }
+
+    public function testSentryLevelNameFollowsTheVocabulary(): void
+    {
+        $this->addLogs(new Log('s1', 'shop', 'WARNING', 'Slow query', $this->now, Source::Sentry));
+
+        $line = $this->api->logs(level: 'warn')['data'][0];
+
+        Assert::same([$line['level'], $line['level_name']], ['warn', 'WARNING']);
+    }
+
+    public function testPages(): void
+    {
+        $this->fill();
+
+        $result = $this->api->logs(page: 2, limit: 2);
+
+        Assert::same(\array_column($result['data'], 'id'), ['s1', 'm1']);
+        Assert::same($result['meta'], ['total' => 5, 'page' => 2, 'limit' => 2]);
+        Assert::same($this->api->logs(limit: 501)['meta']['limit'], 100);
+    }
+
+    public function testFacetsCountUnderTheOtherFilters(): void
+    {
+        $this->fill();
+
+        $facets = self::arrays($this->api->facets(level: 'warn', window: '1h'));
+
+        Assert::same($facets, [
+            // The level facet ignores the level filter, the others take it
+            'source' => ['monolog' => 1, 'sentry' => 0, 'otel' => 0],
+            'level' => ['trace' => 0, 'debug' => 0, 'info' => 1, 'warn' => 1, 'error' => 1, 'fatal' => 1],
+            'channel' => ['app' => 1],
+            'service' => [],
+        ]);
+    }
+
+    public function testFacetsAreObjects(): void
+    {
+        $facets = $this->api->facets();
+
+        Assert::same(\json_encode($facets), '{"source":{"monolog":0,"sentry":0,"otel":0},'
+            . '"level":{"trace":0,"debug":0,"info":0,"warn":0,"error":0,"fatal":0},"channel":{},"service":{}}');
+    }
+
+    public function testHistogramCountsLinesAndErrorsPerBucket(): void
+    {
+        $base = 1_700_000_040.0;
+        $this->events->add(self::monolog('m1', 'ERROR', 'x', $base + 5));
+        $this->events->add(self::monolog('m2', 'INFO', 'x', $base + 30));
+        $this->addLogs(new Log('s1', 'shop', 'fatal', 'x', $base + 125, Source::Sentry));
+
+        $result = $this->api->histogram();
+
+        Assert::same($result, ['bucket' => 60, 'data' => [
+            ['t' => 1_700_000_040, 'total' => 2, 'error' => 1],
+            ['t' => 1_700_000_160, 'total' => 1, 'error' => 1],
+        ]]);
+    }
+
+    public function testHistogramWidensBucketsForALongRange(): void
+    {
+        $base = 1_700_000_000.0;
+        $this->events->add(self::monolog('m1', 'INFO', 'x', $base));
+        $this->events->add(self::monolog('m2', 'INFO', 'x', $base + 3 * 86400));
+
+        $result = $this->api->histogram(bucket: '60');
+
+        // 3 days over 1440 buckets of a minute
+        Assert::same($result['bucket'], 180);
+        Assert::same(\count($result['data']), 2);
+    }
+
+    public function testHistogramLeavesOutTimesOutOfRange(): void
+    {
+        $this->addLogs(
+            new Log('s1', 'shop', 'info', 'x', 1_700_000_040.0, Source::Sentry),
+            new Log('s2', 'shop', 'info', 'x', 1e300, Source::Sentry),
+            new Log('s3', 'shop', 'info', 'x', -1e300, Source::Sentry),
+        );
+
+        Assert::same($this->api->histogram(), ['bucket' => 60, 'data' => [
+            ['t' => 1_700_000_040, 'total' => 1, 'error' => 0],
+        ]]);
+    }
+
+    public function testHistogramOfNothing(): void
+    {
+        Assert::same($this->api->histogram(bucket: 300), ['bucket' => 300, 'data' => []]);
+    }
+
+    #[DataSet(['0'])]
+    #[DataSet(['-60'])]
+    #[DataSet(['1m'])]
+    #[DataSet(['31622401'])]
+    public function testHistogramRefusesABadBucket(string $bucket): void
+    {
+        $result = $this->api->histogram(bucket: $bucket);
+
+        Assert::instanceOf($result, Error::class);
+        Assert::same($result->code, 400);
+    }
+
+    /**
+     * @param non-empty-string $uuid
+     */
+    private static function monolog(string $uuid, string $level, string $message, float $time): Event
+    {
+        return new Event($uuid, 'monolog', [
+            'message' => $message,
+            'level_name' => $level,
+            'channel' => 'app',
+        ], $time, 'shop', facets: [Facets::LEVEL => [\strtolower($level)]]);
+    }
+
+    private static function arrays(mixed $facets): array
+    {
+        return \json_decode((string) \json_encode($facets), true);
+    }
+
+    /**
+     * Monolog records m1, m2, `old` of the Sentry logs, and Sentry s1 and OpenTelemetry o1 logs,
+     * from the oldest: old (2 h ago), m1, s1, m2, o1.
+     */
+    private function fill(): void
+    {
+        $this->addLogs(new Log('old', 'shop', 'info', 'Started', $this->now - 7200, Source::Sentry));
+        $this->events->add(new Event('m1', 'monolog', [
+            'message' => 'Disk full',
+            'level_name' => 'ERROR',
+            'channel' => 'app',
+            'context' => [],
+            'extra' => [],
+        ], $this->now - 300, 'shop', facets: [Facets::LEVEL => ['error']]));
+        $this->addLogs(new Log(
+            's1',
+            'shop',
+            'critical',
+            'Payment failed',
+            $this->now - 200,
+            Source::Sentry,
+            self::TRACE,
+            'a1b2c3d4e5f60718',
+            service: 'checkout',
+            attributes: ['order.id' => ['type' => 'integer', 'value' => 4242]],
+        ));
+        $this->events->add(new Event('m2', 'monolog', [
+            'message' => 'Disk almost full',
+            'level_name' => 'WARNING',
+            'channel' => 'app',
+            'context' => ['trace_id' => self::TRACE, 'disk' => '/dev/sda1'],
+            'extra' => ['host' => 'web-1'],
+        ], $this->now - 100, 'shop', facets: [Facets::TRACE => [self::TRACE], Facets::LEVEL => ['warning']]));
+        $this->addLogs(new Log(
+            'o1',
+            'billing',
+            'info',
+            'Invoice sent to Düsseldorf',
+            $this->now - 10,
+            Source::Otel,
+            service: 'billing',
+            attributes: [
+                'amount' => 1234567.891234567,
+                'ratio' => 0.1 + 0.2,
+                'paid' => true,
+                'bytes' => 1e20,
+                'share' => 0.00001,
+            ],
+        ));
+    }
+
+    private function addLogs(Log ...$logs): void
+    {
+        foreach ($logs as $log) {
+            $batch = new Batch($log->project);
+            $batch->logs[] = $log;
+            $this->telemetry->add($batch);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function ids(mixed ...$query): array
+    {
+        $result = $this->api->logs(...$query);
+        Assert::true(\is_array($result));
+
+        return \array_column($result['data'], 'id');
+    }
+}

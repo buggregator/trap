@@ -114,6 +114,26 @@ The Logs page lists the Monolog records with a full-text search over the message
 values of context and extra, case-insensitive, the level and channel filters and a chart of the records over time:
 by minute, in wider bars over a long period.
 
+Apart from that page, `GET /api/logs` of the UI port lists the Monolog records, the Sentry logs and the
+OpenTelemetry logs in one stream, the newest first, as Buggregator Server 2.21 does. Each line has its `source`
+(`monolog`, `sentry`, `otel`) and a `level` of one vocabulary: `trace`, `debug`, `info`, `warn`, `error`, `fatal`.
+Monolog's `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`.
+`level_name` is the level as the Monolog record or the Sentry log gave it; an OpenTelemetry log has the level of
+its severity there too. It takes these filters:
+
+- `source` and `level`, comma lists; an unknown value is `400`;
+- `channel` (Monolog), `service` (Sentry and OpenTelemetry), `trace_id`, `span_id` (it leaves out Monolog records,
+  which have no span), `project`, and the period: `window` (`1h`, `7d`, `all`) or `from` and `to`;
+- `search`: unlike the search of the page, every word occurs in the message or in a string or number value of
+  context, extra or the attributes, not in a key or the channel, in any order. Case is ignored for Latin letters
+  only. `"quoted text"` is one phrase;
+- `page` and `limit`: 100 lines by default, 500 at most.
+
+`GET /api/logs/facets` counts the lines under the same filters by `source`, `level`, `channel` and `service`. The
+counts of a facet leave out its own filter, and `source` and `level` list every value, zero included.
+`GET /api/logs/histogram?bucket=60` counts them per bucket as `{bucket, data: [{t, total, error}]}`, where `error`
+counts the `error` and `fatal` lines; empty buckets are left out, and more than 1440 buckets get wider ones.
+
 The filter bar above a feed narrows it by the values Trap takes from the events; other events have none:
 
 - Monolog: the channel, the level and the host in `extra.hostname`, which a `HostnameProcessor` adds;

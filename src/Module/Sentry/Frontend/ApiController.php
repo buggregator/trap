@@ -684,7 +684,7 @@ final class ApiController
             if ($trace !== null
                 && $event->type === LogLine::MONOLOG
                 && ($project === null || $event->projectKey() === $project)
-                && LogLine::isError(LogLine::monologLevel($event->facets[Facets::LEVEL][0] ?? ''))
+                && LogLine::isError(LogLine::level($event->facets[Facets::LEVEL][0] ?? ''))
             ) {
                 $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
             }
@@ -693,7 +693,7 @@ final class ApiController
         foreach ($this->telemetry->logs() as $log) {
             if ($log->traceId !== null
                 && ($project === null || $log->project === $project)
-                && LogLine::isError(\strtolower($log->level))
+                && LogLine::isError(LogLine::level($log->level))
             ) {
                 $errorLogs[$log->traceId] = ($errorLogs[$log->traceId] ?? 0) + 1;
             }
