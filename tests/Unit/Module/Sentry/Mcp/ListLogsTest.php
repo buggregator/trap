@@ -162,7 +162,9 @@ final class ListLogsTest
     public function testListedTimeAsFromOrToTakesItsLine(float $time): void
     {
         $this->addLogs(new Log('t1', 'shop', 'info', 'x', $time, Source::Otel));
-        $listed = $this->tool->call([])['logs'][0]['timestamp'];
+        // As a client gets it and sends it back: through JSON
+        $json = \json_encode($this->tool->call([]), \JSON_THROW_ON_ERROR);
+        $listed = \json_decode($json, true, flags: \JSON_THROW_ON_ERROR)['logs'][0]['timestamp'];
 
         Assert::same($this->tool->call(['from' => $listed, 'to' => $listed])['total'], 1);
     }
