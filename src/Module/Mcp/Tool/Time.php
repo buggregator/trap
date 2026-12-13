@@ -17,8 +17,8 @@ final class Time
     /** Seconds of the longest duration: 100 years of 365.25 days. */
     private const MAX_DURATION = 3_155_760_000.0;
 
-    /** The last second of the year 9999, in Unix seconds. */
-    private const MAX_TIMESTAMP = 253_402_300_799;
+    /** The last second of the year 9999, in Unix seconds: the latest timestamp a time argument takes. */
+    public const MAX_TIMESTAMP = 253_402_300_799;
 
     /**
      * The pattern keeps out the words the date parser takes, such as `tomorrow`; its four-digit year keeps the

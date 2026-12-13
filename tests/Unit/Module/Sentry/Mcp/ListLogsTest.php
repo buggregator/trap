@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Mcp;
 
-use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Mcp\ListLogs;
 use Buggregator\Trap\Server\Event\Event;
@@ -52,7 +51,7 @@ final class ListLogsTest
 
         Assert::instanceOf($tool, ListLogs::class);
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('get_event')->contains('get_trace');
+        Assert::string($tool->description())->contains('`event_get`')->notContains('get_event')->contains('get_trace');
         Assert::same(\array_keys($tool->inputSchema()['properties']), [
             'source', 'level', 'channel', 'service', 'trace_id', 'span_id', 'search', 'project', 'from', 'to', 'limit',
             'offset',
@@ -86,7 +85,7 @@ final class ListLogsTest
             'service_name' => null,
             'trace_id' => self::TRACE,
             'span_id' => null,
-            'timestamp' => Time::format($this->now - 100),
+            'timestamp' => $this->now - 100,
             'project' => 'shop',
             'attributes' => ['context' => ['trace_id' => self::TRACE, 'disk' => '/dev/sda1'], 'extra' => ['host' => 'web-1']],
         ]);
@@ -157,6 +156,9 @@ final class ListLogsTest
 
     #[DataSet([1_700_000_000.1239994], 'at the end of its millisecond')]
     #[DataSet([1_700_000_000.2229996], 'at the start of its millisecond')]
+    #[DataSet([1_700_000_000.0], 'a whole second')]
+    #[DataSet([0.0], 'the start of 1970')]
+    #[DataSet([253_402_300_799.0], 'the last second of the year 9999')]
     public function testListedTimeAsFromOrToTakesItsLine(float $time): void
     {
         $this->addLogs(new Log('t1', 'shop', 'info', 'x', $time, Source::Otel));
@@ -166,6 +168,7 @@ final class ListLogsTest
     }
 
     #[DataSet([-1.5])]
+    #[DataSet([253_402_300_799.5])]
     #[DataSet([1e20])]
     #[DataSet([1e300])]
     public function testTimeOutOfTheDateRangeIsNone(float $time): void
@@ -192,11 +195,14 @@ final class ListLogsTest
         Assert::same($result['total'], 60);
     }
 
-    public function testTimeInMillisecondsAsEveryToolListsIt(): void
+    public function testTimestampInUnixSecondsAsEveryToolListsIt(): void
     {
         $this->addLogs(new Log('t1', 'shop', 'info', 'x', 1_700_000_000.123456, Source::Otel));
 
-        Assert::same($this->tool->call([])['logs'][0]['timestamp'], '2023-11-14T22:13:20.123+00:00');
+        $result = $this->tool->call([]);
+
+        Assert::same($result['logs'][0]['timestamp'], 1_700_000_000.123456);
+        Assert::string(\json_encode($result, \JSON_THROW_ON_ERROR))->contains('"timestamp":1700000000.123456');
     }
 
     public function testLineWithoutTimeComesLastAndIsOutOfAnyTimeRange(): void

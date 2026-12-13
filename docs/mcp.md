@@ -375,7 +375,7 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 
 `logs_list` reads the one log stream of the [Logs page](web-ui.md#logs-and-feed-filters), as the tool of the same
 name in Buggregator Server 2.21 does: the Monolog records among the events, and the Sentry logs and OpenTelemetry
-logs, which are not events, so `list_events` doesn't list them. Its lines come newest first. The Sentry and
+logs, which are not events, so `events_list` doesn't list them. Its lines come newest first. The Sentry and
 OpenTelemetry logs are kept with the traces, up to [`TRAP_TELEMETRY_MAX_LOGS`](web-ui.md#sentry-pages) of them, and
 clearing the Sentry pages of the web UI drops them for the tool too.
 
@@ -393,17 +393,19 @@ clearing the Sentry pages of the web UI drops them for the tool too.
   the trace ID of `extra.trace_id` or `context.trace_id`, and no span: `span_id` leaves Monolog records out.
 - `search` takes words that must all occur, in any order, in the message or in a string or number value of
   `attributes`, not in a key. Case is ignored for Latin letters only; `"quoted text"` is one phrase.
-- `from` and `to` take the times of [the event filter](#filters) and match the time the line was made; a Monolog
-  record has the time Trap received it. A line sent without a time, or with one before 1970 or after the year 9999,
-  has a `timestamp` of null, comes last and is left out by either: page through such lines without `from` and `to`.
+- `timestamp` is the time the line was made, as of an event: Unix seconds, the microseconds as the fraction; a
+  Monolog record has the time Trap received it. Passed back as `from` or `to`, it takes that line in.
+- `from` and `to` take the times of [the event filter](#filters). A line sent without a time, or with one before
+  1970 or after the year 9999, has a `timestamp` of null, comes last and is left out by either: page through such
+  lines without `from` and `to`.
 - `limit` is 50 by default, 200 at most; `total` counts all the matching lines. `offset` skips that many of the
   newest: for the next page, call again with `offset` and with `to` set to the `timestamp` of the first line of the
-  first page, so that the lines made meanwhile don't shift the pages; a relative `from`, as `15m`, goes as the ISO
-  time it stood for at the first call. A line dated ahead of Trap's clock heads the list and makes such a `to` no
+  first page, so that the lines made meanwhile don't shift the pages; a relative `from`, as `15m`, goes as the
+  timestamp it stood for at the first call. A line dated ahead of Trap's clock heads the list and makes such a `to` no
   pin. A line delivered late with an older time,
   as from a batching OpenTelemetry exporter, still does: the next page repeats a line, and the late one shows only
   from the first page on.
-- `id` of a Monolog line is the ID of its event for `get_event`. `attributes` holds `context` and `extra` of a
+- `id` of a Monolog line is the UUID of its event for `event_get`. `attributes` holds `context` and `extra` of a
   Monolog record, and the attributes of a Sentry or OpenTelemetry log as sent, Sentry's as `{"type", "value"}`.
 - Errors of one request: `{"trace_id": "5b8efff798038103d269b633813fc60c", "level": ["error", "fatal"]}`.
 - Buggregator Server takes the period as `window` (`15m`, `1h`): here it is `from`, as `{"from": "15m"}`.

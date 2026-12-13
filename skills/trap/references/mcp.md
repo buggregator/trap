@@ -139,17 +139,18 @@ spans of those projects count.
 ## Logs
 
 `logs_list` reads every log line in one stream, newest first: Monolog records, and Sentry and OpenTelemetry logs,
-which are not events, so `list_events` and `wait_for_events` never see them. A line holds `source` (`monolog`,
+which are not events, so `events_list` and `events_wait` never see them. A line holds `source` (`monolog`,
 `sentry`, `otel`), `level` of one vocabulary (`trace`, `debug`, `info`, `warn`, `error`, `fatal`: Monolog's
 `WARNING` is `warn`, `NOTICE` `info`, `CRITICAL` and above `fatal`), `level_name` as sent, `body`, `channel`
-(Monolog) or `service_name`, `trace_id`, `span_id`, `timestamp`, `project` and `attributes` (`context` and `extra`
-of a Monolog record). The `id` of a Monolog line is its event for `get_event`. Filters: `source` and `level` (one,
+(Monolog) or `service_name`, `trace_id`, `span_id`, `timestamp` (Unix seconds, as of an event), `project` and
+`attributes` (`context` and `extra` of a Monolog record). The `id` of a Monolog line is its event UUID for
+`event_get`. Filters: `source` and `level` (one,
 a list or a comma list; an unknown value fails the call), `channel`, `service`, `trace_id`, `span_id` (leaves
 Monolog out: it has no span), `project`, `from`, `to`, and `search`: every word in the message or a string or
 number value of the attributes, not a key, any order, case folded for Latin letters only; `"quoted text"` is one
 phrase. The logs of one request from every source: `{"trace_id": "<id>"}`; its errors: add
 `"level": ["error", "fatal"]`. `limit` is 50, 200 at most; `total` counts all the matches. Next page: `offset`, with
-`to` pinned to the first call's first `timestamp` so new lines don't shift it (a relative `from` goes as its ISO time of
+`to` pinned to the first call's first `timestamp` so new lines don't shift it (a relative `from` goes as its timestamp of
 the first call); a late-delivered older line still
 does, repeating one line on the next page. A line without a time, or before 1970 or after 9999 (`timestamp` null),
 comes last and `from`/`to` leave it out, so the pinned pages skip it. A Monolog line's time is when Trap received

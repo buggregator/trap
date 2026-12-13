@@ -24,9 +24,6 @@ final class ListLogs implements Tool
     public const DEFAULT_LIMIT = 50;
     public const MAX_LIMIT = 200;
 
-    /** The start of the year 10000, the first time {@see Time::format()} can't write. */
-    private const MAX_TIME = 253_402_300_800.0;
-
     public function __construct(
         private readonly LogStream $stream,
     ) {}
@@ -52,13 +49,15 @@ final class ListLogs implements Tool
             . '`info`, `CRITICAL`, `ALERT` and `EMERGENCY` `fatal`) with the level as sent in `level_name`, the '
             . 'message in `body`, the Monolog `channel` or the `service_name` of a Sentry or OpenTelemetry log, '
             . '`trace_id` and `span_id` when known, and `attributes`: `context` and `extra` of a Monolog record, the '
-            . 'attributes of the others as sent. The `id` of a Monolog line is its event ID for `get_event`. All the '
+            . 'attributes of the others as sent, and `timestamp`: Unix seconds, the microseconds as the fraction. The '
+            . '`id` of a Monolog line is its event UUID for `event_get`. All the '
             . 'logs of one request: `trace_id`, the ID `get_trace` reads. Narrow by `source`, `level`, `channel`, '
             . '`service`, `trace_id`, `span_id`, `project`, the time (`from`, `to`, such as `15m` for the last 15 '
             . 'minutes) and `search`: every word in the message or in a string or number value of the attributes, '
             . 'not a key; `"quoted text"` is one phrase. `total` counts every matching line; for the older ones, '
             . 'call again with `offset`, and with `to` set to the `timestamp` of the first line of the first call, so '
-            . 'that newer lines don\'t shift the pages; a relative `from` goes as the ISO time it stood for then. A line delivered late with an older time still may: the '
+            . 'that newer lines don\'t shift the pages; a relative `from` goes as the timestamp it stood for then. A '
+            . 'line delivered late with an older time still may: the '
             . 'next page then repeats a line, and the late one shows only from the first page. Lines with a null '
             . '`timestamp` come last, and `from` or `to` leaves them out: read them without either.';
     }
@@ -144,7 +143,7 @@ final class ListLogs implements Tool
                             'source' => ['type' => 'string', 'enum' => LogFilter::SOURCES],
                             'id' => [
                                 'type' => 'string',
-                                'description' => 'Of a Monolog line, its event ID for `get_event`.',
+                                'description' => 'Of a Monolog line, its event UUID for `event_get`.',
                             ],
                             'level' => [
                                 'type' => 'string',
@@ -157,9 +156,12 @@ final class ListLogs implements Tool
                             'service_name' => $nullableString + ['description' => 'Of a Sentry or OpenTelemetry log.'],
                             'trace_id' => $nullableString,
                             'span_id' => $nullableString,
-                            'timestamp' => $nullableString + [
-                                'description' => 'When the line was made, for a Monolog record when Trap received it; ISO 8601; null when it was sent without a time, '
-                                    . 'or with one before 1970 or from the year 10000 on.',
+                            'timestamp' => [
+                                'type' => ['number', 'null'],
+                                'description' => 'When the line was made, for a Monolog record when Trap received it: '
+                                    . 'Unix seconds, the microseconds as the fraction; passed back as `from` or `to`, '
+                                    . 'it takes this line in. Null when the line was sent without a time, or with one '
+                                    . 'before 1970 or past the year 9999.',
                             ],
                             'project' => ['type' => 'string'],
                             'attributes' => [
@@ -218,7 +220,7 @@ final class ListLogs implements Tool
             ...\array_filter($lines, static fn(LogLine $line): bool => self::time($line) === null),
         ];
         if (!$range->isUnbounded()) {
-            // In whole microseconds, as the listed times are cut from: a line stays within its listed millisecond
+            // In whole microseconds, as a listed timestamp passed back is read: it takes its own line in
             $lines = \array_values(\array_filter(
                 $lines,
                 static fn(LogLine $line): bool => self::time($line) !== null && $range->contains((float) $line->time),
@@ -240,14 +242,14 @@ final class ListLogs implements Tool
     }
 
     /**
-     * The time of a line in milliseconds, as every tool lists times; null for a line without a time, and for one
-     * before 1970 or from the year 10000 on, which no ISO 8601 date of four digits holds.
+     * The timestamp of a line; null for a line without a time, and for one that no time argument takes, before
+     * 1970 or past the year 9999, so that a listed timestamp passed back as `from` or `to` never fails.
      */
-    private static function time(LogLine $line): ?string
+    private static function time(LogLine $line): ?float
     {
-        return $line->time === null || $line->time < 0.0 || $line->time >= self::MAX_TIME
+        return $line->time === null || $line->time < 0.0 || $line->time > Time::MAX_TIMESTAMP
             ? null
-            : Time::format($line->time);
+            : $line->time;
     }
 
     /**
