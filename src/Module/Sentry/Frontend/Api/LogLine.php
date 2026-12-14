@@ -130,6 +130,9 @@ final class LogLine
         return $texts;
     }
 
+    /**
+     * @return array<non-empty-string, mixed>
+     */
     public function json(): array
     {
         return [

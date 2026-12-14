@@ -7,8 +7,8 @@ namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 use Buggregator\Trap\Support\SearchWords;
 
 /**
- * The filters of the one {@see LogStream}, `/api/logs` with its facets and histogram, and the MCP tool `logs_list`,
- * as buggregator/server reads them.
+ * The filters of the one {@see LogStream}, `/api/logs` with its facets and histogram, as buggregator/server reads
+ * them.
  *
  * @internal
  */

@@ -29,13 +29,7 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
-- An empty string in a filter argument of `logs_list` but `source`, `level`, `from` and `to` is no condition rather
-  than failing.
-
-- `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and still takes `offset`;
-  `logs_wait` is missing.
-- The `trace_id` filter of `logs_list` matches the case as sent, not [any case](../conventions.md#trace-ids); only
-  `get_trace` tries the lower case.
+- `logs_wait` is missing.
 - `event_get` has no `format: payload` and no assets.
 
 ## Old routes

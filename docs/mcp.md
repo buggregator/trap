@@ -42,7 +42,8 @@ work for now, see [Renamed tools](#renamed-tools).
 - `events_list` returns the events added or updated after `since`, oldest first, at most `limit` of them
   (50 by default, 200 at most). `since` is the opaque `cursor` of an earlier call; without it, or with a cursor
   of an earlier run of Trap, the tool lists all the events. A cursor starts with the mark of its stream, `e.` for
-  the events and `t.` for the traces: a cursor of `traces_list` fails the call rather than listing all the events.
+  the events, `t.` for the traces and `l.` for the log lines: a cursor of `traces_list` fails the call rather than
+  listing all the events.
 - `limit: 0` returns no events, only the `cursor` of the latest change, with `has_more: false`: the way to take a
   cursor before triggering the code. It takes no other argument: `limit: 0` with any other fails the call.
 - An argument sent as `null`, or as the default its schema declares, counts as not sent: `limit: 0` with
@@ -522,40 +523,64 @@ none of the project, fails the call with a pointer to `traces_list`. `format` pi
 
 `logs_list` reads the one log stream of the [Logs page](web-ui.md#logs-and-feed-filters), as the tool of the same
 name in Buggregator Server 2.21 does: the Monolog records among the events, and the Sentry logs and OpenTelemetry
-logs, which are not events, so `events_list` doesn't list them. Its lines come newest first. The Sentry and
-OpenTelemetry logs are kept with the traces, up to [`TRAP_TELEMETRY_MAX_LOGS`](web-ui.md#sentry-pages) of them, and
-clearing the Sentry pages of the web UI drops them for the tool too.
+logs, which are not events, so `events_list` doesn't list them. The Sentry and OpenTelemetry logs are kept with the
+traces, up to [`TRAP_TELEMETRY_MAX_LOGS`](web-ui.md#sentry-pages) of them, and clearing the Sentry pages of the web
+UI drops them for the tool too.
 
-| Tool        | Arguments                                                                                                              | Result                                                                                                                                                      |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `logs_list` | `source`, `level`, `channel`, `service`, `trace_id`, `span_id`, `search`, `project`, `from`, `to`, `limit`, `offset`   | `logs`: `source`, `id`, `level`, `level_name`, `body`, `channel`, `service_name`, `trace_id`, `span_id`, `timestamp`, `project`, `attributes` each; `total` |
+| Tool        | Arguments                                                     | Result                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `logs_list` | `since` (cursor), [log filter](#log-filter), `order`, `limit` | `logs`: `source`, `id`, `level`, `level_name`, `body`, `channel`, `service_name`, `trace_id`, `span_id`, `timestamp`, `project`, `attributes` each; `total`; `cursor` to pass next; `has_more` |
 
-- `source` is `monolog`, `sentry` or `otel`; `level` is a level of one vocabulary for all three: `trace`, `debug`,
-  `info`, `warn`, `error`, `fatal`. Each takes one value, a list or a comma list; an unknown value fails the call. Monolog's
-  `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`. `level_name` keeps
-  the level as it was sent.
-- `channel` is the channel of a Monolog record, `service` the service of a Sentry or OpenTelemetry log
-  (`service_name` in a line); both match the whole value as sent.
-- `trace_id` gives the lines of one request from every source; `trace_get` reads its spans. A Monolog record has
-  the trace ID of `extra.trace_id` or `context.trace_id`, and no span: `span_id` leaves Monolog records out.
-- `search` takes words that must all occur, in any order, in the message or in a string or number value of
-  `attributes`, not in a key. Case is ignored for Latin letters only; `"quoted text"` is one phrase.
+- `logs_list` reads a stream as `events_list` does: it returns the lines added after `since`, the first added
+  first, at most `limit` of them (50 by default, 200 at most), and a `cursor` starting with `l.`. One cursor covers
+  both stores: the Monolog records and the Sentry and OpenTelemetry logs come in the order Trap got them. A cursor
+  of `events_list` or `traces_list` fails the call; one of an earlier run of Trap lists all the lines.
+- `limit: 0` returns no lines, only the `cursor` of the latest line, and takes no other argument.
+- A Monolog record [updated in place](web-ui.md#events-updated-in-place) by its replace key is listed again after
+  `since`, once, with the same `id` and its latest `body` and `level`. A record deleted as an event is gone from the
+  stream, and so is a log pushed out by the limit.
+- `order: newest` returns the latest `limit` matching lines by `timestamp`, newest first, the lines without one
+  last; `has_more` tells that others were left out, and `cursor` still points at the latest line added, so the next
+  call with it gets only the lines added after this one. To read further back, page with `order: oldest`, or narrow
+  the call with `to`. A line that arrives late with an older `timestamp`, as from a batching OpenTelemetry exporter,
+  still comes after the cursor: `since` follows the order the lines were added, not their time.
+- `total` counts all the lines of the stream that match the filter, whatever `since`, `order` and `limit`; with
+  `limit: 0`, all the lines of the stream.
+- A call stops checking lines after 5 seconds, as a long `search` may take longer, as under the
+  [time limit](#time-limit) of `events_list`: it returns `has_more: true`, a `cursor` that goes on from the first
+  unchecked line with `order: oldest`, and `total` counts the matching lines checked so far.
+- A line: `source` is `monolog`, `sentry` or `otel`. `level` is of one vocabulary for all three: `trace`, `debug`,
+  `info`, `warn`, `error`, `fatal`; Monolog's `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and
+  `EMERGENCY` are `fatal`. `level_name` keeps the level as it was sent. `id` of a Monolog line is the UUID of its
+  event for `event_get`. `attributes` holds `context` and `extra` of a Monolog record, and the attributes of a
+  Sentry or OpenTelemetry log as sent, Sentry's as `{"type", "value"}`.
 - `timestamp` is the time the line was made, as of an event: Unix seconds, the microseconds as the fraction; a
-  Monolog record has the time Trap received it. Passed back as `from` or `to`, it takes that line in.
-- `from` and `to` take the times of [the event filter](#filters). A line sent without a time, or with one before
-  1970 or after the year 9999, has a `timestamp` of null, comes last and is left out by either: page through such
-  lines without `from` and `to`.
-- `limit` is 50 by default, 200 at most; `total` counts all the matching lines. `offset` skips that many of the
-  newest: for the next page, call again with `offset` and with `to` set to the `timestamp` of the first line of the
-  first page, so that the lines made meanwhile don't shift the pages; a relative `from`, as `15m`, goes as the
-  timestamp it stood for at the first call. A line dated ahead of Trap's clock heads the list and makes such a `to` no
-  pin. A line delivered late with an older time,
-  as from a batching OpenTelemetry exporter, still does: the next page repeats a line, and the late one shows only
-  from the first page on.
-- `id` of a Monolog line is the UUID of its event for `event_get`. `attributes` holds `context` and `extra` of a
-  Monolog record, and the attributes of a Sentry or OpenTelemetry log as sent, Sentry's as `{"type", "value"}`.
+  Monolog record has the time Trap received it. Passed back as `from` or `to`, it takes that line in. A line sent
+  without a time, or with one before 1970 or after the year 9999, has a `timestamp` of null.
 - Errors of one request: `{"trace_id": "5b8efff798038103d269b633813fc60c", "level": ["error", "fatal"]}`.
 - Buggregator Server takes the period as `window` (`15m`, `1h`): here it is `from`, as `{"from": "15m"}`.
+
+#### Log filter
+
+A line must match all the arguments given. A condition that takes nothing, as an empty string or an empty list,
+fails the call, and so does `regex: true` without `search`.
+
+| Argument     | Matches                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `source`     | `monolog`, `sentry`, `otel`: one, a list or a comma list, in any case; an unknown value fails the call      |
+| `level`      | Levels of the vocabulary: one, a list or a comma list, in any case; an unknown value fails the call         |
+| `channel`    | The Monolog records of this channel                                                                         |
+| `service`    | The Sentry and OpenTelemetry logs of this service                                                           |
+| `trace_id`   | The lines of one request from every source, the ID in any case; `trace_get` reads its spans                 |
+| `span_id`    | The lines of this span; Monolog records have none, so it leaves them out                                    |
+| `project`    | One project or a list                                                                                       |
+| `from`, `to` | The lines made in this span of time, in the forms of [the event filter](#filters); a line without a time is left out |
+| `search`     | Words that must all occur, in the message or in a string or number value of `attributes`, not in a key     |
+| `regex`      | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                |
+
+- `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped.
+- A Monolog record has the trace ID of `extra.trace_id` or `context.trace_id`.
+- `search` takes words in any order; case is ignored for Latin letters only; `"quoted text"` is one phrase.
 
 ### User feedback
 
