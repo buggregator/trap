@@ -31,7 +31,10 @@ echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/m
 
 Any other HTTP client works too: the server is stateless and needs no `initialize` or session. POST a JSON-RPC
 `tools/call` to `/mcp` with `Content-Type: application/json` (any other type gets `415`) and read
-`result.structuredContent`, or `result.content[0].text` of a tool that returns text.
+`result.structuredContent`, or `result.content[0].text` of a tool that returns text. `content` repeats the object as
+JSON only for a request without `MCP-Protocol-Version` (read as `2025-03-26`) or of `2025-03-26`, or with Trap
+run under `TRAP_MCP_CONTENT_JSON=1`. `initialize` tells the contract version in
+`_meta: {"buggregator.dev/contract": "0"}`.
 
 ## Tools
 

@@ -33,7 +33,6 @@ The specs are ahead of Trap's code in these:
   than failing.
 - Cursors carry no mark of their stream (`e.`, `t.`, `l.`): `events_list` reads a cursor of another stream as one
   of another store, all the events, rather than failing. `events_clear` already refuses it.
-- The JSON copy in `content` does not follow `MCP-Protocol-Version`: Trap sends it always.
 - `events_list` with `limit: 0` refuses any other argument, also one sent at its default, as `order: "oldest"`.
 
 - `search` of the event tools matches one substring, not [words](event_filter.md#search).
@@ -41,7 +40,6 @@ The specs are ahead of Trap's code in these:
 - `traces_list`, `traces_wait` and `trace_get` are still `list_traces` and `get_trace`, with the fields of before.
 - `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and still takes `offset`;
   `logs_wait` is missing.
-- The results of the tools carry the JSON copy in `content` always: `TRAP_MCP_CONTENT_JSON` does not exist yet.
 - The `trace_id` filter of `logs_list` matches the case as sent, not [any case](../conventions.md#trace-ids); only
   `get_trace` tries the lower case.
 - A trace changes with its spans and transactions only, not with its counts.

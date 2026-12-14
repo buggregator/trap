@@ -34,4 +34,12 @@ final class Mcp
     #[Env('TRAP_MCP_TOKEN')]
     #[XPath('/trap/mcp/@token')]
     public ?string $token = null;
+
+    /**
+     * Repeat the structured result of a tool as JSON text in `content`, for clients that read only `content`.
+     * A client of protocol 2025-03-26 gets it either way.
+     */
+    #[Env('TRAP_MCP_CONTENT_JSON')]
+    #[XPath('/trap/mcp/@contentJson')]
+    public bool $contentJson = false;
 }

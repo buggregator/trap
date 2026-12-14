@@ -77,8 +77,14 @@ work for now, see [Renamed tools](#renamed-tools).
   last. The web UI shows a pin made here when it loads the event list again, as a pin made in another tab.
 - An argument a tool doesn't declare, such as a misspelt `sinse`, fails the call with the list of the arguments
   the tool takes, and nothing runs. Ignored, it would widen the call: `events_clear` would delete every event.
-- A tool that returns JSON declares its `outputSchema` and sends the object as `structuredContent`,
-  and as JSON text for clients that read only `content`.
+- A tool that returns JSON declares its `outputSchema` and sends the object as `structuredContent`, with no JSON
+  copy of it in `content`: the copy would double every result for an agent whose host passes both. A client of
+  protocol `2025-03-26`, which has no `structuredContent`, gets the copy as the only text item of `content`; Trap
+  tells the version by the `MCP-Protocol-Version` header, and takes a request without it for `2025-03-26`.
+  `TRAP_MCP_CONTENT_JSON=1` (`/trap/mcp/@contentJson` in `trap.xml`) sends the copy to every client, for clients
+  that read only `content`. `event_get` returns text and declares no `outputSchema`.
+- The result of `initialize` carries the version of the contract the tools follow:
+  `_meta: {"buggregator.dev/contract": "0"}`.
 
 ### Filters
 

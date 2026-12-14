@@ -27,13 +27,15 @@ final class JsonRpc
     }
 
     /**
+     * @param string $protocol The protocol version of the request, by its `MCP-Protocol-Version` header.
+     *
      * @return array<array-key, mixed>|null The response, or the list of responses of a batch;
      *         null when nothing is answered: only notifications and responses of the client.
      */
-    public function process(mixed $payload): ?array
+    public function process(mixed $payload, string $protocol = McpServer::VERSION_WITHOUT_HEADER): ?array
     {
         if (!\is_array($payload) || !\array_is_list($payload)) {
-            return $this->message($payload);
+            return $this->message($payload, $protocol);
         }
 
         // `{}` decodes to an empty array too, and is an invalid request as `[]` is
@@ -44,7 +46,7 @@ final class JsonRpc
         $responses = [];
         /** @var mixed $message */
         foreach ($payload as $message) {
-            $response = $this->message($message, batch: true);
+            $response = $this->message($message, $protocol, batch: true);
             $response === null or $responses[] = $response;
         }
 
@@ -54,7 +56,7 @@ final class JsonRpc
     /**
      * @return array<non-empty-string, mixed>|null
      */
-    private function message(mixed $message, bool $batch = false): ?array
+    private function message(mixed $message, string $protocol, bool $batch = false): ?array
     {
         if (!\is_array($message) || ($message['jsonrpc'] ?? null) !== '2.0') {
             return self::error(null, RpcError::INVALID_REQUEST, 'Not a JSON-RPC 2.0 message.');
@@ -86,7 +88,7 @@ final class JsonRpc
         }
 
         try {
-            return ['jsonrpc' => '2.0', 'id' => $id, 'result' => $this->server->request($method, $params, $batch)];
+            return ['jsonrpc' => '2.0', 'id' => $id, 'result' => $this->server->request($method, $params, $batch, $protocol)];
         } catch (RpcError $e) {
             return self::error($id, $e->getCode(), $e->getMessage());
         } catch (\Throwable $e) {

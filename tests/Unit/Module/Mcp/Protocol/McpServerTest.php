@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Protocol;
 
+use Buggregator\Trap\Module\Mcp\Config\Mcp;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
@@ -119,6 +120,50 @@ final class McpServerTest
             'isError' => false,
             'structuredContent' => ['id' => 1],
         ]);
+    }
+
+    #[DataSet(['2025-11-25'], 'latest')]
+    #[DataSet(['2025-06-18'], 'older')]
+    public function testToolCallOfNewerProtocolSendsNoJsonCopy(string $protocol): void
+    {
+        $result = self::server()->request('tools/call', ['name' => 'echo', 'arguments' => ['id' => 1]], protocol: $protocol);
+
+        Assert::same($result, ['content' => [], 'isError' => false, 'structuredContent' => ['id' => 1]]);
+    }
+
+    public function testToolCallSendsJsonCopyWhenConfigured(): void
+    {
+        $config = new Mcp();
+        $config->contentJson = true;
+        $server = new McpServer(ToolsTest::create(), config: $config);
+
+        $result = $server->request('tools/call', ['name' => 'echo', 'arguments' => ['id' => 1]], protocol: '2025-11-25');
+
+        Assert::same($result['content'], [['type' => 'text', 'text' => '{"id":1}']]);
+        Assert::same($result['structuredContent'], ['id' => 1]);
+    }
+
+    public function testToolCallOfNewerProtocolKeepsText(): void
+    {
+        $result = self::server()->request('tools/call', ['name' => 'echo', 'arguments' => ['text' => 'hi']], protocol: '2025-11-25');
+
+        Assert::same($result, ['content' => [['type' => 'text', 'text' => 'hi']], 'isError' => false]);
+    }
+
+    public function testInitializeTellsContractVersion(): void
+    {
+        $result = self::server()->request('initialize', ['protocolVersion' => '2025-11-25']);
+
+        Assert::same($result['_meta'], ['buggregator.dev/contract' => '0']);
+    }
+
+    public function testEventGetDeclaresNoOutputSchema(): void
+    {
+        $tools = (new McpServer((new Trap())->get(Tools::class)))->request('tools/list', [])['tools'];
+
+        $eventGet = \array_values(\array_filter($tools, static fn(array $tool): bool => $tool['name'] === 'event_get'))[0];
+
+        Assert::false(\array_key_exists('outputSchema', $eventGet));
     }
 
     public function testEmptyArrayIsEmptyObject(): void

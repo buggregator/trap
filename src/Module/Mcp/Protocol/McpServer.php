@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Protocol;
 
+use Buggregator\Trap\Module\Mcp\Config\Mcp as Config;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
@@ -23,6 +24,12 @@ final class McpServer
     /** Supported protocol versions, the latest first. */
     public const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
+    /** The version of a request without `MCP-Protocol-Version`, as MCP has it; it has no structured content. */
+    public const VERSION_WITHOUT_HEADER = '2025-03-26';
+
+    /** The `_meta` key of the result of `initialize` with the version of the contract the tools follow. */
+    public const CONTRACT = 'buggregator.dev/contract';
+
     private const INSTRUCTIONS = "Buggregator Trap is a local debug server. It catches what the developer's "
         . 'application sends while running: dumps, logs, exceptions, mails, HTTP requests and profiles as events, '
         . 'and OpenTelemetry traces, Sentry and OpenTelemetry logs, Sentry user feedback and cron check-ins. Use its tools to read them: the '
@@ -41,23 +48,29 @@ final class McpServer
         private readonly Tools $tools,
         private readonly McpStatus $status = new McpStatus(),
         private readonly ?Logger $logger = null,
+        private readonly Config $config = new Config(),
     ) {}
 
     /**
      * @param array<array-key, mixed> $params
      * @param bool $batch Whether the request comes in a JSON-RPC batch: a wait for events fails there.
+     * @param string $protocol The protocol version of the request, by its `MCP-Protocol-Version` header.
      *
      * @return array<non-empty-string, mixed>|\stdClass The result; a `\stdClass` for an empty JSON object.
      *
      * @throws RpcError
      */
-    public function request(string $method, array $params, bool $batch = false): array|\stdClass
-    {
+    public function request(
+        string $method,
+        array $params,
+        bool $batch = false,
+        string $protocol = self::VERSION_WITHOUT_HEADER,
+    ): array|\stdClass {
         return match ($method) {
             'initialize' => $this->initialize($params),
             'ping' => new \stdClass(),
             'tools/list' => ['tools' => \array_map(self::describe(...), $this->tools->all())],
-            'tools/call' => $this->callTool($params, $batch),
+            'tools/call' => $this->callTool($params, $batch, $protocol),
             default => throw RpcError::methodNotFound($method),
         };
     }
@@ -140,6 +153,7 @@ final class McpServer
             'capabilities' => ['tools' => ['listChanged' => false]],
             'serverInfo' => ['name' => Info::NAME, 'version' => Info::version()],
             'instructions' => self::INSTRUCTIONS,
+            '_meta' => [self::CONTRACT => '0'],
         ];
     }
 
@@ -152,7 +166,7 @@ final class McpServer
      *
      * @return array<non-empty-string, mixed>
      */
-    private function callTool(array $params, bool $batch): array
+    private function callTool(array $params, bool $batch, string $protocol): array
     {
         $name = $params['name'] ?? null;
         \is_string($name) or throw RpcError::invalidParams('Tool name must be a string.');
@@ -193,8 +207,11 @@ final class McpServer
             }
 
             $structured = self::object($result, $name);
-            // The same JSON as text too: clients of 2025-03-26 and the ones that give the model only `content`
-            return self::result(Json::encode($structured)) + ['structuredContent' => $structured] + $meta;
+            // 2025-03-26 has no structured content; the copy would double the result for other clients
+            $copy = $this->config->contentJson || $protocol === self::VERSION_WITHOUT_HEADER;
+            $content = $copy ? self::result(Json::encode($structured)) : ['content' => [], 'isError' => false];
+
+            return $content + ['structuredContent' => $structured] + $meta;
         } catch (\Throwable $e) {
             return self::result($e->getMessage(), isError: true) + $meta;
         }
