@@ -41,6 +41,11 @@ earlier run of Trap, and one of another stream, as of `logs_list` or `traces_lis
 another store as all
 the events, which only lists more; here it would delete them.
 
+`since` sent as `null` or as an empty string fails the call too, and deletes nothing: unlike in the other tools, it
+does not count as left out. A client whose cursor variable is empty would delete every event otherwise. To clear
+all the events, leave `since` out. A server on the MCP Go SDK declares the argument so that it tells a missing
+one from an empty one, as a pointer.
+
 ## Time limit
 
 A server MAY stop checking events after a time limit, as a `search` over many large events takes long. Then it

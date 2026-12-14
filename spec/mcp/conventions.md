@@ -58,10 +58,10 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
 
 - `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. A cursor belongs
   to its stream, the `*_list` and `*_wait` of events, of traces or of log lines, and `events_clear` for events. A
-  server marks each cursor with its stream so that it reads the mark whatever made the cursor, and a cursor of
-  another stream, of this store or another, is an [argument error](#errors): taken as one of another store, it
-  would read as "all the items", and `events_clear` would delete every event. The examples here mark them `e.`,
-  `t.` and `l.`; the mark is the server's own, and a client reads nothing out of a cursor.
+  cursor starts with the mark of its stream, the same on every server: `e.` for events, `t.` for traces, `l.` for
+  log lines; the rest is the server's own. A cursor of another stream, of this store, another or another server,
+  is an [argument error](#errors): taken as one of another store, it would read as "all the items", and
+  `events_clear` would delete every event. A client reads nothing out of a cursor; the mark is for the servers.
 - A cursor belongs to the store of its stream, not to the process: a server whose store outlives a run, as on a
   database, keeps its cursors valid across runs. A cursor of another store, one the server no longer has, as of an
   earlier run of Trap, whose store lives in memory: the `*_list` and `*_wait` tools read it as all the items, and
@@ -162,7 +162,8 @@ and tells so in a field named `<part>_omitted`:
   empty string as no condition, where a server took it so before the contract, and for the other strings of the
   same filter so that they read alike; its page says for which arguments, as `logs_list`, `traces_list` and
   `trace_get`.
-- An argument sent with the default its schema declares, or as `null`, means the same as one left out: a server MAY
+- An argument sent with the default its schema declares, or as `null`, means the same as one left out, but where a
+  tool page says otherwise, as `since` of `events_clear`: a server MAY
   fill in the defaults before the tool runs, as the MCP Go SDK does. A rule that an argument must not be sent, as
   with `limit: 0`, holds for an argument other than its default. A server whose SDK checks the arguments against
   the schema first MAY refuse a `null` as an argument error; a client leaves an argument out rather than sending

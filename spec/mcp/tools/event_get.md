@@ -108,4 +108,7 @@ A payload whose JSON is larger than 1 MiB is left out: the result has the other 
 - It returns the text, as `format: text` does.
 - The Server's `event_get` with the raw payload has no old route: its name is the new one. Its clients get the text
   by default and pass `format: payload`, whose `payload` field is what the old tool returned in the `payload` of the
-  event.
+  event, with two changes:
+  - links to assets in the payload, as `/api/smtp/attachments/<uuid>/preview/<attachment>` in the HTML of a mail,
+    are [asset URIs](../conventions.md#assets) now, read with `resources/read`;
+  - a payload larger than 1 MiB is left out, with `payload_omitted`, where Server 2.21 returned it whole.
