@@ -30,10 +30,8 @@ the old name.
 The specs are ahead of Trap's code in these:
 
 - An empty string in a filter argument of `logs_list` but `source` and `level` is no condition rather than failing.
-- `clear_events` takes a cursor of another run, an empty `since` and a filter argument sent as `null` as no
-  condition, rather than failing, and so may delete every unpinned event.
-- Cursors carry no mark of their stream, so a cursor of another stream reads as one of another run, not as an
-  argument error: `events_clear` with a cursor of `list_traces` deletes every unpinned event.
+- Cursors carry no mark of their stream (`e.`, `t.`, `l.`): `events_list` reads a cursor of another stream as one
+  of another store, all the events, rather than failing. `events_clear` already refuses it.
 - The JSON copy in `content` does not follow `MCP-Protocol-Version`: Trap sends it always.
 - `events_list` with `limit: 0` refuses any other argument, also one sent at its default, as `order: "oldest"`.
 

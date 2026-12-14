@@ -62,7 +62,7 @@ match, at least one:
 | `attributes`   | An object: each attribute given must match, as [`where`](event_filter.md#fields) matches fields |
 
 - A string matches the whole value in any case, with `*` for any characters; a number an equal number; a list of
-  values any of them. A span without the field does not match. A condition with a field no span has, with no
+  values any of them, in every field but `is_error`, which takes one boolean. A span without the field does not match. A condition with a field no span has, with no
   field, or with an empty string or an empty list, fails the call.
 - A transaction counts as a span here, as in `spans` of `trace_get`.
 - The conditions look at the part of the trace sent to `project` when it is given.

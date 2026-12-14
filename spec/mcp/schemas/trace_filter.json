@@ -28,8 +28,18 @@
                 "op": {"$ref": "#/$defs/match"},
                 "description": {"$ref": "#/$defs/match"},
                 "service_name": {"$ref": "#/$defs/match"},
-                "source": {"type": "string", "enum": ["sentry", "otel"]},
-                "peer_type": {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]},
+                "source": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["sentry", "otel"]},
+                        {"type": "array", "items": {"type": "string", "enum": ["sentry", "otel"]}, "minItems": 1}
+                    ]
+                },
+                "peer_type": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]},
+                        {"type": "array", "items": {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]}, "minItems": 1}
+                    ]
+                },
                 "is_error": {"type": "boolean"},
                 "attributes": {
                     "type": "object",
