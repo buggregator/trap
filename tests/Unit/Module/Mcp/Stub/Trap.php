@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Stub;
 
 use Buggregator\Trap\Module\Monolog\Frame as MonologFrame;
+use Buggregator\Trap\Module\Sentry\Frame\SentryStore;
 use Buggregator\Trap\Module\VarDumper\Frame as VarDumperFrame;
 use Buggregator\Trap\Server\Application\Module\Module;
 use Buggregator\Trap\Server\Application\Module\Modules;
@@ -66,6 +67,24 @@ final class Trap
             'level_name' => $level,
             'channel' => 'app',
             'context' => $context,
+        ]);
+    }
+
+    /**
+     * An error sent to the Sentry `store` endpoint.
+     *
+     * @param array<array-key, mixed> $payload Merged into a minimal error event.
+     */
+    public static function sentry(array $payload = []): SentryStore
+    {
+        /** @psalm-suppress ArgumentTypeCoercion A test payload need not carry every key */
+        return new SentryStore($payload + [
+            'type' => SentryStore::SENTRY_FRAME_TYPE,
+            'event_id' => \bin2hex(\random_bytes(16)),
+            'timestamp' => 1_700_000_000,
+            'platform' => 'php',
+            'level' => 'error',
+            'exception' => ['values' => [['type' => 'RuntimeException', 'value' => 'Payment declined']]],
         ]);
     }
 

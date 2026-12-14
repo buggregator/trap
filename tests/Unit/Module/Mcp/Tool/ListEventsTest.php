@@ -209,6 +209,20 @@ final class ListEventsTest
         Assert::same($result['events'][0]['fields']['trace_id'] ?? null, '4bf92f3577b34da6a3ce929d0e0e4736');
     }
 
+    public function testWhereMatchesTheTraceIdOfASentryEventInAnyCase(): void
+    {
+        $trap = new Trap();
+        $id = '4BF92F3577B34DA6A3CE929D0E0E4736';
+        $record = $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => $id, 'span_id' => 'a1b2c3d4e5f60718']]]));
+        $trap->add(Trap::sentry());
+
+        $result = $trap->get(ListEvents::class)->call(['type' => 'sentry', 'where' => ['trace_id' => $id]]);
+
+        Assert::same($record->event->facets['trace'] ?? null, null);
+        Assert::same(self::ids($result), [$record->event->uuid]);
+        Assert::same($result['events'][0]['fields']['trace_id'] ?? null, \strtolower($id));
+    }
+
     public function testDescriptionListsTheTraceIdField(): void
     {
         Assert::string((new Trap())->get(ListEvents::class)->description())
