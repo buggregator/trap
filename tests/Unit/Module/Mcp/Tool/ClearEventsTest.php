@@ -168,7 +168,11 @@ final class ClearEventsTest
 
     #[DataSet(['typo'], 'no separator')]
     #[DataSet(['abc:x1'], 'not a number')]
-    public function testMalformedCursorDeletesNothing(string $since): void
+    #[DataSet([':'], 'separator only')]
+    #[DataSet([5], 'number')]
+    #[DataSet([true], 'boolean')]
+    #[DataSet([[]], 'array')]
+    public function testMalformedCursorDeletesNothing(mixed $since): void
     {
         $trap = self::trap();
 
@@ -193,6 +197,30 @@ final class ClearEventsTest
         Assert::same($result, ['removed' => 1]);
         Assert::count($trap->store, 3);
         Assert::null($trap->store->record($new->event->uuid));
+    }
+
+    public function testCursorAtTheStartDeletesAllUnpinned(): void
+    {
+        $trap = self::trap();
+        self::pin($trap, 'monolog');
+
+        $result = $trap->get(ClearEvents::class)->call(['since' => Cursor::encode($trap->store->id, 0)]);
+
+        Assert::same($result, ['removed' => 2, 'kept_pinned' => 1]);
+        Assert::same(self::types($trap), ['monolog@default']);
+    }
+
+    public function testCursorWithLeadingSpaceDeletesNothing(): void
+    {
+        $trap = self::trap();
+
+        self::assertFailsOnCursor($trap, ' ' . $trap->store->id . ':1');
+    }
+
+    public function testExactCursorAcceptsTheLatestChangeOnly(): void
+    {
+        Assert::same(Cursor::exact('abc:7', 'abc', 7), 7);
+        Assert::null(Cursor::exact('abc:8', 'abc', 7));
     }
 
     public function testCursorOfTracesDeletesNothing(): void
