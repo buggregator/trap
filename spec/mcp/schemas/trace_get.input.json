@@ -11,7 +11,8 @@
         },
         "project": {
             "type": "string",
-            "description": "Only the part of the trace sent to this project; empty for the whole trace, as in Server 2.21."
+            "minLength": 1,
+            "description": "Only the part of the trace sent to this project; leave it out for the whole trace."
         },
         "format": {
             "type": "string",

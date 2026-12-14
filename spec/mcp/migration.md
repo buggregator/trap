@@ -22,23 +22,18 @@ tool the contract renames keeps its old behaviour under the old name; see
 
 `logs_list` is the only tool of Trap 1.29 under a name of the contract.
 
-- `timestamp` of a line is a number of Unix seconds, not an ISO 8601 string. `from` and `to` take that number, so
-  the paging of Trap 1.29, with `to` set to the `timestamp` of the first line, goes on to work.
+- `timestamp` of a line is a number of Unix seconds, not an ISO 8601 string.
 - `content` no longer carries the JSON copy of the result, unless `TRAP_MCP_CONTENT_JSON=1`; `structuredContent`
   holds it, as in Trap 1.29.
-- Added: `since`, `cursor`, `has_more`, `order`, `limit: 0`, `regex`, a list in `project`, `window`.
-- An empty `source` or `level` is no condition; Trap 1.29 failed the call.
-- `offset` with `order: oldest` or with `since` fails; Trap 1.29 had neither.
+- Added: `since`, `cursor`, `has_more`, `order`, `limit: 0`, `regex`, a list in `project`.
+- `offset` is gone: page with the cursor and `order: oldest`, or narrow with `to`.
+- An empty string in a filter argument fails the call, as an empty list does; Trap 1.29 took it as no condition.
 - The lines come in the order they were added, the oldest first, by default; Trap 1.29 gave the newest first. Pass
   `order: newest` for the order of before.
 
-The renamed tools of Trap 1.29, as `list_events` and `list_traces`, become old routes: they keep their arguments
-and outputs, their ISO 8601 times too, with the two changes of [Renamed tools](conventions.md#renamed-tools): no
-JSON copy in `content` without the switch, and the new forms of an argument's value, as a number for `from` and
-`to`. `list_traces` changes once more: it shares the cursor of `traces_list`, so it lists a
-trace again when only its counts change, a Sentry error or an error or fatal log line of it arriving, and `updated`
-is the time of
-that change. `clear_events` changes too: a cursor of an earlier run, a cursor of another stream, any argument sent as null, and `since` sent as null
+The renamed tools of Trap 1.29, as `list_events` and `list_traces`, become old routes: they take their old
+arguments, and their output follows [Renamed tools](conventions.md#renamed-tools), no part of the contract. Trap
+returns the old output for now, as the tool pages say. `clear_events` changes: a cursor of an earlier run, a cursor of another stream, any argument sent as null, and `since` sent as null
 or empty fail the call and delete nothing, where Trap 1.29 deleted every unpinned event matching the rest of the
 filter. These guard against losing data, so they hold for the old route as for the new tool.
 
@@ -88,8 +83,8 @@ Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under
 | `error_logs` of the Sentry and OpenTelemetry logs           | Of every source, Monolog records too: `error_count`, `status`, `has_errors` follow                                                                     |
 | `name` contains the text                                    | `name` matches the whole value, `*` for any characters: `*orders*`                                                                                     |
 | `min_duration_ms` of the root transaction                   | Of the whole trace, `duration_ms` of the row                                                                                                           |
-| `window`: traces that started within it                     | Deprecated, as `from` with a duration: traces last changed within it                                                                                   |
-| `window` of a value Go cannot parse: ignored                | The call fails                                                                                                                                         |
+| `window`: traces that started within it                     | Gone: `from` with a duration, as `{"from": "15m"}`, takes the traces last changed within it                                                            |
+| An empty `project` or `name`: no condition                  | The call fails; leave the argument out                                                                                                                 |
 | `limit` 0 or below: the default; above 100: 100             | `0`: only the cursor; below 0 or above 100: the call fails                                                                                             |
 | Only the traces with a transaction                          | Traces of spans alone too, with `transaction_id` null                                                                                                  |
 | `op` an empty string when none                              | Null                                                                                                                                                   |
@@ -122,6 +117,7 @@ Server 2.21 lists both `sentry_trace_get` and `trace_get`. Under the contract `t
 | A trace without a transaction: not found                                             | Found, with `transaction` null                                                                    |
 | `max_spans` 0 or below: the default; above 2 000: 2 000                              | The call fails                                                                                    |
 | `max_spans` without a format                                                         | Fails, as text is the default: pass `format: spans` with it                                       |
+| An empty `project`: the whole trace                                                  | The call fails; leave it out for the whole trace                                                  |
 | `start_offset_ms` 0 for a span of unknown start, or when the root's start is unknown | Null for a span of unknown start; from the earliest known start when the root's is unknown        |
 | `peer_type` left out when `unknown`                                                  | `unknown`                                                                                         |
 | Added                                                                                | Arguments `format`, `max_length`; span fields `source`, `peer_address`, `attributes`              |
@@ -131,14 +127,14 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 
 ### `logs_list`
 
-| Server 2.21                                                                              | Under the contract                                                         |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `{"total", "data": [...]}`                                                               | `{"logs": [...], "total", "cursor", "has_more"}`                           |
-| The newest first                                                                         | The oldest added first; `order: newest` for the newest                     |
-| `timestamp`, ISO 8601 with milliseconds, as `"2025-12-07T10:10:42.033Z"`; `""` when none | A number; null when none                                                   |
-| `channel`, `service_name`, `trace_id`, `span_id` an empty string when none               | Null                                                                       |
-| `level_name` of a Sentry log: the normalised level                                       | The level as sent                                                          |
-| `window`                                                                                 | Deprecated, as `from` with a duration; `from` and `to` added               |
-| `window` of a value Go cannot parse: ignored                                             | The call fails                                                             |
-| `limit` 0 or below: the default; above 200: 200                                          | `0`: only the cursor; below 0 or above 200: the call fails                 |
-| Added                                                                                    | `since`, `order`, `offset`, `regex`, lists in `source`, `level`, `project` |
+| Server 2.21                                                                              | Under the contract                                               |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `{"total", "data": [...]}`                                                               | `{"logs": [...], "total", "cursor", "has_more"}`                 |
+| The newest first                                                                         | The oldest added first; `order: newest` for the newest           |
+| `timestamp`, ISO 8601 with milliseconds, as `"2025-12-07T10:10:42.033Z"`; `""` when none | A number; null when none                                         |
+| `channel`, `service_name`, `trace_id`, `span_id` an empty string when none               | Null                                                             |
+| `level_name` of a Sentry log: the normalised level                                       | The level as sent                                                |
+| `window`                                                                                 | Gone: `from` with a duration, as `{"from": "15m"}`, and `to`     |
+| An empty string in a filter argument: no condition                                       | The call fails; leave the argument out                           |
+| `limit` 0 or below: the default; above 200: 200                                          | `0`: only the cursor; below 0 or above 200: the call fails       |
+| Added                                                                                    | `since`, `order`, `regex`, lists in `source`, `level`, `project` |

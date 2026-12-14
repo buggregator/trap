@@ -23,7 +23,6 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 | `min_spans`       | integer, 1 or more           |          | Only the traces of at least this many spans (`span_count`)                     |
 | `has_root`        | boolean                      |          | `true`: only the traces whose root has arrived; `false`: not yet               |
 | `from`, `to`      | [time](event_filter.md#time) |          | Only the traces last changed in this span of time                              |
-| `window`          | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                                         |
 | `search`          | string                       |          | [Words](event_filter.md#search) the spans of a trace hold                      |
 | `regex`           | boolean                      | `false`  | `search` is a PCRE pattern                                                     |
 | `order`           | `oldest` or `newest`         | `oldest` | As in [Reading a stream](../conventions.md#reading-a-stream)                   |
@@ -35,14 +34,8 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 - `search` looks through the names of the spans (a Sentry span is named `op: description`), their status messages,
   attributes and events, such as an exception with its message, and the attributes of OpenTelemetry resources.
 - `min_duration_ms` compares `duration_ms` of the row, the whole trace; a trace of unknown duration does not match.
-- `window` is for the clients of Server 2.21, which took the period so, and reads as Server 2.21 read it: trimmed
-  of spaces, a Go duration, as `90m` or `1h30m`, or days alone, as `2d`. Empty, `all`, `0` or a duration of zero or
-  below is no window. A value that does not parse fails the call, and so does `window` with `from` or `to`.
-- An empty string in `trace_id`, `project`, `service`, `name` or `search` is no condition, as `project` and `name`
-  were in Server 2.21; the others take it so to read alike. `regex: true` without a `search`, or with an empty one,
-  fails the call.
-- A condition that takes nothing, as an empty list, fails the call, as in
-  [the event filter](event_filter.md#conditions-that-take-nothing). `limit: 0` takes no other argument, but one at its
+- A condition that takes nothing, as an empty list or an empty string, fails the call, as in
+  [the event filter](event_filter.md#conditions-that-take-nothing), and so does `regex: true` without `search`. `limit: 0` takes no other argument, but one at its
   default; see [Arguments](../conventions.md#arguments).
 
 ### Span conditions
@@ -175,9 +168,9 @@ As in [`events_list`](events_list.md#errors).
 
 `list_traces` in Trap is a [renamed tool](../conventions.md#renamed-tools) of `traces_list`:
 
-- It takes its arguments of before, `regex` among them, and `errors_only` where `has_errors` is now; no `window`,
-  `trace_id`, `n_plus_one` or
-  `order`. Their values take the new forms too: a number for `from` and `to`, and `limit: 0`.
+- It takes its arguments of before, `regex` among them, and `errors_only` where `has_errors` is now; no
+  `trace_id`, `n_plus_one` or `order`. Their values take the new forms too: a number for `from` and `to`, and
+  `limit: 0`.
 - `errors_only` keeps the traces with a failed span or transaction, as before: unlike `has_errors`, not those with
   only a Sentry error or an error log line.
 - Its rows are those of before: `id`, `name`, `service` (of the root), `services`, `sources`, `projects`, `spans`

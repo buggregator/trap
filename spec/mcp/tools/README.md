@@ -29,7 +29,7 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
-- An empty `source` or `level` of `logs_list` fails the call rather than being no condition.
+- An empty string in a filter argument of `logs_list` but `source` and `level` is no condition rather than failing.
 - `clear_events` takes a cursor of another run, an empty `since` and a filter argument sent as `null` as no
   condition, rather than failing, and so may delete every unpinned event.
 - Cursors carry no mark of their stream, so a cursor of another stream reads as one of another run, not as an
@@ -40,13 +40,19 @@ The specs are ahead of Trap's code in these:
 - `search` of the event tools matches one substring, not [words](event_filter.md#search).
 - The events have no `trace_id` field for `where`.
 - `traces_list`, `traces_wait` and `trace_get` are still `list_traces` and `get_trace`, with the fields of before.
-- `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and the new rules of `offset`;
+- `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and still takes `offset`;
   `logs_wait` is missing.
 - The results of the tools carry the JSON copy in `content` always: `TRAP_MCP_CONTENT_JSON` does not exist yet.
 - The `trace_id` filter of `logs_list` matches the case as sent, not [any case](../conventions.md#trace-ids); only
   `get_trace` tries the lower case.
 - A trace changes with its spans and transactions only, not with its counts.
 - `event_get` has no `format: payload` and no assets.
+
+## Old routes
+
+The section "The old route" of a tool page says what Trap's old name of the tool takes and returns today. That
+output is no part of the contract and may change with any release; see
+[Renamed tools](../conventions.md#renamed-tools).
 
 ## Outside the contract
 

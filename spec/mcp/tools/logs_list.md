@@ -20,12 +20,10 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 | `span_id`    | string                       |          | Only the lines of this span; Monolog records have none               |
 | `project`    | string or list               |          | Only the lines of these projects                                     |
 | `from`, `to` | [time](event_filter.md#time) |          | Only the lines made in this span of time                             |
-| `window`     | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                               |
 | `search`     | string                       |          | [Words](event_filter.md#search) of the message or of a value         |
 | `regex`      | boolean                      | `false`  | `search` is a PCRE pattern                                           |
 | `order`      | `oldest` or `newest`         | `oldest` | See [Order](#order)                                                  |
 | `limit`      | integer, 0 to 200            | 50       | The most lines; `0`: the cursor of now                               |
-| `offset`     | integer                      | 0        | `order: newest` only: how many of the newest lines to skip           |
 
 - `source` and `level` take a list, or a comma list for the clients of Server 2.21, in any case. An unknown value
   fails the call.
@@ -34,16 +32,11 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 - `search` looks through the message and the string and number values of `attributes`, not the keys; of a Sentry
   attribute, `{"type": ..., "value": ...}`, only the `value`.
 - `from` and `to` match the time the line was made; a Monolog record has the time it was caught. A line without a
-  `timestamp` is left out by either. `window` is for the clients of Server 2.21; with `from` or `to` it fails the call.
-- An empty `since` counts as not sent, for the rule of `offset` too.
-- An empty string in `source`, `level`, `channel`, `service`, `trace_id`, `span_id`, `project` or `search` is no
-  condition, as in Server 2.21 and, but for `source` and `level`, in Trap 1.29. An empty list fails the call, as in
-  [the event filter](event_filter.md#conditions-that-take-nothing), and so does `regex: true` without a `search` or
-  with an empty one.
-- `window` reads as in [`traces_list`](traces_list.md#arguments): as Server 2.21 read it.
+  `timestamp` is left out by either.
+- A condition that takes nothing, as an empty list or an empty string, fails the call, as in
+  [the event filter](event_filter.md#conditions-that-take-nothing), and so does `regex: true` without `search`.
 - `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
-- `limit: 0` takes no other argument; `offset` above 0 with `order: oldest` or with `since` fails the call. An
-  argument at its default counts as not sent; see [Arguments](../conventions.md#arguments).
+- `limit: 0` takes no other argument, but one at its default; see [Arguments](../conventions.md#arguments).
 
 ## Levels
 
@@ -105,8 +98,8 @@ is `info`. `level_name` keeps the level as it was sent, empty when none was.
 - `attributes` of a Monolog record is `{"context": ..., "extra": ...}`, each as sent: an object, a list (`[]` for
   an empty one) or null. Of a Sentry or OpenTelemetry log, it is null when the log has none. A Sentry attribute is
   `{"type": ..., "value": ...}`, as sent.
-- `total` counts all the lines of the stream that match the filter, whatever `since`, `order`, `limit` and
-  `offset`; with `limit: 0`, all the lines of the stream. When the [time limit](#the-cursor) ends the call, it counts
+- `total` counts all the lines of the stream that match the filter, whatever `since`, `order` and `limit`; with
+  `limit: 0`, all the lines of the stream. When the [time limit](#the-cursor) ends the call, it counts
   the matching lines checked so far: a lower bound.
 
 ## Order
@@ -115,11 +108,10 @@ The default is `oldest`, as for every stream: a client that reads on with the cu
 of the web UI and an agent after the latest lines pass `order: newest`.
 
 - `newest`: of the matching lines, added after `since` when it is given, the first `limit` by `timestamp`, newest
-  first, the lines without one last. `has_more` tells that matching lines come past `offset` + `limit`, or were left
-  unchecked by the time limit; the lines `offset` skipped do not count. `cursor` points at the
-  latest line added, whatever was returned: the next call with it as `since` gets only the lines added after this
-  call, and a line left out by `limit` never comes with it. `offset` pages further back without `since`, as before
-  the contract.
+  first, the lines without one last. `has_more` tells that matching lines were left out, past `limit` or unchecked
+  by the time limit. `cursor` points at the latest line added, whatever was returned: the next call with it as
+  `since` gets only the lines added after this call, and a line left out by `limit` never comes with it. To read
+  further back, page with `order: oldest`, or narrow the call with `to`.
 - `oldest`: the lines in the order they were added, the first first. The returned `cursor` goes on from the last
   line listed, so a client pages through all of them, and a line that arrives late with an older `timestamp`, as
   from a batching exporter, still comes.

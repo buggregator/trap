@@ -35,8 +35,8 @@ boolean value in `where`. Left out, it would widen the call, and `events_clear` 
 ## Search
 
 `search` takes words. Every tool of the contract with a `search` reads its words the same way: here, in
-`traces_list` and in `logs_list`. An empty `search` fails here, as a condition that takes nothing, and is no
-condition in `traces_list` and `logs_list`, as Server 2.21 took it.
+`traces_list` and in `logs_list`. An empty `search` fails the call in all of them, as a condition that takes
+nothing.
 
 - Every word must occur in the text, in any order, as a part of a word too: `pay decl` finds `Payment declined`.
 - `"quoted text"` is one phrase, matched as written but for case; a quote left unclosed runs to the end.

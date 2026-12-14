@@ -18,7 +18,6 @@
         "project": {},
         "from": {},
         "to": {},
-        "window": {},
         "search": {},
         "regex": {},
         "order": {
@@ -33,12 +32,6 @@
             "maximum": 200,
             "default": 50,
             "description": "The most lines to return. `0` returns only the cursor of the latest line added or changed."
-        },
-        "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 0,
-            "description": "`order: newest` without `since` only: how many of the newest matching lines to skip."
         }
     },
     "unevaluatedProperties": false

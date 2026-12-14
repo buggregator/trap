@@ -74,7 +74,6 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   the item rather than by its change, and then says so, as `logs_list`.
 - Each stream has a `*_wait` tool: it returns once items changed after `since` match the filter of its `*_list`
   tool, or when its `timeout` runs out. A client waits on, with the returned cursor, instead of polling.
-- A tool MAY page by `offset` too, where a server had it before the contract, as `logs_list`.
 - A `*_list` tool MAY stop checking items after a time limit, as [`events_list`](tools/events_list.md#time-limit)
   does: it returns the matching items found so far with `has_more: true`, and with `order: oldest` the `cursor` goes
   on from the first item left unchecked.
@@ -158,10 +157,8 @@ and tells so in a field named `<part>_omitted`:
   Ignored, a misspelt filter would widen the call.
 - A server MAY declare arguments of its own beyond those of the contract, as the filters Server 2.21 had: a client
   of the contract does not send them, and an agent sees them in `tools/list`. They narrow the call only.
-- A condition that takes nothing, as an empty list, fails the call rather than being left out. A tool MAY take an
-  empty string as no condition, where a server took it so before the contract, and for the other strings of the
-  same filter so that they read alike; its page says for which arguments, as `logs_list`, `traces_list` and
-  `trace_get`.
+- A condition that takes nothing, as an empty list or an empty string, fails the call rather than being left out:
+  left out, it would widen the call.
 - An argument sent with the default its schema declares, or as `null`, means the same as one left out, but where a
   tool page says otherwise, as `events_clear`, which refuses any argument sent as `null`: a server MAY
   fill in the defaults before the tool runs, as the MCP Go SDK does. A rule that an argument must not be sent, as
@@ -187,21 +184,15 @@ and tells so in a field named `<part>_omitted`:
 
 ## Renamed tools
 
-A tool renamed by the contract keeps its old name as a route to the same handler for the rest of the major version
-of the server:
+The MCP tools carry no promise of compatibility between releases of a server: a release may change a tool, and
+[migration.md](migration.md) lists what the contract changes. A tool the contract renames still answers to its old
+name for a while, so that a call written for it does not fail at once:
 
-- The old name is not listed by `tools/list`: an agent sees the new tools only. It is callable: code written for it
-  goes on working; code that read the JSON copy in `content` needs the switch of
-  [Structured output](#structured-output) on.
-- The old route takes the old arguments and returns the old output, whatever the new tool changed. Its errors name
-  the old arguments too: a caller that retried with a new name would be refused. A rule of the new tool that keeps
-  a call from deleting data holds for the old route too, as the rules on `since` of `events_clear`.
-- What the contract changes for every tool changes for an old route too: the JSON copy in `content` only on the
-  switch of [Structured output](#structured-output). An old argument takes the
-  new forms of its value as well, as a number for `from` and `to`, and `limit: 0` where the old output has a
-  `cursor` to return; an old route whose output has none, as `sentry_traces_list`, keeps its old meaning of
-  `limit: 0`. The page of each tool lists the
-  rest.
+- The old name is not listed by `tools/list`: an agent sees the new tools only.
+- The old route takes the old names of the arguments, as `id` for `uuid`. Its output is not part of the contract: a
+  server MAY return the old output for a while, or that of the new tool. A client of the contract calls the new name.
+- A rule of the new tool that keeps a call from deleting data holds for the old route too, as the rules on `since`
+  of `events_clear`.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`. A server SHOULD log the
   first call of each old name in a run.
 - Once removed, a call of the old name gets an error that names the new one, not an unknown tool.

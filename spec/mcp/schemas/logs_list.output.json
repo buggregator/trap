@@ -42,12 +42,12 @@
         "total": {
             "type": "integer",
             "minimum": 0,
-            "description": "All the lines of the stream that match the filter, whatever `since`, `order`, `limit` and `offset`; a lower bound when the time limit ended the call."
+            "description": "All the lines of the stream that match the filter, whatever `since`, `order` and `limit`; a lower bound when the time limit ended the call."
         },
         "cursor": {"type": "string", "minLength": 1, "description": "The `since` of the next call."},
         "has_more": {
             "type": "boolean",
-            "description": "Matching lines come past `offset` + `limit`, or were left unchecked by the time limit; the lines `offset` skipped do not count."
+            "description": "Matching lines were left out: past `limit`, or unchecked by the time limit."
         }
     },
     "required": ["logs", "total", "cursor", "has_more"]
