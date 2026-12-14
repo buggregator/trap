@@ -50,8 +50,8 @@ Schemas: [input](../schemas/events_list.input.json), [output](../schemas/events_
   `replace_key`, is listed again, once, at its latest change. A pin or an unpin is no change.
 - A cursor of [another store](../conventions.md#reading-a-stream), as of an earlier run of Trap, or of another
   server, lists all the events, as without `since`; a malformed
-  one too. (`events_clear` fails on a malformed one instead.) A cursor of another stream of the same server, as of
-  `logs_list`, is an argument error; see [Reading a stream](../conventions.md#reading-a-stream).
+  one too. (`events_clear` fails on a malformed one instead.) A cursor of another stream, of this server or another, as
+  of `logs_list`, is an argument error; see [Reading a stream](../conventions.md#reading-a-stream).
 - No event is missed between calls: an event added while a call runs comes with the next call that passes the
   returned cursor.
 
