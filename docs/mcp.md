@@ -60,8 +60,11 @@ the agent deletes is gone from the UI on its next load; a page already open keep
 - `clear_events` without arguments deletes all the events but the pinned ones, pinned in the [web UI](web-ui.md) or
   with `pin_event`. With a filter too, it keeps the matching pinned events and returns their number as
   `kept_pinned`, present when it kept some. `include_pinned: true` deletes them too: the tool tells the agent to pass it only when the user asks to
-  delete the pinned events. A malformed `since` is an error, so a typo doesn't turn "the newer ones" into all
-  of them.
+  delete the pinned events. Its `since` must be a cursor of `list_events`, `wait_for_events` or `clear_events`
+  of this run of Trap, so a stale cursor doesn't turn "the newer ones" into all of them: an empty or malformed
+  cursor, a cursor of `list_traces`, of an earlier run or ahead of the events fails the call, and nothing is
+  deleted. Take a fresh cursor, or leave `since` out to clear all the events. An argument sent as `null` fails
+  the call too, rather than read as left out.
 - `pin_event` pins an event, or unpins it with `pinned: false`. A pinned event is kept by a clear and pushed out
   last. The web UI shows a pin made here when it loads the event list again, as a pin made in another tab.
 - An argument a tool doesn't declare, such as a misspelt `sinse`, fails the call with the list of the arguments
