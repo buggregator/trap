@@ -6,7 +6,8 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 
 /**
  * The opaque cursor of the listing tools: `<store ID>:<sequence number>`. The store ID is random per
- * Trap process, so a cursor of an earlier run reads as no cursor.
+ * Trap process: {@see self::since()} reads a cursor of an earlier run as no cursor, {@see self::exact()}
+ * rejects it.
  *
  * @internal
  */

@@ -40,7 +40,7 @@ final class ClearEvents implements Tool
             . 'next load: a page already open keeps showing them. Returns the number of deleted events. The '
             . 'matching pinned events, pinned in the web UI or with `pin_event`, stay, counted in `kept_pinned`, '
             . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `list_events` '
-            . 'instead. '
+            . 'instead. An argument sent as `null` fails the call: leave it out instead. '
             . \sprintf(
                 'A call stops checking events after %s seconds, as a text search over many large events may take '
                 . 'longer: then it deletes the matching events found so far and returns `incomplete: true` with '
@@ -60,7 +60,7 @@ final class ClearEvents implements Tool
                     'description' => 'The `cursor` of an incomplete call, or of `list_events` or `wait_for_events`: '
                         . 'only the events changed after it. All the events when omitted. Any other value fails the '
                         . 'call and deletes nothing: an empty or malformed cursor, one of another tool such as '
-                        . '`list_traces`, or of an earlier run of Trap.',
+                        . '`list_traces`, of an earlier run of Trap, or ahead of the events.',
                 ],
                 ...$this->filters->schema(),
                 'include_pinned' => [
