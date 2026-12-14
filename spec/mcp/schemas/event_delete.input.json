@@ -2,6 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://buggregator.dev/spec/mcp/0/event_delete.input.json",
     "title": "event_delete input",
+    "description": "Exactly one of `uuid` and `uuids`; the tool checks it, as a root `oneOf` would make model hosts refuse the tool.",
     "type": "object",
     "properties": {
         "uuid": {
@@ -17,6 +18,5 @@
             "description": "The UUIDs of several events, instead of `uuid`."
         }
     },
-    "oneOf": [{"required": ["uuid"]}, {"required": ["uuids"]}],
     "additionalProperties": false
 }

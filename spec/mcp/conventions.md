@@ -103,7 +103,8 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   the whole request; the MCP Go SDK fills in only the defaults of the root `properties`. The input files here
   combine a tool's own arguments with a filter file by `allOf`, with an `{}` placeholder per filter argument, and
   `unevaluatedProperties: false`: to inline one, put the filter's property schemas in place of the placeholders and
-  drop the `allOf`.
+  drop the `allOf`. A rule between arguments, as "exactly one of `uuid` and `uuids`", is no root combiner either:
+  the tool checks it and answers an argument error.
 - Elsewhere, to inline, put each referred definition in place of its `$ref`, or move all of them to the `$defs` of
   the root and point the `$ref`s there; a `#/...` pointer of a file pasted deeper no longer finds its target. Drop
   `$id` and `$schema`, of the root too: MCP 2025-11-25 reads a schema without `$schema` as 2020-12, and older
