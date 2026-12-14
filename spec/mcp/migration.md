@@ -73,7 +73,7 @@ Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under
 | `window` of a value Go cannot parse: ignored                | The call fails                                                                                                       |
 | `limit` 0 or below: the default; above 100: 100             | `0`: only the cursor; below 0 or above 100: the call fails                                                           |
 | Only the traces with a transaction                          | Traces of spans alone too, with `transaction_id` null                                                                |
-| `root_status` null when none                                | An empty string                                                                                                      |
+| `op` an empty string when none                              | Null                                                                                                                 |
 | `n_plus_one: true` looks through the newest 1 000 traces    | Through all of them                                                                                                  |
 | Row fields                                                  | Added: `projects`, `updated_timestamp`                                                                               |
 | Added                                                       | `since`, `order`, `trace_id`, `source`, `has_errors`, `service`, `from`, `to`, `search`, `regex`, lists in `project` |
@@ -97,7 +97,8 @@ Server 2.21 lists both `sentry_trace_get` and `trace_get`. Under the contract `t
 | `summary.error_logs` of the Sentry and OpenTelemetry logs                            | Of every source; `error_count` and `status` follow                                                |
 | Top-level `queue_jobs`                                                               | Left out: the queue jobs of a trace have no tool of the contract                                  |
 | `transaction.start_ts`, `end_ts`, ISO 8601                                           | `transaction.timestamp`, `end_timestamp`, numbers                                                 |
-| `transaction.status` null when none                                                  | An empty string                                                                                   |
+| `transaction.op`, `transaction.service_name` an empty string when none               | Null                                                                                              |
+| `errors[].span_id`, `exception_type`, `exception_value` an empty string when none    | `related_errors[]` ones null                                                                      |
 | `errors[].received_at`, ISO 8601                                                     | `related_errors[].timestamp`, a number                                                            |
 | A trace without a transaction: not found                                             | Found, with `transaction` null                                                                    |
 | `max_spans` 0 or below: the default; above 2 000: 2 000                              | The call fails                                                                                    |
@@ -111,13 +112,13 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 
 ### `logs_list`
 
-| Server 2.21                                          | Under the contract                                                         |
-| ---------------------------------------------------- | -------------------------------------------------------------------------- |
-| `{"total", "data": [...]}`                           | `{"logs": [...], "total", "cursor", "has_more"}`                           |
-| `timestamp`, ISO 8601                                | A number                                                                   |
-| `level`, `level_name`, `body`, `project` may be null | Strings; `level_name` empty when no level was sent                         |
-| `level_name` of a Sentry log: the normalised level   | The level as sent                                                          |
-| `window`                                             | Deprecated, as `from` with a duration; `from` and `to` added               |
-| `window` of a value Go cannot parse: ignored         | The call fails                                                             |
-| `limit` 0 or below: the default; above 200: 200      | `0`: only the cursor; below 0 or above 200: the call fails                 |
-| Added                                                | `since`, `order`, `offset`, `regex`, lists in `source`, `level`, `project` |
+| Server 2.21                                                                | Under the contract                                                         |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `{"total", "data": [...]}`                                                 | `{"logs": [...], "total", "cursor", "has_more"}`                           |
+| `timestamp`, ISO 8601                                                      | A number                                                                   |
+| `channel`, `service_name`, `trace_id`, `span_id` an empty string when none | Null                                                                       |
+| `level_name` of a Sentry log: the normalised level                         | The level as sent                                                          |
+| `window`                                                                   | Deprecated, as `from` with a duration; `from` and `to` added               |
+| `window` of a value Go cannot parse: ignored                               | The call fails                                                             |
+| `limit` 0 or below: the default; above 200: 200                            | `0`: only the cursor; below 0 or above 200: the call fails                 |
+| Added                                                                      | `since`, `order`, `offset`, `regex`, lists in `source`, `level`, `project` |
