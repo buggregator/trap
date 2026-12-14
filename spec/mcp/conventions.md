@@ -163,7 +163,7 @@ and tells so in a field named `<part>_omitted`:
   same filter so that they read alike; its page says for which arguments, as `logs_list`, `traces_list` and
   `trace_get`.
 - An argument sent with the default its schema declares, or as `null`, means the same as one left out, but where a
-  tool page says otherwise, as `since` of `events_clear`: a server MAY
+  tool page says otherwise, as `events_clear`, which refuses any argument sent as `null`: a server MAY
   fill in the defaults before the tool runs, as the MCP Go SDK does. A rule that an argument must not be sent, as
   with `limit: 0`, holds for an argument other than its default. A server whose SDK checks the arguments against
   the schema first MAY refuse a `null` as an argument error; a client leaves an argument out rather than sending

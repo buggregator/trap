@@ -2,6 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://buggregator.dev/spec/mcp/0/events_clear.input.json",
     "title": "events_clear input",
+    "description": "Any argument sent as null fails the call and deletes nothing: leave an argument out instead. Without arguments, the call deletes every unpinned event.",
     "type": "object",
     "allOf": [{"$ref": "event_filter.json"}],
     "properties": {

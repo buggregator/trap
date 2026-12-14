@@ -41,9 +41,9 @@ earlier run of Trap, and one of another stream, as of `logs_list` or `traces_lis
 another store as all
 the events, which only lists more; here it would delete them.
 
-`since` sent as `null` or as an empty string fails the call too, and deletes nothing: unlike in the other tools, it
-does not count as left out. A client whose cursor variable is empty would delete every event otherwise. To clear
-all the events, leave `since` out. A server on the MCP Go SDK declares the tool's `inputSchema` from
+Any argument sent as `null`, `since` or a filter argument alike, fails the call too, and deletes nothing; so does
+`since` sent as an empty string. Unlike in the other tools, they do not count as left out: a client whose cursor or
+filter variable is empty would delete every event otherwise. To clear all the events, leave the arguments out. A server on the MCP Go SDK declares the tool's `inputSchema` from
 `events_clear.input.json`, `since` a string of at least one character, rather than inferring it from a Go struct:
 an inferred pointer field takes `null`, which decodes as a missing `since` and would clear every event. Its
 handler also reads the raw arguments, and fails when `since` is present but null or empty.
@@ -71,5 +71,5 @@ nothing is deleted.
 ## The old route
 
 `clear_events` in Trap is a [renamed tool](../conventions.md#renamed-tools) of `events_clear`: it takes the same
-arguments and returns the same output. The rules on `since` that keep a call from deleting every event hold for it
-too: a malformed, empty or null `since`, and a cursor of another store or stream, fail the call.
+arguments and returns the same output. The rules that keep a call from deleting every event hold for it too: any
+argument sent as `null`, a malformed or empty `since`, and a cursor of another store or stream fail the call.
