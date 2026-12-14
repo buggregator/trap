@@ -6,7 +6,8 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 
 /**
  * The opaque cursor of the listing tools: `<store ID>:<sequence number>`. The store ID is random per
- * Trap process, so a cursor of an earlier run reads as no cursor.
+ * Trap process: {@see self::since()} reads a cursor of an earlier run as no cursor, {@see self::exact()}
+ * rejects it.
  *
  * @internal
  */
@@ -45,5 +46,23 @@ final class Cursor
         $seq = (int) $seq;
 
         return $seq >= 0 && $seq <= $last ? $seq : 0;
+    }
+
+    /**
+     * Reads a cursor that must be of this store, of this process, and not ahead of it.
+     *
+     * @param int<0, max> $last The current sequence number of the store.
+     *
+     * @return int<0, max>|null The sequence number; null for any other value.
+     */
+    public static function exact(mixed $since, string $storeId, int $last): ?int
+    {
+        if (!\is_string($since) || \preg_match('/^([^:]++):(\d++)$/D', $since, $match) !== 1) {
+            return null;
+        }
+
+        $seq = (int) $match[2];
+
+        return $match[1] === $storeId && $seq >= 0 && $seq <= $last ? $seq : null;
     }
 }

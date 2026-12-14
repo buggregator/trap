@@ -75,6 +75,9 @@ answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` t
   seconds, wait again with the returned cursor.
 - `include: "text"` adds the texts to a list, cut to `max_length` characters (2 000 by default).
 - Pass the returned `cursor` as `since` for the next run. A cursor of an earlier Trap process lists all the events.
+- `events_clear` takes as `since` only an events cursor of this Trap process, not ahead of it; any other `since`,
+  empty or of `list_traces` too, and any argument sent as `null`, fails the call and deletes nothing. Take a fresh
+  cursor from `events_list` or `events_wait`, or leave `since` out to clear all the events.
 - A Sentry event comes from `event_get` as a compact text: the exception chain with code around the innermost and the
   application frames, vendor frames collapsed, then the request, contexts and breadcrumbs.
 

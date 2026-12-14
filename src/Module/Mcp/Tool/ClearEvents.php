@@ -47,7 +47,7 @@ final class ClearEvents implements RenamedTool
             . 'next load: a page already open keeps showing them. Returns the number of deleted events. The '
             . 'matching pinned events, pinned in the web UI or with `event_pin`, stay, counted in `kept_pinned`, '
             . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `events_list` '
-            . 'instead. '
+            . 'instead. An argument sent as `null` fails the call: leave it out instead. '
             . \sprintf(
                 'A call stops checking events after %s seconds, as a text search over many large events may take '
                 . 'longer: then it deletes the matching events found so far and returns `incomplete: true` with '
@@ -64,9 +64,10 @@ final class ClearEvents implements RenamedTool
             'properties' => [
                 'since' => [
                     'type' => 'string',
-                    'description' => 'The `cursor` of an incomplete call, or of `events_list`: only the events '
-                        . 'changed after it. All the events when omitted or empty, or when the cursor is of another Trap '
-                        . 'process; a malformed cursor is an error.',
+                    'description' => 'The `cursor` of an incomplete call, or of `events_list` or `events_wait`: '
+                        . 'only the events changed after it. All the events when omitted. Any other value fails the '
+                        . 'call and deletes nothing: an empty or malformed cursor, one of another tool such as '
+                        . '`list_traces`, of an earlier run of Trap, or ahead of the events.',
                 ],
                 ...$this->filters->schema(),
                 'include_pinned' => [
@@ -128,11 +129,23 @@ final class ClearEvents implements RenamedTool
     #[\Override]
     public function call(array $arguments): array
     {
-        $raw = $arguments['since'] ?? '';
-        // A typo must not turn "the newer ones" into "everything": only a well-formed cursor is taken
-        $raw === '' || \is_string($raw) && \preg_match('/^[^:]++:\d++$/D', $raw) === 1
-            or throw new \InvalidArgumentException('`since` must be a `cursor` returned by `events_list`, `events_wait` or `events_clear`.');
-        $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
+        // The other tools read null as an argument left out: here that would widen the deletion
+        /** @var mixed $value */
+        foreach ($arguments as $name => $value) {
+            $value === null and throw new \InvalidArgumentException(
+                "`$name` is null: leave the argument out instead.",
+            );
+        }
+
+        // Unlike a listing, a cursor read as "everything" would delete every event
+        $since = \array_key_exists('since', $arguments)
+            ? Cursor::exact($arguments['since'], $this->store->id, $this->store->cursor())
+                ?? throw new \InvalidArgumentException(
+                    '`since` must be a `cursor` of this run of Trap, returned by `events_list`, `events_wait` or '
+                    . '`events_clear`: take a fresh one from `events_list` or `events_wait`, or leave `since` out '
+                    . 'to clear all the events.',
+                )
+            : 0;
         $filter = $this->filters->parse($arguments);
         $includePinned = Arguments::boolean($arguments, 'include_pinned');
         if ($filter->isEmpty() && $since === 0 && ($includePinned || !$this->store->hasPinned())) {
