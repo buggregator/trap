@@ -49,7 +49,8 @@ Schemas: [input](../schemas/events_list.input.json), [output](../schemas/events_
 - An event is listed after the cursor when it was added or updated after it. An event updated in place, as by its
   `replace_key`, is listed again, once, at its latest change. A pin or an unpin is no change.
 - A cursor of another run of the server, or another server, lists all the events, as without `since`; a malformed
-  one too. (`events_clear` fails on a malformed one instead.)
+  one too. (`events_clear` fails on a malformed one instead.) A cursor of another stream of the same server, as of
+  `logs_list`, is an argument error; see [Reading a stream](../conventions.md#reading-a-stream).
 - No event is missed between calls: an event added while a call runs comes with the next call that passes the
   returned cursor.
 

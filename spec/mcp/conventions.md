@@ -57,8 +57,10 @@ trace and its log lines. Trace IDs are hexadecimal, so case tells nothing apart.
 Events, traces and log lines come as streams a client reads on, and every `*_list` tool of them reads alike:
 
 - `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. A cursor belongs
-  to its stream, the `*_list` and `*_wait` of events, of traces or of log lines: a cursor of another stream counts
-  as one of another run of the server, and a server makes the cursors of its streams tell apart. The returned
+  to its stream, the `*_list` and `*_wait` of events, of traces or of log lines, and `events_clear` for events. A
+  server makes the cursors of its streams tell apart, and a cursor of another stream is an
+  [argument error](#errors): taken as one of another run, it would read as "all the items", and `events_clear`
+  would delete every event. The returned
   `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
 - `limit: 0` returns no items, only the cursor of the latest change: the point a client takes before it runs the
   code it watches.
@@ -186,7 +188,9 @@ of the server:
   the old arguments too: a caller that retried with a new name would be refused.
 - What the contract changes for every tool changes for an old route too: the JSON copy in `content` only on the
   switch of [Structured output](#structured-output). An old argument takes the
-  new forms of its value as well, as a number for `from` and `to`, and `limit: 0`. The page of each tool lists the
+  new forms of its value as well, as a number for `from` and `to`, and `limit: 0` where the old output has a
+  `cursor` to return; an old route whose output has none, as `sentry_traces_list`, keeps its old meaning of
+  `limit: 0`. The page of each tool lists the
   rest.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`. A server SHOULD log the
   first call of each old name in a run.
