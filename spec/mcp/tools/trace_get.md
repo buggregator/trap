@@ -131,7 +131,8 @@ The trace as an object in `structuredContent`:
   its `traces_list` row; `transaction.duration_ms` is of the root alone.
 - More spans than `max_spans`: the earliest `max_spans` are returned, and
   `"spans_omitted": {"reason": "too_many", "count": 1200, "limit": 300}` tells how many there were: `count` is the
-  length `spans` would have, without the root transaction, so it may be one less than `summary.span_count`. The
+  length `spans` would have, without the root transaction: one less than `summary.span_count`, or the same when a
+  span has the root's ID and stays in the list in its place. The
   summary, the
   repeated queries, the related errors and `related_log_count` cover the whole trace all the same.
 - `attributes` of a span is null when it has none.
