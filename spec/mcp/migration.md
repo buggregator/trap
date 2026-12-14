@@ -99,6 +99,8 @@ Server 2.21 lists both `sentry_trace_get` and `trace_get`. Under the contract `t
 | `errors[].received_at`, ISO 8601                          | `related_errors[].timestamp`, a number                                                            |
 | A trace without a transaction: not found                  | Found, with `transaction` null                                                                    |
 | `max_spans` 0 or below: the default; above 2 000: 2 000   | The call fails                                                                                    |
+| `peer_type` left out when `unknown`                       | `unknown`                                                                                         |
+| Added                                                     | Arguments `format`, `max_length`; span fields `source`, `peer_address`, `attributes`              |
 
 `duration_ms` of the whole trace and `related_log_count` of every source keep their names and meanings; the
 durations may have a fraction now, as in [Every tool](#every-tool).

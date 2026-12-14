@@ -85,7 +85,9 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   refer to each other to be read once; a server inlines them. MCP SDKs resolve a schema without a loader, and a
   reference they cannot follow fails the tool list. To inline, put each referred definition in place of its `$ref`,
   or move all of them to the `$defs` of the root and point the `$ref`s there; a `#/...` pointer of a file pasted
-  deeper no longer finds its target. Drop `$id` and `$schema` of the files pasted in.
+  deeper no longer finds its target. Drop `$id` and `$schema` of the files pasted in. A property schema is an
+  object, `{}` at the least, never `true`: the MCP schema types `properties` as objects, and the TypeScript SDK
+  refuses a tool list with a boolean one.
 - `content` still carries what is no copy of the object: the text of a tool that returns text, and the
   [links to assets](#assets).
 - A tool that returns text sends it as one text item of `content`, without `structuredContent`.

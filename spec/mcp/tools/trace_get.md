@@ -112,7 +112,8 @@ The trace as an object in `structuredContent`:
   span, and every other transaction as the span where a request entered another service, with
   `is_transaction: true` and its `transaction_id`. A span whose parent is not in the trace has that ID all the same.
 - A span of an unknown start or end has a `start_offset_ms` or `duration_ms` of null.
-- `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
+- `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids). An empty `project` is no
+  condition, as in Server 2.21: the whole trace.
 - `status` of a span is as sent, which differs between Sentry and OpenTelemetry: `is_error` tells a failure of
   either, as in [Errors of a trace](traces_list.md#errors-of-a-trace).
 - `peer_type` and `peer_address` tell what the span called, as the web UI shows it: `db`, `http`, `cache`, `queue`

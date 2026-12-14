@@ -43,7 +43,8 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 - `window` reads as in [`traces_list`](traces_list.md#arguments): as Server 2.21 read it.
 - `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
 - `limit: 0` takes no other argument; `offset` above 0 with `order: oldest` or with `since` fails the call. An
-  argument at its default counts as not sent; see [Arguments](../conventions.md#arguments).
+  argument at its default counts as not sent; see [Arguments](../conventions.md#arguments). `order` has no schema
+  default, so `limit: 0` with any `order` fails.
 
 ## Levels
 
@@ -129,8 +130,10 @@ a batch of lines seconds after they were made.
 
 ## The cursor
 
-- The cursor is opaque. A line is listed after it when it was added after it; a line is never changed. A Monolog
-  record is added once, when its event is caught; a record deleted as an event is gone from the stream.
+- The cursor is opaque. A line is listed after it when it was added or changed after it. A Sentry or OpenTelemetry
+  log never changes. A Monolog record changes when its event is updated in place by its `replace_key`: it is listed
+  again, once, with the same `id`, its latest `body` and `level`. A record deleted as an event is gone from the
+  stream.
 - A cursor of another run of the server lists all the lines, as without `since`.
 - The [time limit](events_list.md#time-limit) of `events_list` holds here too: a long `search` may end the call
   with `has_more: true` and fewer than `limit` lines.
