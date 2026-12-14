@@ -129,13 +129,13 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 
 ### `logs_list`
 
-| Server 2.21                                                                | Under the contract                                                         |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `{"total", "data": [...]}`                                                 | `{"logs": [...], "total", "cursor", "has_more"}`                           |
-| `timestamp`, a string of Unix seconds, as `"1.765102242033e+09"`           | A number                                                                   |
-| `channel`, `service_name`, `trace_id`, `span_id` an empty string when none | Null                                                                       |
-| `level_name` of a Sentry log: the normalised level                         | The level as sent                                                          |
-| `window`                                                                   | Deprecated, as `from` with a duration; `from` and `to` added               |
-| `window` of a value Go cannot parse: ignored                               | The call fails                                                             |
-| `limit` 0 or below: the default; above 200: 200                            | `0`: only the cursor; below 0 or above 200: the call fails                 |
-| Added                                                                      | `since`, `order`, `offset`, `regex`, lists in `source`, `level`, `project` |
+| Server 2.21                                                                              | Under the contract                                                         |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `{"total", "data": [...]}`                                                               | `{"logs": [...], "total", "cursor", "has_more"}`                           |
+| `timestamp`, ISO 8601 with milliseconds, as `"2025-12-07T10:10:42.033Z"`; `""` when none | A number; null when none                                                   |
+| `channel`, `service_name`, `trace_id`, `span_id` an empty string when none               | Null                                                                       |
+| `level_name` of a Sentry log: the normalised level                                       | The level as sent                                                          |
+| `window`                                                                                 | Deprecated, as `from` with a duration; `from` and `to` added               |
+| `window` of a value Go cannot parse: ignored                                             | The call fails                                                             |
+| `limit` 0 or below: the default; above 200: 200                                          | `0`: only the cursor; below 0 or above 200: the call fails                 |
+| Added                                                                                    | `since`, `order`, `offset`, `regex`, lists in `source`, `level`, `project` |
