@@ -11,12 +11,12 @@ tool the contract renames keeps its old behaviour under the old name; see
 
 ## Every tool
 
-| Before                                                                    | Under the contract                                                                                     |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| The JSON of a result in a text item of `content` (Trap 1.29, Server 2.21) | In `structuredContent`; the text copy only on a switch of the server, Trap's `TRAP_MCP_CONTENT_JSON=1` |
-| Times as ISO 8601 strings                                                 | Numbers of Unix seconds; see [Time](conventions.md#time)                                               |
-| Durations and offsets in whole milliseconds (Server 2.21)                 | Numbers with a fraction, as `412.5`: `duration_ms`, `start_offset_ms`                                  |
-| A trace ID matched as sent                                                | In any case; see [Trace IDs](conventions.md#trace-ids)                                                 |
+| Before                                                                    | Under the contract                                                                                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The JSON of a result in a text item of `content` (Trap 1.29, Server 2.21) | In `structuredContent`; the text copy only on a switch of the server, Trap's `TRAP_MCP_CONTENT_JSON=1`, or for protocol `2025-03-26` |
+| Times as ISO 8601 strings                                                 | Numbers of Unix seconds; see [Time](conventions.md#time)                                                                             |
+| Durations and offsets in whole milliseconds (Server 2.21)                 | Numbers with a fraction, as `412.5`: `duration_ms`, `start_offset_ms`                                                                |
+| A trace ID matched as sent                                                | In any case; see [Trace IDs](conventions.md#trace-ids)                                                                               |
 
 ## Trap 1.29
 

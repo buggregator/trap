@@ -44,7 +44,7 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 - `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
 - `limit: 0` takes no other argument; `offset` above 0 with `order: oldest` or with `since` fails the call. An
   argument at its default counts as not sent; see [Arguments](../conventions.md#arguments). `order` has no schema
-  default, so `limit: 0` with any `order` fails.
+  default, so `limit: 0` takes any `order`, which changes nothing, as `order: oldest` passes with it in every stream.
 
 ## Levels
 

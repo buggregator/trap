@@ -56,7 +56,9 @@ trace and its log lines. Trace IDs are hexadecimal, so case tells nothing apart.
 
 Events, traces and log lines come as streams a client reads on, and every `*_list` tool of them reads alike:
 
-- `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. The returned
+- `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. A cursor belongs
+  to its stream, the `*_list` and `*_wait` of events, of traces or of log lines: a cursor of another stream counts
+  as one of another run of the server, and a server makes the cursors of its streams tell apart. The returned
   `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
 - `limit: 0` returns no items, only the cursor of the latest change: the point a client takes before it runs the
   code it watches.
@@ -81,6 +83,8 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   agent whose host passes both. A server MAY offer a switch for older clients that read only `content`; with it on,
   `content` starts with a text item of the object as JSON. Trap: `TRAP_MCP_CONTENT_JSON=1`. A server on the MCP Go
   SDK sets `Content` to an empty, non-nil list, or the SDK adds the copy itself.
+- A server MUST send the JSON copy, switch or not, to a client that negotiated protocol `2025-03-26`: that version
+  has no `structuredContent`, and the copy is all such a client gets.
 - The `inputSchema` and `outputSchema` a server sends are whole: no `$ref` to another document. The schemas here
   refer to each other to be read once; a server inlines them. MCP SDKs resolve a schema without a loader, and a
   reference they cannot follow fails the tool list.
@@ -93,7 +97,8 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   drop the `allOf`.
 - Elsewhere, to inline, put each referred definition in place of its `$ref`, or move all of them to the `$defs` of
   the root and point the `$ref`s there; a `#/...` pointer of a file pasted deeper no longer finds its target. Drop
-  `$id` and `$schema` of the files pasted in. A property schema is an object, `{}` at the least, never `true`: the
+  `$id` and `$schema`, of the root too: MCP 2025-11-25 reads a schema without `$schema` as 2020-12, and older
+  clients compiled with another draft refuse the 2020-12 URI. A property schema is an object, `{}` at the least, never `true`: the
   MCP schema types `properties` as objects, and the TypeScript SDK refuses a tool list with a boolean one.
 - `content` still carries what is no copy of the object: the text of a tool that returns text, and the
   [links to assets](#assets).
