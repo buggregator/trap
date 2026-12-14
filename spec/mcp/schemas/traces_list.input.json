@@ -7,7 +7,7 @@
     "properties": {
         "since": {
             "type": "string",
-            "description": "The opaque `cursor` of a previous call: only the traces changed after it. All the traces when omitted or empty, and for a cursor of another run of the server."
+            "description": "The opaque `cursor` of a previous call: only the traces changed after it. All the traces when omitted or empty, and for a cursor of another run of the server; a cursor of another stream fails."
         },
         "trace_id": {},
         "project": {},
@@ -23,6 +23,7 @@
         "search": {},
         "regex": {},
         "order": {
+            "type": "string",
             "enum": ["oldest", "newest"],
             "default": "oldest",
             "description": "`oldest`: the oldest change first, to page with `cursor`. `newest`: the latest `limit` traces, newest first."

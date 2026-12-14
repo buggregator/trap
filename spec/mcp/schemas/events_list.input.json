@@ -7,7 +7,7 @@
     "properties": {
         "since": {
             "type": "string",
-            "description": "The opaque `cursor` of a previous call: only the events changed after it. All the events when omitted or empty, and for a cursor of another run of the server."
+            "description": "The opaque `cursor` of a previous call: only the events changed after it. All the events when omitted or empty, and for a cursor of another run of the server; a cursor of another stream fails."
         },
         "type": {},
         "project": {},
@@ -17,11 +17,13 @@
         "regex": {},
         "where": {},
         "order": {
+            "type": "string",
             "enum": ["oldest", "newest"],
             "default": "oldest",
             "description": "`oldest`: the oldest change first, to page with `cursor`. `newest`: the latest `limit` events, newest first."
         },
         "include": {
+            "type": "string",
             "enum": ["summary", "text"],
             "default": "summary",
             "description": "`text` adds the text of each event, as `event_get` gives it, cut to `max_length`."

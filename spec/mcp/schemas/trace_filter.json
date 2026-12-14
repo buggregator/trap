@@ -27,6 +27,7 @@
             "description": "Only the part of each trace sent to this project or to any of these."
         },
         "source": {
+            "type": "string",
             "enum": ["sentry", "otel"],
             "description": "Only the traces with a part sent by a Sentry SDK or over OTLP."
         },
