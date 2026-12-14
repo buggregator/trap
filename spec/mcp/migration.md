@@ -2,8 +2,8 @@
 
 The tools of the contract that a server already had under the same name have no old route: following the contract
 changes them in place. This page lists every such change, for the clients of the last release of each server. A
-tool the contract renames keeps its old behaviour under the old name; see
-[Renamed tools](conventions.md#renamed-tools).
+tool the contract renames still answers to its old name for a while, with its old argument names; its output there
+is no part of the contract. See [Renamed tools](conventions.md#renamed-tools).
 
 `event_get` and `event_delete` of Server 2.21 list their changes on their own pages:
 [`event_get`](tools/event_get.md#the-old-route), [`event_delete`](tools/event_delete.md#the-old-route).
@@ -27,7 +27,8 @@ tool the contract renames keeps its old behaviour under the old name; see
   holds it, as in Trap 1.29.
 - Added: `since`, `cursor`, `has_more`, `order`, `limit: 0`, `regex`, a list in `project`.
 - `offset` is gone: page with the cursor and `order: oldest`, or narrow with `to`.
-- An empty string in a filter argument fails the call, as an empty list does; Trap 1.29 took it as no condition.
+- An empty string in a filter argument fails the call, as an empty list does; Trap 1.29 took it as no condition,
+  but in `source` and `level`, where it already failed.
 - The lines come in the order they were added, the oldest first, by default; Trap 1.29 gave the newest first. Pass
   `order: newest` for the order of before.
 
@@ -72,7 +73,7 @@ filter. These guard against losing data, so they hold for the old route as for t
 ### `traces_list`
 
 Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under two names. Under the contract
-`traces_list` changes as follows, and `sentry_traces_list` becomes its old route, unlisted, with the old behaviour.
+`traces_list` changes as follows, and `sentry_traces_list` becomes its [old route](conventions.md#renamed-tools), unlisted.
 
 | Server 2.21                                                 | Under the contract                                                                                                                                     |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -95,7 +96,7 @@ Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under
 ### `trace_get`
 
 Server 2.21 lists both `sentry_trace_get` and `trace_get`. Under the contract `trace_get` changes as follows, and
-`sentry_trace_get` becomes its old route, unlisted, with the old JSON tree.
+`sentry_trace_get` becomes its [old route](conventions.md#renamed-tools), unlisted.
 
 | Server 2.21                                                                          | Under the contract                                                                                |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |

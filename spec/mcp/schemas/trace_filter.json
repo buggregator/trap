@@ -9,10 +9,16 @@
                 {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
             ]
         },
+        "match_value": {
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "number"}
+            ]
+        },
         "match": {
             "anyOf": [
-                {"type": ["string", "number"]},
-                {"type": "array", "items": {"type": ["string", "number"]}, "minItems": 1}
+                {"$ref": "#/$defs/match_value"},
+                {"type": "array", "items": {"$ref": "#/$defs/match_value"}, "minItems": 1}
             ]
         },
         "span_condition": {
