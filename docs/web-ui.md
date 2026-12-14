@@ -192,7 +192,7 @@ The Sentry section has a page for each kind of data:
 
 Traces, logs, metrics, feedback and cron runs make no events in the feed: a Sentry transaction is a trace, and the
 feed holds the errors. Trap keeps them in memory while the UI or the [MCP server](mcp.md) runs, and the UI asks for
-them by project and period. The MCP tools [`list_traces` and `get_trace`](mcp.md#traces) read the same traces,
+them by project and period. The MCP tools [`traces_list` and `get_trace`](mcp.md#traces) read the same traces,
 [`list_queue_jobs`](mcp.md#queue-jobs) the same jobs, [`list_feedback`](mcp.md#user-feedback) the same feedback
 and [`list_crons`](mcp.md#cron-jobs) the same cron jobs. "Clear all" in the Sentry section deletes them with the
 Sentry events; with the pinned events kept, the feedback on a pinned error stays too. The cron jobs stay, without

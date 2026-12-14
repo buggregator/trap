@@ -17,8 +17,9 @@ use Buggregator\Trap\Server\Telemetry\Cron\Crons;
  * A container singleton, filled by the event mappers of the Sentry and Tracing modules, so only while
  * an event consumer runs: the web UI or the MCP server, its only readers.
  *
- * Every change of a trace gets the next sequence number: a trace keeps the one of its last change,
- * and {@see traces()} lists the traces in the order of these numbers.
+ * Every change of a trace gets the next sequence number: a span or a transaction arriving, or a change of its
+ * error counts, see {@see countsChanged()}. A trace keeps the number of its last change, and {@see traces()} lists
+ * the traces in the order of these numbers.
  *
  * Memory is bounded by {@see Config}. Above `maxSpans` the least recently updated traces are dropped, and
  * a single trace above it keeps its most recent 90%. Above `maxLogs` or `maxMetrics` the oldest 10% go,
@@ -150,6 +151,9 @@ final class TelemetryStore implements Processable
 
         if ($batch->logs !== []) {
             $this->logs = self::trim([...$this->logs, ...$batch->logs], $this->maxLogs);
+            foreach ($batch->logs as $log) {
+                $log->traceId !== null && LogLevel::isError(LogLevel::of($log->level)) and $this->countsChanged($log->traceId);
+            }
         }
 
         if ($batch->metrics !== []) {
@@ -192,6 +196,32 @@ final class TelemetryStore implements Processable
     public function trace(string $traceId): ?Trace
     {
         return $this->traces[$traceId] ?? null;
+    }
+
+    /**
+     * A trace by its ID in any case: trace IDs are hexadecimal, and SDKs send them in lower case.
+     */
+    public function find(string $traceId): ?Trace
+    {
+        return $this->traces[$traceId] ?? $this->traces[\strtolower($traceId)] ?? null;
+    }
+
+    /**
+     * A count of the errors of a stored trace changed: an exception or an error log line of it came or went.
+     * The trace takes the next sequence number, as with a new span, so that a reader by cursor sees it again.
+     *
+     * @return bool False when no trace of the ID is stored.
+     */
+    public function countsChanged(string $traceId): bool
+    {
+        $trace = $this->find($traceId);
+        if ($trace === null) {
+            return false;
+        }
+
+        $this->touch($trace->id, ($this->clock)());
+
+        return true;
     }
 
     /**

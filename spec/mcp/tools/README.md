@@ -37,7 +37,6 @@ The specs are ahead of Trap's code in these:
   `logs_wait` is missing.
 - The `trace_id` filter of `logs_list` matches the case as sent, not [any case](../conventions.md#trace-ids); only
   `get_trace` tries the lower case.
-- A trace changes with its spans and transactions only, not with its counts.
 - `event_get` has no `format: payload` and no assets.
 
 ## Old routes

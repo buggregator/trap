@@ -42,9 +42,11 @@ final class TraceSpans
     public static function of(TraceSummary $trace): array
     {
         $spans = [];
+        $transactionSpans = [];
         foreach ($trace->transactions as $transaction) {
             $spanId = $transaction->spanId;
             $spanId === null || $spanId === '' and $spanId = $transaction->id;
+            $transactionSpans[$spanId] = true;
             $spans[] = self::span(
                 $transaction,
                 $spanId,
@@ -52,7 +54,12 @@ final class TraceSpans
             );
         }
 
+        // The tree shows a transaction with its name, in place of the span of its ID
         foreach ($trace->spans as $span) {
+            if (isset($transactionSpans[$span->spanId])) {
+                continue;
+            }
+
             $name = match (true) {
                 $span->source === Source::Otel, $span->op === '' => $span->description,
                 $span->description === '' => $span->op,

@@ -42,7 +42,7 @@ work for now, see [Renamed tools](#renamed-tools).
 - `events_list` returns the events added or updated after `since`, oldest first, at most `limit` of them
   (50 by default, 200 at most). `since` is the opaque `cursor` of an earlier call; without it, or with a cursor
   of an earlier run of Trap, the tool lists all the events. A cursor starts with the mark of its stream, `e.` for
-  the events and `t.` for the traces: a cursor of `list_traces` fails the call rather than listing all the events.
+  the events and `t.` for the traces: a cursor of `traces_list` fails the call rather than listing all the events.
 - `limit: 0` returns no events, only the `cursor` of the latest change, with `has_more: false`: the way to take a
   cursor before triggering the code. It takes no other argument: `limit: 0` with any other fails the call.
 - An argument sent as `null`, or as the default its schema declares, counts as not sent: `limit: 0` with
@@ -73,7 +73,7 @@ work for now, see [Renamed tools](#renamed-tools).
   `kept_pinned`, present when it kept some. `include_pinned: true` deletes them too: the tool tells the agent to pass it only when the user asks to
   delete the pinned events. Its `since` must be a cursor of `events_list`, `events_wait` or `events_clear`
   of this run of Trap, so a stale cursor doesn't turn "the newer ones" into all of them: an empty or malformed
-  cursor, a cursor of `list_traces`, of an earlier run or ahead of the events fails the call, and nothing is
+  cursor, a cursor of `traces_list`, of an earlier run or ahead of the events fails the call, and nothing is
   deleted. Take a fresh cursor, or leave `since` out to clear all the events. An argument sent as `null` fails
   the call too, rather than read as left out.
 - `event_pin` pins an event, or unpins it with `pinned: false`. A pinned event is kept by a clear and pushed out
@@ -349,35 +349,106 @@ UI show, and the tools read it, with `--mcp` alone too. Its limit,
 [`TRAP_TELEMETRY_MAX_SPANS`](web-ui.md#sentry-pages), applies: above it the least recently updated traces are
 dropped. Clearing the Sentry pages of the web UI drops their traces for the tools too.
 
-| Tool          | Arguments                                                                                                                            | Result                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_traces` | `since` (cursor), `limit`, `project`, `source`, `errors_only`, `from`, `to`, `service`, `name`, `min_duration_ms`, `search`, `regex` | `traces`: `id`, `name`, `service`, `services`, `sources`, `projects`, `spans`, `duration_ms`, `error`, `findings`, `updated` each; `cursor`; `has_more` |
-| `get_trace`   | `id`, `max_length`                                                                                                                   | The trace as plain text: a header line, the findings, then the tree of all its spans as the console prints OpenTelemetry traces                         |
+| Tool          | Arguments                                                         | Result                                                                                                                          |
+| ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `traces_list` | `since` (cursor), [trace filter](#trace-filter), `order`, `limit` | `traces`: one row per trace, see below; `cursor` to pass next; `has_more`                                                       |
+| `get_trace`   | `id`, `max_length`                                                | The trace as plain text: a header line, the findings, then the tree of all its spans as the console prints OpenTelemetry traces |
 
-- `list_traces` returns the traces updated after `since`, least recently updated first, at most `limit` of them
-  (20 by default, 100 at most). A trace is updated by every span or transaction that arrives for it, and an updated
-  trace is listed again. When `has_more` is true, call again with the returned `cursor` to get the rest.
-- `name` is of the root transaction: a Sentry transaction or the entry span of a service, the one without a parent
-  first. While no transaction has arrived, it is of the earliest span whose parent is missing. `service` is the
-  service of that root; when it has none, of another span. `services`, `sources` (`sentry`, `otel`) and `projects`
-  list those of every part of the trace: a distributed trace may cross several.
-- `spans` counts the spans and the transactions. `error` is true when one of them failed: an OpenTelemetry span of
-  the error status, a Sentry one of `internal_error`, `unknown_error` or `error`.
-- `findings` counts the problems `get_trace` lists for the trace, of the listed projects: so far
-  [repeated queries (N+1)](web-ui.md#repeated-queries-n1).
-- `project` is one project or a list, as in [the event filter](#filters): only the part of each trace sent to those
-  projects is listed and summed up. `source` is `sentry` or `otel`: only the traces with a part from it.
-- `errors_only` lists only the traces with a failed span or transaction.
-- `from` and `to` take the times of [the event filter](#filters) and match the time of the last update.
-- `service` is one service or a list, and `name` a name; both match in any case, with `*` for any characters.
-  `service` matches any service of the trace; `*` takes a trace without services too.
-- `min_duration_ms` lists only the traces that last that long or longer.
-- `search` and `regex` match as in [the event filter](#filters), over the spans: their names (a Sentry span is named
-  `op: description`), status messages, attributes, and events, such as an exception with its message, and over the
-  attributes of OpenTelemetry resources, one `key=value` line per attribute.
+- `traces_list` returns the traces changed after `since`, oldest change first, at most `limit` of them (20 by
+  default, 100 at most). It reads a stream as `events_list` does: its cursors start with `t.`, `limit: 0` returns
+  only the cursor of the latest change, `order: newest` the latest `limit` traces, newest first, and a call stops
+  checking traces after 5 seconds, as a long `search` may take longer, with `has_more: true` and a cursor that goes
+  on from the first unchecked trace.
+- A trace comes in parts, so it changes when a span or a transaction of it arrives, and whenever one of its counts
+  changes: a Sentry error of it, or a log line of it of the level `error` or `fatal`, of any source, arriving; a
+  Monolog record of it replaced into or out of those levels; an error event of it deleted. Other log lines change
+  nothing. A changed trace is listed again, once, and `updated_timestamp` is the time of its latest change: so
+  `has_errors: true` with `since` sees a trace whose error came after its spans.
+- A row has the fields of the trace list of the web UI:
+
+  | Field               | Meaning                                                                                                   |
+  | ------------------- | --------------------------------------------------------------------------------------------------------- |
+  | `trace_id`          | The ID for `get_trace`                                                                                    |
+  | `transaction_id`    | The root transaction; null while none has arrived                                                         |
+  | `transaction_name`  | The name of the root                                                                                      |
+  | `op`                | The operation of the root, as `http.server`                                                               |
+  | `status`            | Of the whole trace: `error` when `error_count` is above 0, else `root_status`, `ok` when it is empty      |
+  | `root_status`       | The status of the root as sent; empty when it sent none                                                   |
+  | `timestamp`         | When the root started, null when unknown                                                                  |
+  | `updated_timestamp` | The time of the latest change of the trace                                                                |
+  | `duration_ms`       | From the earliest start to the latest end of any span, work after the root ends included; null if unknown |
+  | `services`          | The services of the trace, in the order they started                                                      |
+  | `sources`           | `sentry`, `otel`: Sentry first                                                                            |
+  | `projects`          | The projects the parts of the trace were sent to                                                          |
+  | `span_count`        | The spans and transactions                                                                                |
+  | `error_count`       | `failed_spans` + `exceptions` + `error_logs`                                                              |
+  | `failed_spans`      | The spans and transactions of a failure status                                                            |
+  | `exceptions`        | The Sentry errors of the trace                                                                            |
+  | `error_logs`        | The log lines of the trace of the level `error` or `fatal`, Monolog, Sentry and OpenTelemetry ones alike  |
+  | `n_plus_one_count`  | The groups of [repeated queries (N+1)](web-ui.md#repeated-queries-n1)                                     |
+
+  Times are Unix seconds, the microseconds as the fraction; `updated_timestamp` passed back as `from` or `to` takes
+  its trace in.
+- The root is a transaction: a Sentry transaction, or the entry span of an OpenTelemetry service. Of several, one
+  without a parent goes first, then the earlier start, then the lower ID. While no transaction has arrived, the
+  root is the earliest span without a parent, else the earliest span whose parent has not arrived; then
+  `transaction_id` is null and the other root fields are of that span, its description as the name.
+- A span or a transaction fails with an OpenTelemetry status of `ERROR`, or a Sentry status of `internal_error`,
+  `unknown_error` or `error`. A transaction and a span of the same ID count once.
 - Slow traces of the last hour: `{"from": "1h", "min_duration_ms": 500}`; failed checkouts:
-  `{"errors_only": true, "name": "POST /checkout*"}`.
-- `get_trace` takes the ID of `list_traces`, or the trace ID of a Sentry error from its `trace` context. The header
+  `{"has_errors": true, "name": "POST /checkout*"}`.
+
+#### Trace filter
+
+A trace must match all the arguments given. A condition that takes nothing, as an empty string or an empty list,
+fails the call, and so does `regex: true` without `search`.
+
+| Argument          | Matches                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| `trace_id`        | One trace ID or a list, in any case                                                                            |
+| `project`         | One project or a list: only the part of each trace sent to these projects, which the row sums up               |
+| `source`          | `sentry` or `otel`: the traces with a part from it                                                             |
+| `has_errors`      | `true`: the traces whose `error_count` is above 0                                                              |
+| `n_plus_one`      | `true`: the traces with a group of repeated queries                                                            |
+| `service`         | One service or a list: the traces with a part of any of them; `*` takes a trace without services too          |
+| `name`            | The traces whose `transaction_name` matches                                                                    |
+| `min_duration_ms` | The traces that last this long or longer, the whole trace; a trace of unknown duration does not match         |
+| `spans`           | The traces with spans that match, see [span conditions](#span-conditions)                                      |
+| `min_spans`       | The traces of at least this many spans and transactions (`span_count`)                                         |
+| `has_root`        | `true`: the traces whose root transaction has arrived; `false`: those still without it                         |
+| `from`, `to`      | The traces last changed in this span of time, in the forms of [the event filter](#filters)                     |
+| `search`          | Words, as in [the event filter](#filters), of the spans of a trace                                             |
+| `regex`           | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                   |
+
+- `service` and `name` match the whole value in any case, with `*` for any characters: `GET /api/*`.
+- `search` looks through the names of the spans (a Sentry span is named `op: description`), their status messages,
+  attributes, and events, such as an exception with its message, and the attributes of OpenTelemetry resources, one
+  `key=value` line per attribute.
+- `has_root: true` keeps the traces whose root transaction has arrived. An SDK exports the entry span of a service
+  when it ends, after its children, so the root tells that the service is done with the request; a distributed
+  trace may still get the parts of other services.
+
+##### Span conditions
+
+`spans` is one condition, an object, or a list of them. A trace matches when each condition is met by a span of
+it, a transaction included; two conditions may be met by the same span. "A `POST /checkout` entry and a query to
+MySQL":
+
+```json
+{"spans": [{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": {"db.system": "mysql"}}]}
+```
+
+A condition holds fields of a span, all of which the span must match, at least one: `op`, `description` (an
+OpenTelemetry span's name, a transaction's name), `service_name`, `source` (`sentry`, `otel`), `peer_type` (`db`,
+`http`, `cache`, `queue`, `unknown`; a transaction has none), `is_error` and `attributes`, an object of attribute
+values. A string matches the whole value in any case, with `*` for any characters; a number an equal number; a list
+of values any of them, in every field but `is_error`, which takes one boolean. A span without the field does not
+match. An unknown field, a condition without fields, an empty string or an empty list fails the call. With
+`project`, the conditions look at the part of the trace sent to those projects.
+
+#### Reading a trace
+
+- `get_trace` takes the ID of `traces_list`, or the trace ID of a Sentry error from its `trace` context. The header
   line holds the number of spans, the services, sources and projects, whether a span failed, and the time of the
   last update. A Sentry span shows its op and description as its name, a kind read from its op (`http.server` is
   `SERVER`, `http.client` `CLIENT`, `queue.publish` `PRODUCER`, `queue.process` `CONSUMER`, others `INTERNAL`), its `data` as attributes and a failure status as `ERROR`.
@@ -449,7 +520,7 @@ clearing the Sentry pages of the web UI drops them for the tool too.
 ### Queue jobs
 
 `list_queue_jobs` groups the `queue.process` attempts of the stored traces into the [queue jobs](sentry.md#queue-jobs)
-of the Queues tab of the web UI: `list_traces` lists each attempt as a trace of its own, or one trace for them all
+of the Queues tab of the web UI: `traces_list` lists each attempt as a trace of its own, or one trace for them all
 when the worker continues the trace of the request that queued the job.
 
 | Tool              | Arguments                                                        | Result                                                                                                                                                                                                                              |
@@ -714,21 +785,28 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
 
 ### Renamed tools
 
-The event tools took the names of the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator Server.
-The old names still work until Trap 2.0, which removes them:
+The event and trace tools took the names of the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator
+Server. The old names still work until Trap 2.0, which removes them:
 
-| Old name          | New name       | Arguments of the new one             |
-| ----------------- | -------------- | ------------------------------------ |
-| `list_events`     | `events_list`  | the same                             |
-| `wait_for_events` | `events_wait`  | the same                             |
-| `get_event`       | `event_get`    | `uuid` for `id`                      |
-| `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`   |
-| `clear_events`    | `events_clear` | the same                             |
-| `pin_event`       | `event_pin`    | `uuid` for `id`                      |
+| Old name          | New name       | Arguments of the new one                                             |
+| ----------------- | -------------- | -------------------------------------------------------------------- |
+| `list_events`     | `events_list`  | the same                                                             |
+| `wait_for_events` | `events_wait`  | the same                                                             |
+| `get_event`       | `event_get`    | `uuid` for `id`                                                      |
+| `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`                                   |
+| `clear_events`    | `events_clear` | the same                                                             |
+| `pin_event`       | `event_pin`    | `uuid` for `id`                                                      |
+| `list_traces`     | `traces_list`  | `has_errors` for `errors_only`, and more: see [Traces](#traces)      |
 
 - `tools/list` lists the new names only, so an agent sees only them.
 - A call of an old name takes the old arguments and returns the old output: events with `id`, the ISO 8601 `time`,
   and `sticky: true` and `pinned: true` only when true; `{id, pinned}` of a pin.
+- `list_traces` takes only its arguments of before: `since`, `limit`, `project`, `source`, `errors_only`, `from`,
+  `to`, `service`, `name`, `min_duration_ms`, `search` and `regex`, in the forms of `traces_list`. `errors_only`
+  keeps the traces with a failed span or transaction, not those with only a Sentry error or an error log line. Its
+  rows are those of before: `id`, `name`, `service` (of the root), `services`, `sources`, `projects`, `spans`,
+  `duration_ms`, `error` (a failed span or transaction), `findings` and `updated` as ISO 8601. It shares the cursor
+  of `traces_list`, so it lists a trace again when only its counts change.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`.
 - Trap logs a warning on the first call of each old name in a run, with the new name.
 

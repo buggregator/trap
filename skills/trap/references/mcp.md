@@ -48,7 +48,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `event_delete`    | Deletes events by `uuid` or `uuids`                                                                   |
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
 | `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
-| `list_traces`     | Sentry and OpenTelemetry traces; filters by project, source, service, name, duration, errors          |
+| `traces_list`     | Sentry and OpenTelemetry traces changed after `since`, a row each, see [Traces](#traces)             |
 | `get_trace`       | One trace as a tree of its spans and transactions, under its findings such as N+1 queries             |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs in one stream, newest first, see [Logs](#logs)             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
@@ -58,9 +58,9 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `xdebug_*`        | Step debugging with Xdebug, see [xdebug.md](xdebug.md)                                                |
 | `xdebug_trace_*`  | Walk the call tree of an `xdebug-trace` event, see [profiling.md](profiling.md#trace-the-calls)       |
 
-The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events` and `pin_event` still
-answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` that names the new tool, until Trap
-2.0. Write the new names and fields.
+The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events`, `pin_event` and
+`list_traces` still answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` that names the
+new tool, until Trap 2.0. Write the new names and fields.
 
 ## Reading
 
@@ -78,9 +78,9 @@ answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` t
   seconds, wait again with the returned cursor.
 - `include: "text"` adds the texts to a list, cut to `max_length` characters (2 000 by default).
 - Pass the returned `cursor` as `since` for the next run. A cursor of an earlier Trap process lists all the events;
-  one of `list_traces` (it starts with `t.`, an events cursor with `e.`) fails the call.
+  one of `traces_list` (it starts with `t.`, an events cursor with `e.`) fails the call.
 - `events_clear` takes as `since` only an events cursor of this Trap process, not ahead of it; any other `since`,
-  empty or of `list_traces` too, and any argument sent as `null`, fails the call and deletes nothing. Take a fresh
+  empty or of `traces_list` too, and any argument sent as `null`, fails the call and deletes nothing. Take a fresh
   cursor from `events_list` or `events_wait`, or leave `since` out to clear all the events.
 - A Sentry event comes from `event_get` as a compact text: the exception chain with code around the innermost and the
   application frames, vendor frames collapsed, then the request, contexts and breadcrumbs.
@@ -129,17 +129,48 @@ finds it by its summary, see [integrations.md](integrations.md#mail).
 
 ## Traces
 
-Traces are not events: a Sentry transaction and OpenTelemetry spans are both traces, and `list_traces` lists them
-together, each with its `services`, `sources` (`sentry`, `otel`) and `projects`. It takes its own `since` cursor, and
-`project`, `source`, `from`, `to`, `service`, `name`, `errors_only`, `min_duration_ms`, `search`; `service: "*"`
-takes a trace without services too. A trace is listed again with every span that arrives for it. `get_trace` gives
-the span tree with durations and attributes; a Sentry span is named `op: description`. The trace ID of a Sentry
-error, in its `trace` context, opens the trace of the failed request. Slow traces of the last hour:
+Traces are not events: a Sentry transaction and OpenTelemetry spans are both traces, and `traces_list` lists them
+together, one row per trace, a stream read as `events_list` reads events: its cursor starts with `t.`, `limit: 0`
+gives the cursor of now (20 traces by default, 100 at most), `order: newest` the latest first. A trace changes, and is
+listed again, when a span of it arrives and when its counts change: a Sentry error or an `error`/`fatal` log line of
+it arriving (any source), a Monolog record of it replaced into or out of those levels, an error event of it deleted.
+
+A row: `trace_id`; the root (`transaction_id`, null while no transaction has arrived; `transaction_name`, `op`,
+`root_status`, its start as `timestamp`); `status` (`error` when `error_count` > 0); `updated_timestamp` of the
+latest change; `duration_ms` of the whole trace; `services` in start order; `sources` (`sentry`, `otel`);
+`projects`; `span_count`; `error_count` = `failed_spans` + `exceptions` (Sentry errors) + `error_logs`;
+`n_plus_one_count`. Times are Unix seconds; a time or duration not known is null.
+
+Filters, all must match; an empty string or list fails the call:
+
+| Argument          | Matches                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `trace_id`        | One ID or a list, any case                                                                 |
+| `project`         | One or a list: only that part of each trace, which the row sums up                         |
+| `source`          | `sentry` or `otel`                                                                         |
+| `has_errors`      | `true`: `error_count` > 0                                                                  |
+| `n_plus_one`      | `true`: a group of repeated queries                                                        |
+| `service`, `name` | Any service; the `transaction_name`: whole value, any case, `*` wildcard; `service: "*"` takes a trace without services |
+| `min_duration_ms` | The whole trace lasts this long; unknown duration does not match                           |
+| `spans`           | Span conditions, below                                                                     |
+| `min_spans`       | At least this `span_count`                                                                 |
+| `has_root`        | `true`: the root transaction has arrived, the service is done with the request             |
+| `from`, `to`      | The last change, in the forms of the event filter                                          |
+| `search`, `regex` | Words of the spans: names (a Sentry span is `op: description`), status messages, attributes, events, resource attributes |
+
+`spans` is one condition or a list; each must be met by some span, a transaction included. A condition holds
+fields a span must all match: `op`, `description` (an OTel span's name), `service_name`, `source`, `peer_type`
+(`db`, `http`, `cache`, `queue`, `unknown`), `is_error`, `attributes` (an object). Strings match the whole value in
+any case with `*`, numbers equal, a list any of its values. A query to MySQL from a `POST /checkout`:
+`{"spans": [{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": {"db.system": "mysql"}}]}`.
+
+`get_trace` gives the span tree with durations and attributes; a Sentry span is named `op: description`. The trace
+ID of a Sentry error, in its `trace` context, opens the trace of the failed request. Slow traces of the last hour:
 `{"from": "1h", "min_duration_ms": 500}`. The least recently updated traces are dropped once the kept spans and
 transactions pass 10 000 (`TRAP_TELEMETRY_MAX_SPANS`), and clearing the Sentry pages of the web UI drops them too.
 OpenTelemetry metrics have no MCP tool.
 
-`findings` in `list_traces` counts the problems `get_trace` lists above the tree, heaviest first. `n_plus_one` is
+`n_plus_one_count` counts the groups `get_trace` lists as findings above the tree, heaviest first. `n_plus_one` is
 one SQL query (Redis and other NoSQL stores don't count), values shown as `?`, run 5 times or more in one
 transaction: the line gives the span count, the summed ms, the transaction, `from file:line` when the spans carry
 `code.filepath` (sentry-laravel sends it for slow queries only) and the first span `id:` to find in the tree. Fix

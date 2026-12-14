@@ -9,12 +9,14 @@ use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Telemetry\LogLevel;
 use Buggregator\Trap\Support\Json;
 use Internal\Container\Container;
 
 /**
  * The views of the modules, in the module list order, then {@see PayloadSummary} and {@see ConsoleText}.
- * The views that implement {@see EventFields} give the fields of the events, in the same order.
+ * The views that implement {@see EventFields} give the fields of the events, in the same order, and those that
+ * implement {@see TraceErrors} the error events of traces.
  *
  * @internal
  */
@@ -25,6 +27,9 @@ final class EventViews
 
     /** The event types the web UI reads a trace ID of, into the {@see Facets::TRACE} facet. */
     private const TRACED_TYPES = ['monolog', 'sentry', 'smtp', 'http-dump', 'profiler'];
+
+    /** The event type of the log records of the feed. */
+    private const LOG_TYPE = 'monolog';
 
     /** @var list<EventView> */
     private readonly array $views;
@@ -112,6 +117,45 @@ final class EventViews
         } catch (\JsonException $e) {
             return 'The event has no text view: ' . $e->getMessage();
         }
+    }
+
+    /**
+     * The error event of a trace the views of {@see TraceErrors} tell, as a Sentry error.
+     */
+    public function traceError(Event $event): ?TraceError
+    {
+        foreach ($this->views as $view) {
+            if (!$view instanceof TraceErrors) {
+                continue;
+            }
+
+            try {
+                $error = $view->traceError($event);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            if ($error !== null) {
+                return $error;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A log record of the feed with a trace ID: a Monolog record, the only log lines that are events.
+     *
+     * @return array{non-empty-string, bool}|null The trace ID in lower case, and whether the record is of the
+     *         `error` or `fatal` level of {@see LogLevel}.
+     */
+    public function traceLog(Event $event): ?array
+    {
+        $trace = $event->type === self::LOG_TYPE ? $event->facets[Facets::TRACE][0] ?? null : null;
+
+        return $trace === null
+            ? null
+            : [\strtolower($trace), LogLevel::isError(LogLevel::of($event->facets[Facets::LEVEL][0] ?? ''))];
     }
 
     /**

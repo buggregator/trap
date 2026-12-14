@@ -138,7 +138,7 @@ final class GetTraceTest
 
         Assert::instanceOf($tool, GetTrace::class);
         Assert::same($tool->title(), 'Get trace');
-        Assert::string($tool->description())->contains('plain text')->contains('`list_traces`');
+        Assert::string($tool->description())->contains('plain text')->contains('`traces_list`');
         Assert::null($tool->outputSchema());
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
         Assert::same($tool->inputSchema()['required'], ['id']);

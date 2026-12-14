@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Tracing\Mcp;
 
+use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
@@ -18,9 +19,12 @@ use Buggregator\Trap\Module\Tracing\Frame\Trace\SpanStatus;
 use Buggregator\Trap\Module\Tracing\Frame\Trace\StatusCode;
 use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
+use Buggregator\Trap\Module\Tracing\Mcp\SpanCondition;
+use Buggregator\Trap\Module\Tracing\Mcp\TraceEvents;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceFilter;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSummary;
 use Buggregator\Trap\Server\Telemetry\Batch;
+use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\Peer;
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span as TelemetrySpan;
@@ -38,12 +42,14 @@ use Testo\Test;
 #[Covers(ListTraces::class)]
 #[Covers(TraceFilter::class)]
 #[Covers(TraceSummary::class)]
+#[Covers(SpanCondition::class)]
+#[Covers(TraceEvents::class)]
 final class ListTracesTest
 {
     /** Unix nanoseconds of the start of the traces: 0 is an unset time in OTLP */
     private const BASE = 1_700_000_000_000_000_000;
 
-    public function testListsLeastRecentlyUpdatedFirst(): void
+    public function testListsOldestChangeFirstWithTheFieldsOfTheWebUi(): void
     {
         $trap = new Trap();
         $store = $trap->get(TelemetryStore::class);
@@ -54,32 +60,38 @@ final class ListTracesTest
         $result = $trap->get(ListTraces::class)->call([]);
 
         Assert::same(self::ids($result), [self::traceId('b'), self::traceId('a')]);
-        Assert::same(\array_diff_key($result['traces'][1], ['updated' => true]), [
-            'id' => self::traceId('a'),
-            'name' => 'GET /cart',
-            'service' => 'shop',
+        Assert::same(\array_diff_key($result['traces'][1], ['updated_timestamp' => true]), [
+            'trace_id' => self::traceId('a'),
+            'transaction_id' => self::traceId('a') . '-0000000000000001',
+            'transaction_name' => 'GET /cart',
+            'op' => 'internal',
+            'status' => 'error',
+            'root_status' => 'ok',
+            'timestamp' => 1_700_000_000.0,
+            'duration_ms' => 4.0,
             'services' => ['shop', 'db'],
             'sources' => ['otel'],
             'projects' => ['default'],
-            'spans' => 2,
-            'duration_ms' => 4.0,
-            'error' => true,
-            'findings' => 0,
+            'span_count' => 2,
+            'error_count' => 1,
+            'failed_spans' => 1,
+            'exceptions' => 0,
+            'error_logs' => 0,
+            'n_plus_one_count' => 0,
         ]);
-        Assert::string($result['traces'][1]['updated'])->matchesRegex('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/');
-        Assert::false($result['traces'][0]['error']);
+        Assert::true(\is_float($result['traces'][1]['updated_timestamp']));
+        Assert::same($result['traces'][0]['status'], 'ok');
         Assert::same($result['cursor'], 't.' . $store->id . ':3');
         Assert::false($result['has_more']);
     }
 
-    public function testCursorGivesOnlyUpdatedTraces(): void
+    public function testCursorGivesOnlyChangedTraces(): void
     {
         $trap = new Trap();
-        $store = $trap->get(TelemetryStore::class);
         $tool = $trap->get(ListTraces::class);
         self::receive($trap, self::frame('app', self::span('a', 1)));
         self::receive($trap, self::frame('app', self::span('b', 2)));
-        $cursor = $tool->call([])['cursor'];
+        $cursor = $tool->call(['limit' => 0])['cursor'];
         self::receive($trap, self::frame('app', self::span('c', 3)));
         self::receive($trap, self::frame('app', self::span('a', 4, 1)));
 
@@ -89,7 +101,7 @@ final class ListTracesTest
         Assert::same($tool->call(['since' => $result['cursor']])['traces'], []);
     }
 
-    #[DataSet(['0123abcd:1'], 'of another process')]
+    #[DataSet(['t.0123abcd:1'], 'of another process')]
     #[DataSet(['garbage'], 'no sequence number')]
     #[DataSet([''], 'empty')]
     public function testForeignCursorListsEverything(string $since): void
@@ -100,6 +112,16 @@ final class ListTracesTest
         $result = $trap->get(ListTraces::class)->call(['since' => $since]);
 
         Assert::same(self::ids($result), [self::traceId('a')]);
+    }
+
+    public function testCursorOfAnotherStreamFails(): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessage(
+            '`since` is a cursor of the events, of `events_list`, `events_wait` or `events_clear`; pass a cursor of '
+            . 'the traces, of `traces_list`.',
+        );
+
+        (new Trap())->get(ListTraces::class)->call(['since' => 'e.0123abcd:1']);
     }
 
     public function testLimitPagesThroughTraces(): void
@@ -118,24 +140,44 @@ final class ListTracesTest
         Assert::same(self::ids($first), [self::traceId('a'), self::traceId('b')]);
         Assert::true($first['has_more']);
         Assert::same($first['cursor'], 't.' . $store->id . ':2', 'The change of the last listed trace.');
-        Assert::same(self::ids($second), [self::traceId('c'), self::traceId('a')], 'The updated trace comes again.');
+        Assert::same(self::ids($second), [self::traceId('c'), self::traceId('a')], 'The changed trace comes again.');
         Assert::false($second['has_more']);
         Assert::same($second['cursor'], 't.' . $store->id . ':4');
     }
 
-    public function testErrorsOnly(): void
+    public function testNewestGivesTheLatestChangesFirst(): void
     {
         $trap = new Trap();
         $store = $trap->get(TelemetryStore::class);
-        self::receive($trap, self::frame('app', self::span('a', 1, status: StatusCode::Error)));
-        self::receive($trap, self::frame('app', self::span('b', 2, status: StatusCode::Ok)));
-        self::receive($trap, self::frame('app', self::span('c', 3, status: StatusCode::Error)));
+        foreach (['a', 'b', 'c'] as $i => $char) {
+            self::receive($trap, self::frame('app', self::span($char, $i + 1)));
+        }
 
-        $result = $trap->get(ListTraces::class)->call(['errors_only' => true, 'limit' => 1]);
+        $result = $trap->get(ListTraces::class)->call(['order' => 'newest', 'limit' => 2]);
 
-        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same(self::ids($result), [self::traceId('c'), self::traceId('b')]);
         Assert::true($result['has_more']);
-        Assert::same($result['cursor'], 't.' . $store->id . ':1');
+        Assert::same($result['cursor'], 't.' . $store->id . ':3', 'The latest change: the older ones never come.');
+    }
+
+    public function testZeroLimitGivesTheCursorOfNow(): void
+    {
+        $trap = new Trap();
+        $store = $trap->get(TelemetryStore::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+
+        $result = $trap->get(ListTraces::class)->call(['limit' => 0, 'order' => 'oldest', 'has_errors' => false]);
+
+        Assert::same($result, ['traces' => [], 'cursor' => 't.' . $store->id . ':1', 'has_more' => false]);
+    }
+
+    public function testZeroLimitTakesNoOtherArgument(): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessage(
+            '`limit: 0` returns only the cursor of the latest change and takes no other argument; got `has_root`.',
+        );
+
+        (new Trap())->get(ListTraces::class)->call(['limit' => 0, 'has_root' => true]);
     }
 
     #[DataSet([['service' => 'shop'], ['a', 'c']], 'service')]
@@ -145,16 +187,19 @@ final class ListTracesTest
     #[DataSet([['name' => 'GET /api/orders'], ['a']], 'whole name')]
     #[DataSet([['min_duration_ms' => 2], ['a', 'c']], 'minimum duration')]
     #[DataSet([['min_duration_ms' => 2.5], ['c']], 'fractional minimum duration')]
+    #[DataSet([['min_spans' => 2], ['c']], 'minimum span count')]
+    #[DataSet([['trace_id' => 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'], ['b']], 'trace ID in any case')]
+    #[DataSet([['trace_id' => ['cccccccccccccccccccccccccccccccc', 'ffff']], ['c']], 'trace IDs')]
     #[DataSet([['search' => 'SELECT'], ['b']], 'search in attributes')]
     #[DataSet([['search' => 'charge'], ['c']], 'search in child span names')]
+    #[DataSet([['search' => 'CHARGE POST'], ['c']], 'search by words of several spans')]
     #[DataSet([['search' => 'db\.statement=select', 'regex' => true], ['b']], 'regex over attributes')]
-    #[DataSet([['from' => '1h'], ['a', 'b', 'c']], 'updated in the last hour')]
-    #[DataSet([['to' => '2001-01-01T00:00:00Z'], []], 'updated long ago')]
+    #[DataSet([['from' => '1h'], ['a', 'b', 'c']], 'changed in the last hour')]
+    #[DataSet([['to' => '2001-01-01T00:00:00Z'], []], 'changed long ago')]
     #[DataSet([['service' => 'shop', 'min_duration_ms' => 3, 'search' => 'charge'], ['c']], 'all together')]
     public function testFilters(array $arguments, array $expected): void
     {
         $trap = new Trap();
-        $store = $trap->get(TelemetryStore::class);
         self::receive($trap, self::frame('shop', self::span('a', 1, null, 'GET /api/orders', 0, 2_000_000)));
         self::receive($trap, self::frame('db', new Span(
             traceId: self::traceId('b'),
@@ -182,7 +227,6 @@ final class ListTracesTest
     public function testSearchCoversEventsStatusAndResources(string $search, array $expected): void
     {
         $trap = new Trap();
-        $store = $trap->get(TelemetryStore::class);
         self::receive($trap, self::frame('shop', new Span(
             traceId: self::traceId('a'),
             spanId: \sprintf('%016x', 1),
@@ -201,6 +245,181 @@ final class ListTracesTest
         $result = $trap->get(ListTraces::class)->call(['search' => $search]);
 
         Assert::same(self::ids($result), \array_map(self::traceId(...), $expected));
+    }
+
+    #[DataSet([['spans' => ['op' => 'http.server', 'description' => 'post /CHECKOUT']], ['b', 'c']], 'the root transaction')]
+    #[DataSet([['spans' => ['op' => 'db*', 'attributes' => ['db.system' => 'mysql']]], ['b']], 'an attribute')]
+    #[DataSet([['spans' => ['attributes' => ['db.rows' => 3]]], ['b']], 'a number attribute')]
+    #[DataSet([['spans' => ['attributes' => ['tags' => 'eu']]], ['b']], 'a list attribute')]
+    #[DataSet([['spans' => ['peer_type' => 'http', 'is_error' => true]], ['b', 'c']], 'a failed call')]
+    #[DataSet([['spans' => ['peer_type' => ['cache', 'queue']]], []], 'a peer type of a list')]
+    #[DataSet([['spans' => ['source' => 'otel']], ['a']], 'the source')]
+    #[DataSet([['spans' => ['service_name' => 'gate*']], ['a']], 'the service')]
+    #[DataSet([['spans' => ['is_error' => false, 'description' => 'GET /orders']], ['a']], 'not failed')]
+    #[DataSet([['spans' => [['op' => 'db.query'], ['op' => 'http.client']]], ['b', 'c']], 'each of a list')]
+    #[DataSet([['spans' => [['op' => 'db.query'], ['description' => 'GET /orders']]], []], 'each met by a span of the trace')]
+    #[DataSet([['spans' => ['op' => 'db.query'], 'project' => 'billing'], ['c']], 'in the part of the project')]
+    public function testSpanConditions(array $arguments, array $expected): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('gateway', self::span('a', 1, null, 'GET /orders', 0, 2_000_000)));
+        self::sentry($trap, 'b', 'shop', ['db.system' => 'mysql', 'db.rows' => 3, 'tags' => ['web', 'eu']]);
+        self::sentry($trap, 'c', 'billing');
+
+        $result = $trap->get(ListTraces::class)->call($arguments);
+
+        Assert::same(self::ids($result), \array_map(self::traceId(...), $expected));
+    }
+
+    #[DataSet([true, ['b', 'c']], 'arrived')]
+    #[DataSet([false, ['a']], 'not yet')]
+    public function testHasRoot(bool $hasRoot, array $expected): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('gateway', self::span('a', 2, 1, 'SELECT 1', 0, 2_000_000)));
+        self::sentry($trap, 'b', 'shop');
+        self::receive($trap, self::frame('gateway', self::span('c', 3, null, 'GET /orders')));
+
+        $result = $trap->get(ListTraces::class)->call(['has_root' => $hasRoot]);
+
+        Assert::same(self::ids($result), \array_map(self::traceId(...), $expected));
+    }
+
+    public function testRootSpanWhileNoTransactionHasArrived(): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('gateway', self::span('a', 3, 2, 'SELECT 1', 1_000_000, 2_000_000), self::span('a', 2, 1, 'charge', 0, 3_000_000)));
+
+        $row = $trap->get(ListTraces::class)->call([])['traces'][0];
+
+        Assert::same(
+            [$row['transaction_id'], $row['transaction_name'], $row['op'], $row['timestamp']],
+            [null, 'charge', 'internal', 1_700_000_000.0],
+            'The earliest span whose parent has not arrived.',
+        );
+    }
+
+    public function testCountsTheErrorsOfEverySource(): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => \strtoupper(self::traceId('a'))]]]));
+        $trap->add(Trap::log('declined', 'CRITICAL', ['trace_id' => self::traceId('a')]));
+        $trap->add(Trap::log('charged', 'INFO', ['trace_id' => self::traceId('a')]));
+        self::logs($trap, 'a', 'error', 'warn');
+
+        $row = $trap->get(ListTraces::class)->call([])['traces'][0];
+
+        Assert::same(
+            [$row['status'], $row['error_count'], $row['failed_spans'], $row['exceptions'], $row['error_logs']],
+            ['error', 3, 0, 1, 2],
+        );
+    }
+
+    #[DataSet([['has_errors' => true], ['a', 'b', 'd', 'c']], 'every kind of error, the log of Sentry the latest change')]
+    #[DataSet([['has_errors' => true, 'trace_id' => ['cccccccccccccccccccccccccccccccc', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee']], ['c']], 'an error of a log of another project')]
+    #[DataSet([['n_plus_one' => true], []], 'no repeated queries')]
+    public function testHasErrors(array $arguments, array $expected): void
+    {
+        $trap = new Trap();
+        foreach (['a', 'b', 'c', 'd', 'e'] as $i => $char) {
+            self::receive($trap, self::frame('app', self::span($char, $i + 1, status: $char === 'a' ? StatusCode::Error : StatusCode::Ok)));
+        }
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('b')]]]));
+        self::projectLogs($trap, 'shop', 'c', 'error');
+        $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('d')]));
+        $trap->add(Trap::log('charged', 'INFO', ['trace_id' => self::traceId('e')]));
+
+        $result = $trap->get(ListTraces::class)->call($arguments);
+
+        Assert::same(self::ids($result), \array_map(self::traceId(...), $expected));
+    }
+
+    public function testErrorAfterTheSpansListsTheTraceAgain(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        self::receive($trap, self::frame('app', self::span('b', 2)));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
+        $result = $tool->call(['since' => $cursor, 'has_errors' => true]);
+
+        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same($result['traces'][0]['exceptions'], 1);
+    }
+
+    #[DataSet(['ERROR', 'INFO', true], 'out of the error levels')]
+    #[DataSet(['INFO', 'EMERGENCY', true], 'into the error levels')]
+    #[DataSet(['ERROR', 'CRITICAL', false], 'within the error levels')]
+    #[DataSet(['INFO', 'DEBUG', false], 'outside the error levels')]
+    public function testReplacedLogRecordChangesTheTraceAcrossTheErrorLevels(string $from, string $to, bool $changed): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $trap->add(Trap::log('first', $from, ['trace_id' => self::traceId('a'), 'replace_key' => 'k']));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->add(Trap::log('second', $to, ['trace_id' => self::traceId('a'), 'replace_key' => 'k']));
+
+        Assert::same(self::ids($tool->call(['since' => $cursor])), $changed ? [self::traceId('a')] : []);
+    }
+
+    public function testDeletedErrorEventChangesTheTrace(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $error = $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
+        $trap->add(Trap::log('charged', 'INFO', ['trace_id' => self::traceId('a')]));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->store->delete($error->event->uuid);
+        $result = $tool->call(['since' => $cursor]);
+
+        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same($result['traces'][0]['exceptions'], 0);
+    }
+
+    public function testClearedErrorEventsChangeTheirTraces(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        self::receive($trap, self::frame('app', self::span('b', 2)));
+        $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('b')]));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->store->clear();
+
+        Assert::same(self::ids($tool->call(['since' => $cursor])), [self::traceId('b')]);
+    }
+
+    public function testOtherLogLinesChangeNothing(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->add(Trap::log('charged', 'INFO', ['trace_id' => self::traceId('a')]));
+        self::logs($trap, 'a', 'warn');
+
+        Assert::same($tool->call(['since' => $cursor])['traces'], []);
+    }
+
+    public function testErrorLogOfSentryChangesTheTrace(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        self::logs($trap, 'a', 'error');
+
+        Assert::same(self::ids($tool->call(['since' => $cursor])), [self::traceId('a')]);
     }
 
     #[DataSet([['search' => 'tags=["web","eu"]']], 'list as JSON')]
@@ -224,12 +443,12 @@ final class ListTracesTest
         Assert::same(self::ids($result), [self::traceId('a')]);
     }
 
-    public function testListedUpdateTimeTakesItsTraceBack(): void
+    public function testListedChangeTimeTakesItsTraceBack(): void
     {
         $trap = new Trap();
         self::receive($trap, self::frame('app', self::span('a', 1)));
         $tool = $trap->get(ListTraces::class);
-        $updated = $tool->call([])['traces'][0]['updated'];
+        $updated = $tool->call([])['traces'][0]['updated_timestamp'];
 
         $result = $tool->call(['from' => $updated, 'to' => $updated]);
 
@@ -237,15 +456,14 @@ final class ListTracesTest
     }
 
     #[DataSet([[]], 'some traces')]
-    #[DataSet([['errors_only' => true]], 'no traces')]
+    #[DataSet([['has_errors' => true]], 'no traces')]
     #[DataSet([['limit' => 1]], 'more to come')]
     public function testResultConformsToOutputSchema(array $arguments): void
     {
         $trap = new Trap();
-        $store = $trap->get(TelemetryStore::class);
         $tool = $trap->get(ListTraces::class);
         self::receive($trap, self::frame(null, self::span('a', 1, 9)));
-        self::receive($trap, self::frame('app', self::span('b', 2)));
+        self::sentry($trap, 'b', 'shop');
 
         $result = $tool->call($arguments);
 
@@ -261,28 +479,35 @@ final class ListTracesTest
         $result = $trap->get(ListTraces::class)->call([]);
 
         Assert::same(self::ids($result), [self::traceId('a'), self::traceId('b')]);
-        Assert::same(\array_diff_key($result['traces'][1], ['updated' => true]), [
-            'id' => self::traceId('b'),
-            'name' => 'POST /checkout',
-            'service' => 'checkout-api',
+        Assert::same(\array_diff_key($result['traces'][1], ['updated_timestamp' => true]), [
+            'trace_id' => self::traceId('b'),
+            'transaction_id' => 'b1',
+            'transaction_name' => 'POST /checkout',
+            'op' => 'http.server',
+            'status' => 'error',
+            'root_status' => '',
+            'timestamp' => 1_700_000_000.0,
+            'duration_ms' => 250.0,
             'services' => ['checkout-api'],
             'sources' => ['sentry'],
             'projects' => ['shop'],
-            'spans' => 3,
-            'duration_ms' => 250.0,
-            'error' => true,
-            'findings' => 0,
+            'span_count' => 3,
+            'error_count' => 1,
+            'failed_spans' => 1,
+            'exceptions' => 0,
+            'error_logs' => 0,
+            'n_plus_one_count' => 0,
         ]);
     }
 
     #[DataSet([['source' => 'sentry'], ['b', 'c']], 'Sentry')]
     #[DataSet([['source' => 'otel'], ['a']], 'OpenTelemetry')]
     #[DataSet([['project' => 'shop'], ['b']], 'project')]
-    #[DataSet([['project' => ['', 'billing']], ['a', 'c']], 'projects, the default one by an empty name')]
+    #[DataSet([['project' => ['default', 'billing']], ['a', 'c']], 'projects')]
     #[DataSet([['project' => 'none'], []], 'unknown project')]
     #[DataSet([['service' => 'checkout-*'], ['b', 'c']], 'service of Sentry')]
     #[DataSet([['search' => 'db.query: SELECT'], ['b', 'c']], 'op and description of a Sentry span')]
-    #[DataSet([['errors_only' => true, 'project' => 'shop'], ['b']], 'Sentry failure')]
+    #[DataSet([['has_errors' => true, 'project' => 'shop'], ['b']], 'Sentry failure')]
     public function testFiltersSentryAndOpenTelemetryTraces(array $arguments, array $expected): void
     {
         $trap = new Trap();
@@ -303,23 +528,37 @@ final class ListTracesTest
         $result = $trap->get(ListTraces::class)->call(['service' => '*']);
 
         Assert::same(self::ids($result), [self::traceId('a')]);
-        Assert::null($result['traces'][0]['service']);
+        Assert::same($result['traces'][0]['services'], []);
     }
 
-    public function testRootWithEmptyServiceTakesTheServiceOfAnotherPart(): void
+    public function testServicesInTheOrderTheyStarted(): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('late', self::span('a', 2, 1, 'charge', 5_000_000, 6_000_000)));
+        self::receive($trap, self::frame('early', self::span('a', 1, null, 'GET /', 0, 7_000_000)));
+
+        $row = $trap->get(ListTraces::class)->call([])['traces'][0];
+
+        Assert::same($row['services'], ['early', 'late']);
+    }
+
+    public function testRootTransactionWinsOverASpanAndTheUnknownDurationIsNull(): void
     {
         $trap = new Trap();
         $batch = new Batch('default');
-        $batch->transactions[] = new Transaction('t1', 'default', self::traceId('a'), 's0', null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, '');
-        $batch->spans[] = new TelemetrySpan('default', self::traceId('a'), 's1', 's0', 't1', 'db', 'SELECT 1', 'ok', 1.0, 1.5, Source::Sentry, 'db-api');
+        $batch->spans[] = new TelemetrySpan('default', self::traceId('a'), 's1', 's0', null, 'db', 'SELECT 1', 'ok', null, null, Source::Sentry, 'db-api');
+        $batch->transactions[] = new Transaction('t1', 'default', self::traceId('a'), 's0', null, 'GET /', 'http.server', 'cancelled', null, null, Source::Sentry, '');
         $trap->get(TelemetryStore::class)->add($batch);
 
-        $trace = $trap->get(ListTraces::class)->call([])['traces'][0];
+        $row = $trap->get(ListTraces::class)->call([])['traces'][0];
 
-        Assert::same([$trace['name'], $trace['service'], $trace['services']], ['GET /', 'db-api', ['db-api']]);
+        Assert::same(
+            [$row['transaction_id'], $row['transaction_name'], $row['op'], $row['status'], $row['timestamp'], $row['duration_ms']],
+            ['t1', 'GET /', 'http.server', 'cancelled', null, null],
+        );
     }
 
-    public function testCountsFindingsOfTheListedProjects(): void
+    public function testCountsRepeatedQueriesOfTheListedProjects(): void
     {
         $trap = new Trap();
         $batch = new Batch('shop');
@@ -333,11 +572,12 @@ final class ListTracesTest
         $trap->get(TelemetryStore::class)->add($other);
         $list = $trap->get(ListTraces::class);
 
-        Assert::same($list->call([])['traces'][0]['findings'], 1);
-        Assert::same($list->call(['project' => 'billing'])['traces'][0]['findings'], 0);
+        Assert::same($list->call([])['traces'][0]['n_plus_one_count'], 1);
+        Assert::same(self::ids($list->call(['n_plus_one' => true])), [self::traceId('a')]);
+        Assert::same($list->call(['project' => 'billing'])['traces'][0]['n_plus_one_count'], 0);
     }
 
-    public function testProjectScopesTheSummary(): void
+    public function testProjectScopesTheRow(): void
     {
         $trap = new Trap();
         self::receive($trap, self::frame('gateway', self::span('a', 1, null, 'GET /orders', 0, 2_000_000)));
@@ -349,19 +589,30 @@ final class ListTracesTest
         $all = $trap->get(ListTraces::class)->call([])['traces'][0];
         $billing = $trap->get(ListTraces::class)->call(['project' => 'billing'])['traces'][0];
 
-        Assert::same([$all['spans'], $all['projects'], $all['services']], [2, ['default', 'billing'], ['gateway', 'billing']]);
         Assert::same(
-            [$billing['name'], $billing['spans'], $billing['projects'], $billing['duration_ms']],
+            [$all['span_count'], $all['projects'], $all['services']],
+            [2, ['default', 'billing'], ['billing', 'gateway']],
+            'Services of one start by their name.',
+        );
+        Assert::same(
+            [$billing['transaction_name'], $billing['span_count'], $billing['projects'], $billing['duration_ms']],
             ['charge', 1, ['billing'], 5.0],
         );
     }
 
     #[DataSet([['since' => 1], '`since` must be a string.'], 'cursor not a string')]
-    #[DataSet([['limit' => 101], '`limit` must be an integer from 1 to 100.'], 'limit above maximum')]
-    #[DataSet([['errors_only' => 'yes'], '`errors_only` must be a boolean.'], 'flag not a boolean')]
-    #[DataSet([['name' => 1], '`name` must be a string.'], 'name not a string')]
+    #[DataSet([['limit' => 101], '`limit` must be an integer from 0 to 100.'], 'limit above maximum')]
+    #[DataSet([['has_errors' => 'yes'], '`has_errors` must be a boolean.'], 'flag not a boolean')]
+    #[DataSet([['has_root' => 1], '`has_root` must be a boolean.'], 'has_root not a boolean')]
+    #[DataSet([['order' => 'random'], '`order` must be one of: oldest, newest.'], 'unknown order')]
+    #[DataSet([['name' => 1], '`name` must be a non-empty string.'], 'name not a string')]
+    #[DataSet([['name' => ''], '`name` must be a non-empty string.'], 'empty name')]
+    #[DataSet([['min_spans' => 0], '`min_spans` must be an integer from 1 to 9223372036854775807.'], 'no spans')]
     #[DataSet([['service' => [1]], '`service` must be a string or a non-empty list of strings.'], 'service not a string')]
     #[DataSet([['service' => []], '`service` must be a string or a non-empty list of strings.'], 'no services')]
+    #[DataSet([['service' => ''], '`service` has an empty string, which takes nothing: leave the argument out to take any.'], 'empty service')]
+    #[DataSet([['trace_id' => ['']], '`trace_id` has an empty string, which takes nothing: leave the argument out to take any.'], 'empty trace ID')]
+    #[DataSet([['project' => ''], '`project` has an empty string, which takes nothing: leave the argument out to take any.'], 'empty project')]
     #[DataSet([['regex' => true], '`regex` needs `search`, the pattern to match.'], 'regex without search')]
     #[DataSet([['min_duration_ms' => -1], '`min_duration_ms` must be a number of at least 0.'], 'negative duration')]
     #[DataSet([['min_duration_ms' => '5'], '`min_duration_ms` must be a number of at least 0.'], 'duration string')]
@@ -376,22 +627,80 @@ final class ListTracesTest
         (new Trap())->get(ListTraces::class)->call($arguments);
     }
 
+    #[DataSet([[], '`spans` must be a condition, an object of span fields such as `{"op": "db*"}`, or a non-empty list of them.'], 'no condition')]
+    #[DataSet(['db', '`spans` must be a condition, an object of span fields such as `{"op": "db*"}`, or a non-empty list of them.'], 'a string')]
+    #[DataSet([[[]], '`spans` must be a condition, an object of span fields such as `{"op": "db*"}`, or a non-empty list of them.'], 'a condition without fields')]
+    #[DataSet([['kind' => 'client'], 'Unknown field `kind` in `spans`; a condition takes: `op`, `description`, `service_name`, `source`, `peer_type`, `is_error`, `attributes`.'], 'unknown field')]
+    #[DataSet([['op' => ''], '`spans.op` has an empty string, which takes nothing: match any value with `*`.'], 'empty string')]
+    #[DataSet([['op' => []], '`spans.op` must be a string, a number or a non-empty list of them.'], 'empty list')]
+    #[DataSet([['op' => true], '`spans.op` must be a string, a number or a non-empty list of them.'], 'a boolean')]
+    #[DataSet([['source' => 'zipkin'], '`spans.source` must be one of sentry, otel, or a non-empty list of them.'], 'unknown source')]
+    #[DataSet([['peer_type' => ['db', 'grpc']], '`spans.peer_type` must be one of db, http, cache, queue, unknown, or a non-empty list of them.'], 'unknown peer type')]
+    #[DataSet([['is_error' => 'yes'], '`spans.is_error` must be a boolean.'], 'is_error not a boolean')]
+    #[DataSet([['attributes' => []], '`spans.attributes` must be an object of at least one attribute name and value, such as `{"db.system": "mysql"}`.'], 'no attributes')]
+    #[DataSet([['attributes' => ['db.system' => '']], '`spans.attributes.db.system` has an empty string, which takes nothing: match any value with `*`.'], 'empty attribute value')]
+    public function testRejectsInvalidSpanConditions(mixed $spans, string $message): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessage($message);
+
+        (new Trap())->get(ListTraces::class)->call(['spans' => $spans]);
+    }
+
     public function testIsReadOnlyToolOfTheTracingModule(): void
     {
-        $trap = new Trap();
-        $tool = $trap->get(Tools::class)->get('list_traces');
+        $tool = (new Trap())->get(Tools::class)->get('traces_list');
 
         Assert::instanceOf($tool, ListTraces::class);
         Assert::same($tool->title(), 'List traces');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('get_trace');
+        Assert::string($tool->description())->contains('trace_get')->contains('traces_wait');
         Assert::same(
             \array_keys($tool->inputSchema()['properties']),
-            [
-                'since', 'limit', 'project', 'source', 'errors_only', 'from', 'to', 'service', 'name',
-                'min_duration_ms', 'search', 'regex',
-            ],
+            ['since', ...TraceFilter::ARGUMENTS, 'order', 'limit'],
         );
+    }
+
+    public function testOldRouteTakesItsArgumentsOfBeforeAndGivesTheOldRows(): void
+    {
+        $trap = new Trap();
+        self::receive($trap, self::frame('gateway', self::span('a', 1, null, 'GET /orders', 0, 2_000_000)));
+        self::sentry($trap, 'b', 'shop');
+        self::receive($trap, self::frame('app', self::span('c', 3)));
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('c')]]]));
+        $server = new McpServer($trap->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'list_traces', 'arguments' => ['errors_only' => true]]);
+
+        Assert::false($result['isError']);
+        Assert::same($result['_meta'], [McpServer::DEPRECATED => 'renamed to traces_list']);
+        $rows = $result['structuredContent']['traces'];
+        Assert::same(\array_column($rows, 'id'), [self::traceId('b')], 'A Sentry error is no failed span.');
+        Assert::same(\array_diff_key($rows[0], ['updated' => true]), [
+            'id' => self::traceId('b'),
+            'name' => 'POST /checkout',
+            'service' => 'checkout-api',
+            'services' => ['checkout-api'],
+            'sources' => ['sentry'],
+            'projects' => ['shop'],
+            'spans' => 3,
+            'duration_ms' => 250.0,
+            'error' => true,
+            'findings' => 0,
+        ]);
+        Assert::string($rows[0]['updated'])->matchesRegex('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/');
+    }
+
+    #[DataSet([['has_errors' => true], 'Unknown argument `has_errors`'], 'the new name of `errors_only`')]
+    #[DataSet([['trace_id' => 'a'], 'Unknown argument `trace_id`'], 'an argument added since')]
+    #[DataSet([['order' => 'newest'], 'Unknown argument `order`'], 'order')]
+    public function testOldRouteRefusesTheNewArguments(array $arguments, string $message): void
+    {
+        $server = new McpServer((new Trap())->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'list_traces', 'arguments' => $arguments]);
+
+        Assert::true($result['isError']);
+        Assert::string($result['content'][0]['text'])->startsWith($message);
     }
 
     /**
@@ -399,7 +708,7 @@ final class ListTracesTest
      */
     private static function ids(array $result): array
     {
-        return \array_column($result['traces'], 'id');
+        return \array_column($result['traces'], 'trace_id');
     }
 
     private static function receive(Trap $trap, OtlpTraces $frame): void
@@ -408,9 +717,31 @@ final class ListTracesTest
     }
 
     /**
-     * A Sentry transaction of 250 ms with a query and a failed HTTP call.
+     * Sentry logs of the trace, one per level.
      */
-    private static function sentry(Trap $trap, string $trace, string $project): void
+    private static function logs(Trap $trap, string $trace, string $level, string ...$levels): void
+    {
+        self::projectLogs($trap, 'default', $trace, $level, ...$levels);
+    }
+
+    /**
+     * @param non-empty-string $project
+     */
+    private static function projectLogs(Trap $trap, string $project, string $trace, string ...$levels): void
+    {
+        $batch = new Batch($project);
+        foreach ($levels as $i => $level) {
+            $batch->logs[] = new Log("log-$trace-$i", $project, $level, 'a line', 1_700_000_000.0, Source::Sentry, self::traceId($trace));
+        }
+        $trap->get(TelemetryStore::class)->add($batch);
+    }
+
+    /**
+     * A Sentry transaction of 250 ms with a query and a failed HTTP call.
+     *
+     * @param array<array-key, mixed> $data Of the query span.
+     */
+    private static function sentry(Trap $trap, string $trace, string $project, array $data = []): void
     {
         $start = (float) (self::BASE / 1_000_000_000);
         $trap->get(EnvelopeMapper::class)->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'transaction'], [
@@ -421,7 +752,7 @@ final class ListTracesTest
             'start_timestamp' => $start,
             'timestamp' => $start + 0.25,
             'spans' => [
-                ['span_id' => 's1', 'parent_span_id' => 's0', 'op' => 'db.query', 'description' => 'SELECT 1', 'start_timestamp' => $start, 'timestamp' => $start + 0.1],
+                ['span_id' => 's1', 'parent_span_id' => 's0', 'op' => 'db.query', 'description' => 'SELECT 1', 'start_timestamp' => $start, 'timestamp' => $start + 0.1, 'data' => $data],
                 ['span_id' => 's2', 'parent_span_id' => 's0', 'op' => 'http.client', 'status' => 'internal_error', 'start_timestamp' => $start + 0.1, 'timestamp' => $start + 0.2],
             ],
         ])], project: $project));

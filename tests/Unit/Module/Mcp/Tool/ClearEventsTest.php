@@ -232,7 +232,7 @@ final class ClearEventsTest
             $trap->get(ClearEvents::class)->call(['since' => $cursor]);
             Assert::fail('The call must fail.');
         } catch (\InvalidArgumentException $e) {
-            Assert::string($e->getMessage())->startsWith('`since` is a cursor of the traces, of `list_traces`');
+            Assert::string($e->getMessage())->startsWith('`since` is a cursor of the traces, of `traces_list`');
         }
 
         Assert::count($trap->store, 3);

@@ -772,7 +772,7 @@ final class SentryText
         $parts = \array_filter([
             self::inline($payload['transaction'] ?? ''),
             self::duration($payload),
-            // With the transaction itself, as `list_traces` counts.
+            // With the transaction itself, as `traces_list` counts.
             (\count($batch->spans) + 1) . ' spans',
         ], static fn(string $part): bool => $part !== '');
 

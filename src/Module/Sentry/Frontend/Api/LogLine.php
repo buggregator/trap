@@ -7,28 +7,19 @@ namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\LogLevel;
 
 /**
  * A line of the one log stream of every source, as buggregator/server lists it: a Monolog record of the feed,
- * or a Sentry or OpenTelemetry log. Levels are one vocabulary: `trace`, `debug`, `info`, `warn`, `error`, `fatal`;
- * `level_name` keeps the level as it was sent.
+ * or a Sentry or OpenTelemetry log. Levels are the one vocabulary of {@see LogLevel}; `level_name` keeps the level
+ * as it was sent.
  *
  * @internal
  */
 final class LogLine
 {
     public const MONOLOG = 'monolog';
-    public const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
-
-    /** Level names of Monolog and of other loggers that are not in the vocabulary */
-    private const LEVEL_NAMES = [
-        '' => 'info',
-        'warning' => 'warn',
-        'notice' => 'info',
-        'critical' => 'fatal',
-        'alert' => 'fatal',
-        'emergency' => 'fatal',
-    ];
+    public const LEVELS = LogLevel::LEVELS;
 
     /**
      * @param non-empty-string $id
@@ -114,8 +105,7 @@ final class LogLine
      */
     public static function level(string $levelName): string
     {
-        $lower = \strtolower(\trim($levelName));
-        return self::LEVEL_NAMES[$lower] ?? $lower;
+        return LogLevel::of($levelName);
     }
 
     /**
@@ -123,7 +113,7 @@ final class LogLine
      */
     public static function isError(string $level): bool
     {
-        return $level === 'error' || $level === 'fatal';
+        return LogLevel::isError($level);
     }
 
     /**

@@ -52,7 +52,7 @@ final class GetTrace implements Tool
             . 'transaction (the N+1 pattern), each with the span count, the total duration, the transaction, the '
             . 'place in the code when the spans tell it, the ID of the first span and the query with its values '
             . 'as `?`; then the tree of its spans and transactions with kind, duration, offset from the trace '
-            . 'start, status, attributes, events and links. Take the ID from `list_traces`, or from the trace ID '
+            . 'start, status, attributes, events and links. Take the ID from `traces_list`, or from the trace ID '
             . 'of a Sentry error.';
     }
 
@@ -64,7 +64,7 @@ final class GetTrace implements Tool
             'properties' => [
                 'id' => [
                     'type' => 'string',
-                    'description' => 'The trace ID from `list_traces`.',
+                    'description' => 'The trace ID from `traces_list`.',
                 ],
                 'max_length' => MaxLength::schema(),
             ],
@@ -95,25 +95,26 @@ final class GetTrace implements Tool
         $trace = $this->store->trace($id) ?? $this->store->trace(\strtolower($id));
         $summary = $trace === null ? null : TraceSummary::of($trace);
         $summary === null and throw new \InvalidArgumentException(
-            "No trace with ID `$id`: it may have been dropped. Call `list_traces` for the current IDs.",
+            "No trace with ID `$id`: it may have been dropped. Call `traces_list` for the current IDs.",
         );
 
         $config = new Traces();
-        $config->maxSpans = $summary->count();
+        $spans = TraceSpans::of($summary);
+        $config->maxSpans = \max(1, \count($spans));
         $buffer = new SpanBuffer($config);
-        $buffer->add(...TraceSpans::of($summary));
+        $buffer->add(...$spans);
         $output = new BufferedOutput(OutputInterface::VERBOSITY_NORMAL, false);
         (new TraceTree($buffer))->renderStored($output, $summary->trace->id);
 
         $text = \sprintf(
             "trace %s, %d %s%s%s%s%s, updated at %s\n%s%s",
             $summary->trace->id,
-            $summary->count(),
-            $summary->count() === 1 ? 'span' : 'spans',
+            $summary->spanCount(),
+            $summary->spanCount() === 1 ? 'span' : 'spans',
             self::names('service', $summary->services),
             self::names('source', $summary->sources),
             self::names('project', $summary->projects),
-            $summary->error ? ', has errors' : '',
+            $summary->failedSpans > 0 ? ', has errors' : '',
             Time::format($summary->trace->updatedAt),
             self::findings($summary->trace, $this->insights->of($summary->trace)),
             self::clean($output->fetch()),

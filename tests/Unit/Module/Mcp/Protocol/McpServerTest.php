@@ -215,7 +215,7 @@ final class McpServerTest
     #[DataSet(['profile_top', ['id' => 'abc', 'sort_by' => 'inclusive']], 'profile_top')]
     #[DataSet(['profile_calls', ['id' => 'abc', 'fn' => 'main()']], 'profile_calls')]
     #[DataSet(['profile_call_graph', ['id' => 'abc', 'functon' => 'main()']], 'profile_call_graph')]
-    #[DataSet(['list_traces', ['error_only' => true]], 'list_traces')]
+    #[DataSet(['traces_list', ['errors_only' => true]], 'traces_list')]
     #[DataSet(['get_trace', ['id' => 'abc', 'spans' => 10]], 'get_trace')]
     #[DataSet(['list_feedback', ['event' => 'abc']], 'list_feedback')]
     #[DataSet(['list_queue_jobs', ['queues' => 'emails']], 'list_queue_jobs')]

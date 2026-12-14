@@ -40,7 +40,7 @@ With [`--mcp`](mcp.md#sentry-events), AI agents read the events with their excep
 
 The event feed holds the errors. A transaction is a trace, not an event, also when an older SDK sends it to
 `…/store/`: the console prints one line for it, with its name, duration, number of spans (the transaction included),
-the failed ones and the trace ID, and AI agents read it with [`list_traces` and `get_trace`](mcp.md#traces). Spans
+the failed ones and the trace ID, and AI agents read it with [`traces_list` and `get_trace`](mcp.md#traces). Spans
 sent without a transaction get the same line, named after their root span. An envelope of an error and the
 transaction of its request gives the error event and the trace. A `/store` payload with an exception is an error,
 whatever its type. A transaction without a trace ID fits no trace and stays a `sentry` event; the console prints

@@ -18,11 +18,17 @@ final class OldRoute
      * @param array<non-empty-string, non-empty-string> $arguments The old argument names, each to its new one.
      * @param (\Closure(array<array-key, mixed>): array<array-key, mixed>)|null $result Turns the structured result
      *        of the tool into the old one; a text result is returned as it is.
+     * @param list<non-empty-string>|null $takes The old names of the arguments the old route takes, when it takes
+     *        fewer than the tool: the arguments the tool gained since are not the old route's. All when null.
+     * @param array<non-empty-string, array<array-key, mixed>> $extra The schemas of the arguments only the old
+     *        route takes, passed to the tool as they are, as a flag of the old behavior.
      */
     public function __construct(
         public readonly string $name,
         public readonly array $arguments = [],
         private readonly ?\Closure $result = null,
+        private readonly ?array $takes = null,
+        private readonly array $extra = [],
     ) {}
 
     /**
@@ -43,6 +49,15 @@ final class OldRoute
             foreach ($properties as $name => $property) {
                 /** @psalm-suppress MixedAssignment A property of a schema is any JSON value */
                 $old[\is_string($name) ? $new[$name] ?? $name : $name] = $property;
+            }
+            $old += $this->extra;
+            if ($this->takes !== null) {
+                $taken = [];
+                foreach ($this->takes as $name) {
+                    /** @psalm-suppress MixedAssignment A property of a schema is any JSON value */
+                    \array_key_exists($name, $old) and $taken[$name] = $old[$name];
+                }
+                $old = $taken;
             }
             $schema['properties'] = $old;
         }

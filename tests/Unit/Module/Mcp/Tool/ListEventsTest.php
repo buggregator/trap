@@ -180,7 +180,7 @@ final class ListEventsTest
         $trap = new Trap();
 
         Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('`since` is a cursor of the traces, of `list_traces`; pass a cursor of the events, of `events_list`, `events_wait` or `events_clear`.');
+            ->withMessage('`since` is a cursor of the traces, of `traces_list`; pass a cursor of the events, of `events_list`, `events_wait` or `events_clear`.');
 
         $trap->get(ListEvents::class)->call(['since' => 't.' . $trap->store->id . ':0']);
     }
@@ -648,7 +648,7 @@ final class ListEventsTest
         Assert::same($tool->oldRoute()->name, 'list_events');
         Assert::same($tool->title(), 'List events');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('`event_get`')->contains('`limit: 0`')->notContains('get_event')->contains('monolog: level, channel')->contains('list_traces')->contains('list_feedback')->contains('list_crons')->contains('logs_list');
+        Assert::string($tool->description())->contains('`event_get`')->contains('`limit: 0`')->notContains('get_event')->contains('monolog: level, channel')->contains('traces_list')->contains('list_feedback')->contains('list_crons')->contains('logs_list');
     }
 
     public function testOldResultHasTheShapeOfListEvents(): void

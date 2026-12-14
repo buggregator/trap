@@ -44,6 +44,19 @@ final class Time
     }
 
     /**
+     * A time of an output: null for one a sender left out, and for one no time argument takes, before 1970 or past
+     * the year 9999, so that a listed time passed back as `from` or `to` never fails.
+     *
+     * @param float|null $timestamp Unix time in seconds.
+     */
+    public static function output(?float $timestamp): ?float
+    {
+        return $timestamp === null || !\is_finite($timestamp) || $timestamp < 0.0 || $timestamp > self::MAX_TIMESTAMP
+            ? null
+            : $timestamp;
+    }
+
+    /**
      * @param float $timestamp Unix time in seconds.
      *
      * @return int Unix time in whole microseconds, as {@see format()} and {@see TimeRange} take it.

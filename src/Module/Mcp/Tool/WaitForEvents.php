@@ -76,7 +76,7 @@ final class WaitForEvents implements WaitingTool, RenamedTool
             . 'events the code sends before that are missed, so to be safe take a `cursor` from `events_list` '
             . 'with `limit: 0` (or from an earlier wait) before triggering the code, and pass it as `since`. Pass '
             . 'the returned `cursor` to the next wait or `events_list` to miss nothing. Traces, Sentry transactions among '
-            . 'them, are not events and never arrive here: read them with `list_traces`. Neither does Sentry user '
+            . 'them, are not events and never arrive here: read them with `traces_list`. Neither does Sentry user '
             . 'feedback, an envelope of only feedback included: read it with `list_feedback`; nor do cron '
             . 'check-ins: read them with `list_crons`; nor do Sentry and OpenTelemetry logs: read them with '
             . '`logs_list`.',
@@ -99,7 +99,7 @@ final class WaitForEvents implements WaitingTool, RenamedTool
                     'description' => 'The opaque `cursor` of a previous call: the events changed after it count, '
                         . 'also the ones that came before this call. When omitted or empty, only the events changed '
                         . 'after this call starts. All the events for a cursor of an earlier run of Trap; a cursor of '
-                        . 'another stream, as of `list_traces`, fails the call.',
+                        . 'another stream, as of `traces_list`, fails the call.',
                 ],
                 ...$this->filters->schema(),
                 'count' => [

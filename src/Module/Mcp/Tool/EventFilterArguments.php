@@ -34,6 +34,28 @@ final class EventFilterArguments
     }
 
     /**
+     * A check of a value as `where` matches it: a string the whole value in any case, with `*` for any characters,
+     * a number an equal number.
+     *
+     * @return \Closure(scalar): bool
+     */
+    public static function check(int|float|string $expected): \Closure
+    {
+        if (!\is_string($expected)) {
+            return static fn(bool|int|float|string $value): bool => !\is_bool($value)
+                && \is_numeric($value)
+                && (float) $value === (float) $expected;
+        }
+
+        $pattern = Wildcard::compile($expected);
+
+        return static fn(bool|int|float|string $value): bool => $pattern->matches(match (true) {
+            \is_bool($value) => $value ? 'true' : 'false',
+            default => (string) $value,
+        });
+    }
+
+    /**
      * @return array<non-empty-string, array<non-empty-string, mixed>> Properties of the input schema.
      */
     public function schema(): array
@@ -117,25 +139,6 @@ final class EventFilterArguments
             search: TextSearch::fromArguments($arguments),
             where: $this->where($arguments),
         );
-    }
-
-    /**
-     * @return \Closure(scalar): bool
-     */
-    private static function check(int|float|string $expected): \Closure
-    {
-        if (!\is_string($expected)) {
-            return static fn(bool|int|float|string $value): bool => !\is_bool($value)
-                && \is_numeric($value)
-                && (float) $value === (float) $expected;
-        }
-
-        $pattern = Wildcard::compile($expected);
-
-        return static fn(bool|int|float|string $value): bool => $pattern->matches(match (true) {
-            \is_bool($value) => $value ? 'true' : 'false',
-            default => (string) $value,
-        });
     }
 
     /**

@@ -14,7 +14,7 @@ SENTRY_DSN=http://sentry@127.0.0.1:8000/1          # Laravel: SENTRY_LARAVEL_DSN
 
 The key and the project ID can be anything. Events: `sentry`; `event_get` gives the exception chain with the code
 around the frames, the request and the breadcrumbs, the fastest way to an exception the application swallowed into
-its error reporting. The `sentry` events are the errors: a transaction is a trace, read it with `list_traces` and
+its error reporting. The `sentry` events are the errors: a transaction is a trace, read it with `traces_list` and
 `get_trace` (in an envelope with an error, the error is still the event; a transaction without a trace ID stays a
 `sentry` event). The console prints the message of a `captureMessage()` event (a string, or a
 `message` or `logentry` object); the web UI search finds the event by its `formatted` text and its template. Sentry logs make no event:
@@ -126,7 +126,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 ```
 
-Read traces with `list_traces` and `get_trace`, not the event tools; they list Sentry traces too. Trap takes logs and metrics too
+Read traces with `traces_list` and `get_trace`, not the event tools; they list Sentry traces too. Trap takes logs and metrics too
 (`/v1/logs`, `/v1/metrics`): `logs_list` reads the logs along with Monolog records and Sentry logs, see
 [mcp.md](mcp.md#logs); the metrics show only in the console and the web UI. `http/protobuf`
 needs `open-telemetry/gen-otlp-protobuf` and `google/protobuf` in the project that runs Trap. The web UI files the

@@ -474,7 +474,7 @@ final class WaitForEventsTest
             ->contains(\sprintf('(%d by default, %d at most)', WaitForEvents::DEFAULT_TIMEOUT, WaitForEvents::MAX_TIMEOUT))
             ->contains('`events_list`')
             ->contains('`limit: 0`')
-            ->contains('`list_traces`')
+            ->contains('`traces_list`')
             ->contains('`list_feedback`')
             ->contains('`list_crons`')
             ->contains('`logs_list`');

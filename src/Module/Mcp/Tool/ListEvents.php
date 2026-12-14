@@ -115,7 +115,7 @@ final class ListEvents implements RenamedTool
             . 'and fields (`where`). The fields by type: ' . $this->filters->fieldsHelp() . '. `order: newest` '
             . 'gives the latest events first. Read an event in full with `event_get`, or get the texts of all the '
             . 'listed ones with `include: text`. Traces, Sentry transactions among them, are not events: read '
-            . 'them with `list_traces`; neither is Sentry user feedback: read it with `list_feedback`, nor are cron '
+            . 'them with `traces_list`; neither is Sentry user feedback: read it with `list_feedback`, nor are cron '
             . 'check-ins: read them with `list_crons`, nor are Sentry and OpenTelemetry logs: `logs_list` reads them '
             . 'along with the Monolog records. '
             . self::budgetHelp($this->scan->budget);
@@ -131,7 +131,7 @@ final class ListEvents implements RenamedTool
                     'type' => 'string',
                     'description' => 'The opaque `cursor` of a previous call: only the events changed after it. '
                         . 'All the events when omitted or empty, and for a cursor of an earlier run of Trap; a cursor '
-                        . 'of another stream, as of `list_traces`, fails the call.',
+                        . 'of another stream, as of `traces_list`, fails the call.',
                 ],
                 ...$this->filters->schema(),
                 'order' => [

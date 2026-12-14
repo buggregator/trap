@@ -16,7 +16,7 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
- * The {@see QueueJobs} of the Queues tab: the attempts of a message grouped into its job, which `list_traces`
+ * The {@see QueueJobs} of the Queues tab: the attempts of a message grouped into its job, which `traces_list`
  * shows only as unrelated traces.
  *
  * @internal

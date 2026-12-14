@@ -67,7 +67,7 @@ final class ClearEvents implements RenamedTool
                     'description' => 'The `cursor` of an incomplete call, or of `events_list` or `events_wait`: '
                         . 'only the events changed after it. All the events when omitted. Any other value fails the '
                         . 'call and deletes nothing: an empty or malformed cursor, one of another tool such as '
-                        . '`list_traces`, of an earlier run of Trap, or ahead of the events.',
+                        . '`traces_list`, of an earlier run of Trap, or ahead of the events.',
                 ],
                 ...$this->filters->schema(),
                 'include_pinned' => [

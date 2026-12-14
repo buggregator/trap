@@ -79,7 +79,7 @@ final class TraceLine
         $line = \array_filter([
             $name === '' ? '' : '<options=bold>' . self::text($name) . '</>',
             $duration === null ? '' : "<fg=yellow>$duration ms</>",
-            // The transaction counts as a span, as in `list_traces`.
+            // The transaction counts as a span, as in `traces_list`.
             $count === 1 ? '1 span' : "$count spans",
             $failed === 0 ? '' : "<fg=red;options=bold>$failed failed</>",
         ], static fn(string $part): bool => $part !== '');
