@@ -134,7 +134,8 @@ final class LogFilter
             || ($skip !== self::FACET_LEVEL && $this->levels !== [] && !\in_array($line->level, $this->levels, true))
             || ($skip !== self::FACET_CHANNEL && $this->channel !== null && $line->channel !== $this->channel)
             || ($skip !== self::FACET_SERVICE && $this->service !== null && $line->service !== $this->service)
-            || ($this->traceId !== null && $line->traceId !== $this->traceId)
+            // Trace IDs are hexadecimal: case tells nothing apart
+            || ($this->traceId !== null && \strcasecmp((string) $line->traceId, $this->traceId) !== 0)
             || ($this->spanId !== null && $line->spanId !== $this->spanId)
         ) {
             return false;

@@ -60,7 +60,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `xdebug_trace_*`  | Walk the call tree of an `xdebug-trace` event, see [profiling.md](profiling.md#trace-the-calls)       |
 
 The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events`, `pin_event`,
-`list_traces` and `trace_get` still answer with their old arguments and output (`id` for the UUID or trace ID, ISO
+`list_traces` and `get_trace` still answer with their old arguments and output (`id` for the UUID or trace ID, ISO
 8601 times as `time` or `updated`) and a `_meta` that names the new tool, until Trap 2.0. Write the new names and
 fields.
 
@@ -137,6 +137,7 @@ together, one row per trace, a stream read as `events_list` reads events: its cu
 gives the cursor of now (20 traces by default, 100 at most), `order: newest` the latest first. A trace changes, and is
 listed again, when a span of it arrives and when its counts change: a Sentry error or an `error`/`fatal` log line of
 it arriving (any source), a Monolog record of it replaced into or out of those levels, an error event of it deleted.
+A Sentry or OTel log line pushed out by the log limit or cleared changes the counts, not the trace.
 
 A row: `trace_id`, in lower case; the root (`transaction_id`, null while no transaction has arrived, the root
 then the earliest span whose parent is missing, its description as `transaction_name`; `transaction_name`, `op`,

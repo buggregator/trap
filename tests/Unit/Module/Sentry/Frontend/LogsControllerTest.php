@@ -93,6 +93,7 @@ final class LogsControllerTest
         Assert::same($this->ids(channel: 'app'), ['m2', 'm1']);
         Assert::same($this->ids(service: 'checkout'), ['s1']);
         Assert::same($this->ids(traceId: self::TRACE), ['m2', 's1']);
+        Assert::same($this->ids(traceId: \strtoupper(self::TRACE)), ['m2', 's1']);
         Assert::same($this->ids(project: 'billing'), ['o1']);
         Assert::same($this->ids(window: '1h'), ['o1', 'm2', 's1', 'm1']);
     }

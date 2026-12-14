@@ -541,6 +541,14 @@ final class ApiControllerTest
         Assert::same($this->api->metrics()['data'][0]['value'], 3.0);
     }
 
+    public function testMatchesTraceIdsInAnyCase(): void
+    {
+        $this->fill();
+
+        Assert::same(\array_column($this->api->logs(traceId: \strtoupper(self::T1))['data'], 'body'), ['newest', 'trace log']);
+        Assert::same(\array_column($this->api->metrics(traceId: \strtoupper(self::T1))['data'], 'name'), ['http.requests']);
+    }
+
     public function testClearsOneProject(): void
     {
         $this->fill();

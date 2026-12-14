@@ -213,6 +213,20 @@ final class GetTraceTest
         Assert::same($result['duration_ms'], 500.0);
     }
 
+    #[DataSet([null], 'none')]
+    #[DataSet([''], 'empty')]
+    public function testRootSentWithoutASpanIdHasItsOwnId(?string $spanId): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, $spanId, null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::same($result['transaction']['span_id'], 't1');
+    }
+
     public function testOtherTransactionsAreSpansOfTheirServices(): void
     {
         $trap = new Trap();

@@ -364,7 +364,8 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 - A trace comes in parts, so it changes when a span or a transaction of it arrives, and whenever one of its counts
   changes: a Sentry error of it, or a log line of it of the level `error` or `fatal`, of any source, arriving; a
   Monolog record of it replaced into or out of those levels; an error event of it deleted. Other log lines change
-  nothing. A changed trace is listed again, once, and `updated_timestamp` is the time of its latest change: so
+  nothing, and a Sentry or OpenTelemetry log line pushed out by the log limit or cleared changes the counts, not the
+  trace. A changed trace is listed again, once, and `updated_timestamp` is the time of its latest change: so
   `has_errors: true` with `since` sees a trace whose error came after its spans.
 - A row has the fields of the trace list of the web UI:
 

@@ -254,7 +254,8 @@ final class ListTraces implements RenamedTool
     public function call(array $arguments): array
     {
         $arguments = Arguments::sent($arguments, $this->inputSchema());
-        // `errors_only` of the old route at its default, as the old schema declares it
+        // Only the old route `list_traces` takes `errors_only`, and its schema declares the default `false`, which
+        // the schema of this tool can't drop: left in, it would fail `limit: 0`
         ($arguments['errors_only'] ?? null) === false and $arguments = \array_diff_key($arguments, ['errors_only' => true]);
         $limit = Arguments::integer($arguments, 'limit', 0, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
         if ($limit === 0) {

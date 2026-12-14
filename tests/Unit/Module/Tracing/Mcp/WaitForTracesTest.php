@@ -122,6 +122,25 @@ final class WaitForTracesTest
         self::assertListed($trap, ['since' => $since, 'count' => 3], $result);
     }
 
+    public function testTraceGoneWhileItWaitsIsNotReturned(): void
+    {
+        $trap = new Trap();
+        $since = self::cursor($trap);
+        $fiber = self::wait($trap, ['since' => $since, 'count' => 2, 'timeout' => 0.05]);
+
+        self::span($trap, 'a', 's1');
+        $fiber->resume();
+        $trap->get(TelemetryStore::class)->clear();
+        while (!$fiber->isTerminated()) {
+            \usleep(1_000);
+            $fiber->resume();
+        }
+        $result = $fiber->getReturn();
+
+        Assert::same($result['traces'], []);
+        Assert::true($result['timed_out']);
+    }
+
     public function testWithoutSinceOnlyTheTracesChangedAfterTheCallCount(): void
     {
         $trap = new Trap();

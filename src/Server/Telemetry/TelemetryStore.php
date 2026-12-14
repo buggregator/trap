@@ -18,7 +18,8 @@ use Buggregator\Trap\Server\Telemetry\Cron\Crons;
  * an event consumer runs: the web UI or the MCP server, its only readers.
  *
  * Every change of a trace gets the next sequence number: a span or a transaction arriving, or a change of its
- * error counts, see {@see countsChanged()}. A trace keeps the number of its last change, and {@see traces()} lists
+ * error counts, see {@see countsChanged()}. A log line pushed out by the limit or cleared changes the counts of its
+ * trace, not the trace. A trace keeps the number of its last change, and {@see traces()} lists
  * the traces in the order of these numbers.
  *
  * Memory is bounded by {@see Config}. Above `maxSpans` the least recently updated traces are dropped, and
@@ -162,10 +163,11 @@ final class TelemetryStore implements Processable
             foreach ($batch->logs as $log) {
                 $this->countLog($log, 1);
             }
+            // A line pushed out by the limit changes the counts of its trace, not the trace: it is no news of it
             foreach ($dropped as $log) {
                 $this->countLog($log, -1);
             }
-            $this->logsChanged([...$batch->logs, ...$dropped]);
+            $this->logsChanged($batch->logs);
         }
 
         if ($batch->metrics !== []) {
@@ -298,6 +300,7 @@ final class TelemetryStore implements Processable
         $removed = \array_values(\array_filter($this->logs, static fn(Log $log): bool => !$other($log)));
         $this->logs = \array_values(\array_filter($this->logs, $other));
         $this->metrics = \array_values(\array_filter($this->metrics, $other));
+        // As past the limit: the counts change, the traces don't
         foreach ($removed as $log) {
             $this->countLog($log, -1);
         }
@@ -312,9 +315,6 @@ final class TelemetryStore implements Processable
             }
             $this->size += $size;
         }
-
-        // The traces that keep parts of other projects lost error lines
-        $this->logsChanged($removed);
     }
 
     /**
@@ -389,7 +389,7 @@ final class TelemetryStore implements Processable
     }
 
     /**
-     * Changes the traces whose error lines came or went.
+     * Changes the traces whose error lines came.
      *
      * @param list<Log> $logs
      */

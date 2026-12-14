@@ -417,7 +417,7 @@ final class ListTracesTest
         Assert::same($store->trace(self::traceId('a'))?->spanSeq, $spanSeq, 'The spans did not change.');
     }
 
-    public function testErrorLogsPushedOutByTheLimitChangeTheirTrace(): void
+    public function testErrorLogsPushedOutByTheLimitChangeTheCountsNotTheTrace(): void
     {
         $trap = new Trap();
         $config = new TelemetryConfig();
@@ -430,12 +430,13 @@ final class ListTracesTest
 
         self::logs($trap, 'b', 'info', 'info');
         $result = $tool->call(['since' => $cursor]);
+        $row = $tool->call(['trace_id' => self::traceId('a')])['traces'][0];
 
-        Assert::same(self::ids($result), [self::traceId('a')]);
-        Assert::same([$result['traces'][0]['error_logs'], $result['traces'][0]['status']], [0, 'ok']);
+        Assert::same(self::ids($result), []);
+        Assert::same([$row['error_logs'], $row['status']], [0, 'ok']);
     }
 
-    public function testErrorLogsClearedWithTheirProjectChangeTheirTrace(): void
+    public function testErrorLogsClearedWithTheirProjectChangeTheCountsNotTheTrace(): void
     {
         $trap = new Trap();
         $tool = $trap->get(ListTraces::class);
@@ -446,8 +447,8 @@ final class ListTracesTest
         $trap->get(TelemetryStore::class)->clear('shop');
         $result = $tool->call(['since' => $cursor]);
 
-        Assert::same(self::ids($result), [self::traceId('a')]);
-        Assert::same($result['traces'][0]['error_logs'], 0);
+        Assert::same(self::ids($result), []);
+        Assert::same($tool->call(['trace_id' => self::traceId('a')])['traces'][0]['error_logs'], 0);
     }
 
     public function testOtherLogLinesChangeNothing(): void

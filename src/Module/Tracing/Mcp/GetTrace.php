@@ -300,7 +300,7 @@ final class GetTrace implements RenamedTool
                 'end_timestamp' => Time::output($root->end),
                 'duration_ms' => TraceSummary::milliseconds($root->start, $root->end),
                 'sources' => $summary->sources,
-                'span_id' => $root->spanId,
+                'span_id' => SpanObject::spanId($root),
                 'source' => $root->source->value,
                 'service_name' => $root->service === '' ? null : $root->service,
                 'profile_uuid' => $this->profileOf($root->id),

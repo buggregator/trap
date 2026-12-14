@@ -153,7 +153,8 @@ trace, or an error log line of it.
 
 A trace changes when a span or a transaction of it arrives, and whenever one of its counts changes: a Sentry error
 or an error or fatal log line of it arriving, a Monolog record of it replaced into or out of those levels, an error
-event of it deleted. Other log lines change nothing of the row, nor the trace. So `has_errors: true` with `since`,
+event of it deleted. Other log lines change nothing of the row, nor the trace. A Sentry or OpenTelemetry log line
+pushed out by the log limit or cleared changes the counts, not the trace: it is no news of the trace. So `has_errors: true` with `since`,
 and `traces_wait` with it, see a trace whose error came after its spans.
 A changed trace is listed again, once, at its latest change, and `updated_timestamp` is the time of that change.
 The rest is as in [`events_list`](events_list.md#the-cursor), and so is the

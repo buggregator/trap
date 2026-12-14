@@ -184,7 +184,7 @@ final class WaitForTraces implements WaitingTool
             } while (!$page['unchecked'] && $this->store->cursor() === $seen && !$this->isOver($deadline));
 
             if ($this->isOver($deadline)) {
-                return $this->result($page, true);
+                return $this->result($this->withoutEvicted($page), true);
             }
         }
     }
@@ -192,6 +192,24 @@ final class WaitForTraces implements WaitingTool
     private function isOver(int $deadline): bool
     {
         return \hrtime(true) >= $deadline || $this->caller->isDisconnected();
+    }
+
+    /**
+     * Drops the traces gone from the store since the page was collected: a clear of the web UI doesn't move the
+     * cursor of the store, so it wakes no wait.
+     *
+     * @param TracePage $page
+     *
+     * @return TracePage
+     */
+    private function withoutEvicted(array $page): array
+    {
+        $page['traces'] = \array_values(\array_filter(
+            $page['traces'],
+            fn(array $trace): bool => $this->store->trace($trace['trace_id']) !== null,
+        ));
+
+        return $page;
     }
 
     /**

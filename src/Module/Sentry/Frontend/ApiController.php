@@ -472,7 +472,7 @@ final class ApiController
         $logs = \array_filter(
             $this->scopedLogs(Scope::fromQuery($project, $window, $from, $to)),
             static fn(Log $log): bool => ($levels === [] || \in_array($log->level, $levels, true))
-                && ($traceId === null || $traceId === '' || $log->traceId === $traceId)
+                && ($traceId === null || $traceId === '' || \strcasecmp((string) $log->traceId, $traceId) === 0)
                 && ($spanId === null || $spanId === '' || $log->spanId === $spanId)
                 && ($source === null || $source === '' || $log->source->value === $source),
         );
@@ -518,7 +518,7 @@ final class ApiController
             $this->scopedMetrics(Scope::fromQuery($project, $window, $from, $to)),
             static fn(Metric $metric): bool => ($name === null || $name === '' || $metric->name === $name)
                 && ($type === null || $type === '' || $metric->type === $type)
-                && ($traceId === null || $traceId === '' || $metric->traceId === $traceId)
+                && ($traceId === null || $traceId === '' || \strcasecmp((string) $metric->traceId, $traceId) === 0)
                 && ($search === null || $search === '' || \stripos($metric->name, $search) !== false),
         );
         $metrics = self::newestFirst($metrics);
