@@ -46,7 +46,8 @@ nothing.
 - A server MAY search only the start of a long text; Trap searches the first 64 KB.
 - A pattern that hits a PCRE limit fails the call, and `events_clear` deletes nothing then.
 
-The old `list_events`, `wait_for_events` and `clear_events` of Trap match `search` as one substring, as they did.
+The old `list_events`, `wait_for_events` and `clear_events` of Trap take words too: `clear_events` with
+`search: "foo bar"` deletes the events that hold both words anywhere, not only `foo bar` as written.
 
 ## Fields
 

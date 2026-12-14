@@ -45,6 +45,40 @@ final class Arguments
     }
 
     /**
+     * Leaves out the arguments sent as `null` or as the default their schema declares: they mean the same as an
+     * argument not sent, as a client may fill in the defaults or send `null` for an unset one.
+     *
+     * @param array<array-key, mixed> $arguments
+     * @param array<array-key, mixed> $schema The input schema of the tool.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function sent(array $arguments, array $schema): array
+    {
+        /** @var mixed $properties */
+        $properties = $schema['properties'] ?? [];
+        $properties = \is_array($properties) ? $properties : [];
+
+        return \array_filter($arguments, static function (mixed $value, int|string $name) use ($properties): bool {
+            if ($value === null) {
+                return false;
+            }
+
+            /** @var mixed $property */
+            $property = $properties[$name] ?? null;
+            if (!\is_array($property) || !\array_key_exists('default', $property)) {
+                return true;
+            }
+
+            /** @var mixed $default */
+            $default = $property['default'];
+            $numbers = (\is_int($value) || \is_float($value)) && (\is_int($default) || \is_float($default));
+
+            return $numbers ? (float) $value !== (float) $default : $value !== $default;
+        }, \ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
      * @param array<array-key, mixed> $arguments
      * @param int<0, max> $min
      * @param int<0, max> $max
@@ -98,11 +132,13 @@ final class Arguments
     /**
      * @param array<array-key, mixed> $arguments
      *
+     * @param bool $nonEmpty Whether an empty string fails, as a condition that takes nothing.
+     *
      * @return list<string> A string or a non-empty list of strings as a list; empty when the argument is missing.
      *
      * @throws \InvalidArgumentException
      */
-    public static function strings(array $arguments, string $name): array
+    public static function strings(array $arguments, string $name, bool $nonEmpty = false): array
     {
         /** @var mixed $value */
         $value = $arguments[$name] ?? null;
@@ -115,6 +151,9 @@ final class Arguments
         \is_array($values) && $values !== [] && \array_is_list($values) && \array_filter($values, 'is_string') === $values
             or throw new \InvalidArgumentException("`$name` must be a string or a non-empty list of strings.");
         /** @var list<string> $values */
+        $nonEmpty && \in_array('', $values, true) and throw new \InvalidArgumentException(
+            "`$name` has an empty string, which takes nothing: leave the argument out to take any.",
+        );
 
         return $values;
     }

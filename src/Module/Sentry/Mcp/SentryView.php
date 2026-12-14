@@ -82,6 +82,8 @@ final class SentryView implements EventView, EventFields
         $response = $payload['contexts']['response'] ?? null;
         /** @var mixed $status */
         $status = \is_array($response) ? $response['status_code'] ?? null : null;
+        /** @var mixed $trace */
+        $trace = $payload['contexts']['trace'] ?? null;
 
         return [
             'level' => PayloadSummary::plain($payload['level'] ?? null),
@@ -91,7 +93,19 @@ final class SentryView implements EventView, EventFields
             'transaction' => PayloadSummary::plain($payload['transaction'] ?? null),
             'server_name' => PayloadSummary::plain($payload['server_name'] ?? null),
             'status' => \is_int($status) ? $status : '',
+            // The web UI has no trace facet of a Sentry event: its trace ID is in the `trace` context
+            'trace_id' => self::traceId(\is_array($trace) ? $trace['trace_id'] ?? null : null),
         ];
+    }
+
+    /**
+     * 32 hex digits, not all zero, in lower case; an empty string otherwise.
+     */
+    private static function traceId(mixed $id): string
+    {
+        return \is_string($id) && \preg_match('/^[0-9a-f]{32}$/i', $id) === 1 && \trim($id, '0') !== ''
+            ? \strtolower($id)
+            : '';
     }
 
     private static function payload(Event $event): ?array

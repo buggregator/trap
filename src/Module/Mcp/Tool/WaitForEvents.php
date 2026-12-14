@@ -98,7 +98,8 @@ final class WaitForEvents implements WaitingTool, RenamedTool
                     'type' => 'string',
                     'description' => 'The opaque `cursor` of a previous call: the events changed after it count, '
                         . 'also the ones that came before this call. When omitted or empty, only the events changed '
-                        . 'after this call starts. All the events for a cursor of an earlier run of Trap.',
+                        . 'after this call starts. All the events for a cursor of an earlier run of Trap; a cursor of '
+                        . 'another stream, as of `list_traces`, fails the call.',
                 ],
                 ...$this->filters->schema(),
                 'count' => [
@@ -170,7 +171,7 @@ final class WaitForEvents implements WaitingTool, RenamedTool
         $now = $this->store->cursor();
         $since = ($arguments['since'] ?? '') === ''
             ? $now
-            : Cursor::since($arguments, $this->store->id, $now);
+            : Cursor::since($arguments, Cursor::EVENTS, $this->store->id, $now);
         $filter = $this->filters->parse($arguments);
         $count = Arguments::integer($arguments, 'count', 1, self::MAX_COUNT) ?? self::DEFAULT_COUNT;
         $timeout = Arguments::number($arguments, 'timeout') ?? self::DEFAULT_TIMEOUT;
@@ -247,7 +248,7 @@ final class WaitForEvents implements WaitingTool, RenamedTool
     {
         return [
             'events' => $page['events'],
-            'cursor' => Cursor::encode($this->store->id, $page['cursor']),
+            'cursor' => Cursor::encode(Cursor::EVENTS, $this->store->id, $page['cursor']),
             'has_more' => $page['has_more'],
             'timed_out' => $timedOut,
         ];

@@ -41,9 +41,12 @@ work for now, see [Renamed tools](#renamed-tools).
 
 - `events_list` returns the events added or updated after `since`, oldest first, at most `limit` of them
   (50 by default, 200 at most). `since` is the opaque `cursor` of an earlier call; without it, or with a cursor
-  of an earlier run of Trap, the tool lists all the events.
+  of an earlier run of Trap, the tool lists all the events. A cursor starts with the mark of its stream, `e.` for
+  the events and `t.` for the traces: a cursor of `list_traces` fails the call rather than listing all the events.
 - `limit: 0` returns no events, only the `cursor` of the latest change, with `has_more: false`: the way to take a
   cursor before triggering the code. It takes no other argument: `limit: 0` with any other fails the call.
+- An argument sent as `null`, or as the default its schema declares, counts as not sent: `limit: 0` with
+  `order: "oldest"` returns the cursor too. `events_clear` is the exception, below.
 - `order: newest` returns the latest `limit` matching events, newest first. Then `has_more` tells that older
   matching events were left out, and `cursor` still points at the latest change: the next call with it gets only
   the events changed after this one.
@@ -96,7 +99,7 @@ work for now, see [Renamed tools](#renamed-tools).
 | `project` | One project or a list; events sent without a project belong to `default`                                                                      |
 | `from`    | Events caught at this time or later: a timestamp, ISO 8601 (UTC without an offset) or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w` |
 | `to`      | Events caught at this time or earlier, in the same forms                                                                                      |
-| `search`  | Events whose summary or text, as `event_get` gives it without the header line, contains this text in any case                                 |
+| `search`  | Events whose summary or text, as `event_get` gives it without the header line, holds all these words                                          |
 | `regex`   | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                                                  |
 | `where`   | Events whose fields match all the given ones                                                                                                  |
 
@@ -106,6 +109,10 @@ work for now, see [Renamed tools](#renamed-tools).
 
 - An ISO 8601 time stands for the whole span of its last written unit: `to: "2026-11-16"` takes the events of that
   whole day, `to: "2026-11-16T10:00"` those of 10:00 too. A duration is exact.
+- `search` takes words: every word must occur, in any order and as a part of a word too, so `pay decl` finds
+  `Payment declined`. `"quoted text"` is one phrase; a quote left unclosed runs to the end. Case is ignored for
+  Latin letters only: other letters match as written. With `regex: true` the whole `search` is one pattern instead.
+  The old `list_events`, `wait_for_events` and `clear_events` take words too.
 - `search` looks through the summary and only the first 64 KB of the text of each event: the texts are kept for
   the next searches, and a longer one would make every search render it again. The cache holds that much for
   every event the buffer keeps ([`maxEvents`](configuration.md#trapxml)), but at least 16 MB and at most 256 MB.
@@ -120,7 +127,8 @@ work for now, see [Renamed tools](#renamed-tools).
 - A duration takes its unit in lower case: `5M` fails the call rather than meaning 5 minutes. A duration longer
   than 100 years fails the call too.
 - A condition that takes nothing fails the call rather than being left out: an empty list of `type` or `project`,
-  `where` without fields, `regex` without `search`. Otherwise `events_clear` would delete every event.
+  an empty string in `type`, `project`, `search` or a `where` value, a `search` of no words, `where` without
+  fields, `regex` without `search`. Otherwise `events_clear` would delete every event.
 - A pattern that hits a PCRE limit, as nested quantifiers on a long text do, fails the call, and `events_clear`
   deletes nothing then.
 
@@ -142,17 +150,23 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
 - Rendering the summaries counts too: a plain `events_list` over many very large events not rendered
   yet may return fewer than `limit` events with `has_more: true`.
 
-| Type        | Fields                                                                                                                            |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `var-dump`  | `label`, `value_type`, `language`, `file`                                                                                         |
-| `monolog`   | `level`, `channel`                                                                                                                |
-| `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status` (of the response) |
-| `smtp`      | `subject`, `from`, `to`, `cc`, `bcc` (the addresses, or the names without one)                                                    |
-| `http-dump` | `method`, `path`, `host`                                                                                                          |
-| `ray`       | `payload_type`, `exception`, `label`, `color`                                                                                     |
-| `profiler`  | `name` (the application or the file), `format`                                                                                    |
-| `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file` (of each report of the request)                       |
-| `html`      | `title`, `kind` (`page`, or `binary` for [binary data](#binary-data)), `format` (of binary data, as `tls`, `gzip`, `text`)        |
+| Type        | Fields                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `var-dump`  | `label`, `value_type`, `language`, `file`                                                                                                     |
+| `monolog`   | `level`, `channel`, `trace_id`                                                                                                                |
+| `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status` (of the response), `trace_id` |
+| `smtp`      | `subject`, `from`, `to`, `cc`, `bcc` (the addresses, or the names without one), `trace_id`                                                    |
+| `http-dump` | `method`, `path`, `host`, `trace_id`                                                                                                          |
+| `ray`       | `payload_type`, `exception`, `label`, `color`                                                                                                 |
+| `profiler`  | `name` (the application or the file), `format`, `trace_id`                                                                                    |
+| `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file` (of each report of the request)                                   |
+| `html`      | `title`, `kind` (`page`, or `binary` for [binary data](#binary-data)), `format` (of binary data, as `tls`, `gzip`, `text`)                    |
+
+`trace_id` ties an event to a trace, for `get_trace` and the `trace_id` filter of `logs_list`. It is read as the
+web UI reads it: of a Monolog record from `extra.trace_id` or `context.trace_id`; of a Sentry event from its `trace`
+context; of a mail or an HTTP dump from the first `sentry-trace`, `traceparent` or `X-Trace-Id` header that holds a
+valid trace ID, in lower case; of a profile from the `trace_id` of its metadata.
+
 
 An `xdebug-trace` event has no fields: its summary starts with the URL or the name of the trace, so `search` finds it.
 The summary of an `smtp` event ends with the [other versions](smtp.md#other-versions-and-invites) of the email and
@@ -202,9 +216,9 @@ the result is what that call returns then, possibly no events, with `timed_out: 
 
 The agent runs the tests and waits for the error they log:
 
-1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "5f3a9c1e:12", "has_more": false}`.
+1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "e.5f3a9c1e:12", "has_more": false}`.
 2. The agent starts the tests.
-3. `events_wait` with `{"since": "5f3a9c1e:12", "type": "monolog", "where": {"level": "error"}}`
+3. `events_wait` with `{"since": "e.5f3a9c1e:12", "type": "monolog", "where": {"level": "error"}}`
    → as soon as the record arrives, or at once if it already has:
 
    ```json
@@ -220,13 +234,13 @@ The agent runs the tests and waits for the error they log:
                "fields": {"level": "ERROR", "channel": "app"}
            }
        ],
-       "cursor": "5f3a9c1e:14",
+       "cursor": "e.5f3a9c1e:14",
        "has_more": false,
        "timed_out": false
    }
    ```
 
-4. To catch what the tests send next, the agent waits again with `{"since": "5f3a9c1e:14", ...}`.
+4. To catch what the tests send next, the agent waits again with `{"since": "e.5f3a9c1e:14", ...}`.
 
 ### Sentry events
 
@@ -563,7 +577,7 @@ for it fails with the metrics the profile has:
 The agent profiles a slow request and finds what makes it slow:
 
 1. `events_list` with `{"limit": 0}` → the `cursor`; the agent sends the request with XHProf on.
-2. `events_wait` with `{"since": "5f3a9c1e:12", "type": "profiler"}` → the profile event, `"uuid": "9d0e..."`.
+2. `events_wait` with `{"since": "e.5f3a9c1e:12", "type": "profiler"}` → the profile event, `"uuid": "9d0e..."`.
 3. `profile_summary` with `{"id": "9d0e..."}` → wall time `"peaks": {"wt": 45310, ...}`, the top functions and the
    hot path, ending in `App\Repository\OrderRepository::findAll`.
 4. `profile_top` with `{"id": "9d0e...", "metric": "wt", "filter": "App\\*"}` → the application functions by their
@@ -659,9 +673,9 @@ name the MCP client gave in `initialize`.
 
 The agent remembers where the buffer is, runs the code, and reads what the code sent:
 
-1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "5f3a9c1e:12", "has_more": false}`
+1. `events_list` with `{"limit": 0}` → `{"events": [], "cursor": "e.5f3a9c1e:12", "has_more": false}`
 2. The agent runs the tests or sends a request to the application.
-3. `events_list` with `{"since": "5f3a9c1e:12"}` → only the new events:
+3. `events_list` with `{"since": "e.5f3a9c1e:12"}` → only the new events:
 
    ```json
    {
@@ -676,7 +690,7 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
                "fields": {"value_type": "array", "file": "src/Checkout.php"}
            }
        ],
-       "cursor": "5f3a9c1e:13",
+       "cursor": "e.5f3a9c1e:13",
        "has_more": false
    }
    ```

@@ -431,7 +431,7 @@ final class ServerTest
         $exact = $this->callMcpTool('events_list', ['from' => $timestamp, 'to' => $timestamp])['events'];
 
         Assert::same($exitCode, 0);
-        Assert::string($cursor)->matchesRegex('/^[0-9a-f]{8}:0$/');
+        Assert::string($cursor)->matchesRegex('/^e\.[0-9a-f]{8}:0$/');
         // A cursor of another Trap process: all the events, the first ones of this process too
         Assert::count($stale, 2);
         Assert::same($events['http-dump']['summary'], 'POST /acceptance/mcp-http');

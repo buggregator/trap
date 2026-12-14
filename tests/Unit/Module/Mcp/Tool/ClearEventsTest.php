@@ -204,7 +204,7 @@ final class ClearEventsTest
         $trap = self::trap();
         self::pin($trap, 'monolog');
 
-        $result = $trap->get(ClearEvents::class)->call(['since' => Cursor::encode($trap->store->id, 0)]);
+        $result = $trap->get(ClearEvents::class)->call(['since' => Cursor::encode(Cursor::EVENTS, $trap->store->id, 0)]);
 
         Assert::same($result, ['removed' => 2, 'kept_pinned' => 1]);
         Assert::same(self::types($trap), ['monolog@default']);
@@ -214,13 +214,13 @@ final class ClearEventsTest
     {
         $trap = self::trap();
 
-        self::assertFailsOnCursor($trap, ' ' . $trap->store->id . ':1');
+        self::assertFailsOnCursor($trap, ' e.' . $trap->store->id . ':1');
     }
 
     public function testExactCursorAcceptsTheLatestChangeOnly(): void
     {
-        Assert::same(Cursor::exact('abc:7', 'abc', 7), 7);
-        Assert::null(Cursor::exact('abc:8', 'abc', 7));
+        Assert::same(Cursor::exact('e.abc:7', Cursor::EVENTS, 'abc', 7), 7);
+        Assert::null(Cursor::exact('e.abc:8', Cursor::EVENTS, 'abc', 7));
     }
 
     public function testCursorOfTracesDeletesNothing(): void
@@ -228,7 +228,14 @@ final class ClearEventsTest
         $trap = self::trap();
         $cursor = $trap->get(ListTraces::class)->call([])['cursor'];
 
-        self::assertFailsOnCursor($trap, $cursor);
+        try {
+            $trap->get(ClearEvents::class)->call(['since' => $cursor]);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())->startsWith('`since` is a cursor of the traces, of `list_traces`');
+        }
+
+        Assert::count($trap->store, 3);
     }
 
     public function testCursorOfEarlierRunDeletesNothing(): void
@@ -244,7 +251,7 @@ final class ClearEventsTest
     {
         $trap = self::trap();
 
-        self::assertFailsOnCursor($trap, $trap->store->id . ':' . ($trap->store->cursor() + 1));
+        self::assertFailsOnCursor($trap, 'e.' . $trap->store->id . ':' . ($trap->store->cursor() + 1));
     }
 
     public function testEmptyCursorDeletesNothing(): void
@@ -270,6 +277,24 @@ final class ClearEventsTest
             Assert::fail('The call must fail.');
         } catch (\InvalidArgumentException $e) {
             Assert::same($e->getMessage(), "`$name` is null: leave the argument out instead.");
+        }
+
+        Assert::count($trap->store, 3);
+    }
+
+    #[DataSet([['type' => ''], '`type` has an empty string'], 'type')]
+    #[DataSet([['project' => ''], '`project` has an empty string'], 'project')]
+    #[DataSet([['search' => ''], '`search` must be a non-empty string.'], 'search')]
+    #[DataSet([['where' => ['level' => '']], '`where.level` has an empty string'], 'where')]
+    public function testEmptyStringDeletesNothing(array $arguments, string $message): void
+    {
+        $trap = self::trap();
+
+        try {
+            $trap->get(ClearEvents::class)->call($arguments);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())->startsWith($message);
         }
 
         Assert::count($trap->store, 3);

@@ -68,7 +68,7 @@ final class ListTracesTest
         ]);
         Assert::string($result['traces'][1]['updated'])->matchesRegex('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/');
         Assert::false($result['traces'][0]['error']);
-        Assert::same($result['cursor'], $store->id . ':3');
+        Assert::same($result['cursor'], 't.' . $store->id . ':3');
         Assert::false($result['has_more']);
     }
 
@@ -117,10 +117,10 @@ final class ListTracesTest
 
         Assert::same(self::ids($first), [self::traceId('a'), self::traceId('b')]);
         Assert::true($first['has_more']);
-        Assert::same($first['cursor'], $store->id . ':2', 'The change of the last listed trace.');
+        Assert::same($first['cursor'], 't.' . $store->id . ':2', 'The change of the last listed trace.');
         Assert::same(self::ids($second), [self::traceId('c'), self::traceId('a')], 'The updated trace comes again.');
         Assert::false($second['has_more']);
-        Assert::same($second['cursor'], $store->id . ':4');
+        Assert::same($second['cursor'], 't.' . $store->id . ':4');
     }
 
     public function testErrorsOnly(): void
@@ -135,7 +135,7 @@ final class ListTracesTest
 
         Assert::same(self::ids($result), [self::traceId('a')]);
         Assert::true($result['has_more']);
-        Assert::same($result['cursor'], $store->id . ':1');
+        Assert::same($result['cursor'], 't.' . $store->id . ':1');
     }
 
     #[DataSet([['service' => 'shop'], ['a', 'c']], 'service')]

@@ -130,7 +130,8 @@ final class ListEvents implements RenamedTool
                 'since' => [
                     'type' => 'string',
                     'description' => 'The opaque `cursor` of a previous call: only the events changed after it. '
-                        . 'All the events when omitted or empty, and for a cursor of an earlier run of Trap.',
+                        . 'All the events when omitted or empty, and for a cursor of an earlier run of Trap; a cursor '
+                        . 'of another stream, as of `list_traces`, fails the call.',
                 ],
                 ...$this->filters->schema(),
                 'order' => [
@@ -247,11 +248,10 @@ final class ListEvents implements RenamedTool
     #[\Override]
     public function call(array $arguments): array
     {
+        $arguments = Arguments::sent($arguments, $this->inputSchema());
         $limit = Arguments::integer($arguments, 'limit', 0, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
         if ($limit === 0) {
-            // A client may send `null` for an argument left unset, as the other arguments take it
-            $set = \array_filter($arguments, static fn(mixed $value): bool => $value !== null);
-            $other = \array_diff(\array_map(\strval(...), \array_keys($set)), ['limit']);
+            $other = \array_diff(\array_map(\strval(...), \array_keys($arguments)), ['limit']);
             $other === [] or throw new \InvalidArgumentException(\sprintf(
                 '`limit: 0` returns only the cursor of the latest change and takes no other argument; got `%s`.',
                 \implode('`, `', $other),
@@ -259,12 +259,12 @@ final class ListEvents implements RenamedTool
 
             return [
                 'events' => [],
-                'cursor' => Cursor::encode($this->store->id, $this->store->cursor()),
+                'cursor' => Cursor::encode(Cursor::EVENTS, $this->store->id, $this->store->cursor()),
                 'has_more' => false,
             ];
         }
 
-        $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
+        $since = Cursor::since($arguments, Cursor::EVENTS, $this->store->id, $this->store->cursor());
         $filter = $this->filters->parse($arguments);
         $newest = Arguments::choice($arguments, 'order', ['oldest', 'newest']) === 'newest';
         $text = Arguments::choice($arguments, 'include', ['summary', 'text']) === 'text';
@@ -274,7 +274,7 @@ final class ListEvents implements RenamedTool
 
         return [
             'events' => $page['events'],
-            'cursor' => Cursor::encode($this->store->id, $page['cursor']),
+            'cursor' => Cursor::encode(Cursor::EVENTS, $this->store->id, $page['cursor']),
             'has_more' => $page['has_more'],
         ];
     }

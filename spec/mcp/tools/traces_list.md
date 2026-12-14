@@ -176,7 +176,7 @@ As in [`events_list`](events_list.md#errors).
 - Its rows are those of before: `id`, `name`, `service` (of the root), `services`, `sources`, `projects`, `spans`
   (the span count), `duration_ms`, `error` (a failed span or transaction), `findings` (the count of every kind of
   finding, not only repeated queries) and `updated` as ISO 8601.
-- `search` matches one substring, as it did.
+- `search` takes words, as in `traces_list`.
 - It shares the cursor of `traces_list`: it lists a trace again when only its counts change, and `updated` is the
   time of the latest change, as `updated_timestamp`. Before the contract it did so for spans and transactions only.
 

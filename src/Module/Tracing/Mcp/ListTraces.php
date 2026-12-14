@@ -166,7 +166,7 @@ final class ListTraces implements Tool
     #[\Override]
     public function call(array $arguments): array
     {
-        $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
+        $since = Cursor::since($arguments, Cursor::TRACES, $this->store->id, $this->store->cursor());
         $limit = Arguments::integer($arguments, 'limit', 1, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
         $filter = TraceFilter::fromArguments($arguments, \microtime(true));
 
@@ -195,7 +195,7 @@ final class ListTraces implements Tool
             $traces[] = $this->describe($summary, $filter->projects);
         }
 
-        return ['traces' => $traces, 'cursor' => Cursor::encode($this->store->id, $cursor), 'has_more' => $hasMore];
+        return ['traces' => $traces, 'cursor' => Cursor::encode(Cursor::TRACES, $this->store->id, $cursor), 'has_more' => $hasMore];
     }
 
     /**

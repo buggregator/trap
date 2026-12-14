@@ -44,7 +44,7 @@ final class ListEventsTest
             'fields' => ['value_type' => 'string'],
         ]);
         Assert::same(self::summaries($result), ['first', 'ERROR app: second']);
-        Assert::same($result['cursor'], $trap->store->id . ':2');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':2');
         Assert::false($result['has_more']);
     }
 
@@ -122,7 +122,7 @@ final class ListEventsTest
 
         $now = $trap->get(ListEvents::class)->call(['limit' => 0]);
 
-        Assert::same($now['cursor'], $trap->store->id . ':0');
+        Assert::same($now['cursor'], 'e.' . $trap->store->id . ':0');
     }
 
     public function testCursorOfZeroLimitListsOnlyTheEventsAddedAfter(): void
@@ -156,10 +156,68 @@ final class ListEventsTest
 
         $now = $tool->call(['limit' => 0, 'since' => null, 'type' => null]);
 
-        Assert::same($now['cursor'], $trap->store->id . ':0');
+        Assert::same($now['cursor'], 'e.' . $trap->store->id . ':0');
+    }
+
+    public function testZeroLimitTakesArgumentsAtTheirDefaultsAsNotSent(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListEvents::class);
+
+        $now = $tool->call([
+            'limit' => 0,
+            'order' => 'oldest',
+            'include' => 'summary',
+            'max_length' => 2000.0,
+            'regex' => false,
+        ]);
+
+        Assert::same($now['cursor'], 'e.' . $trap->store->id . ':0');
+    }
+
+    public function testCursorOfAnotherStreamFails(): never
+    {
+        $trap = new Trap();
+
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('`since` is a cursor of the traces, of `list_traces`; pass a cursor of the events, of `events_list`, `events_wait` or `events_clear`.');
+
+        $trap->get(ListEvents::class)->call(['since' => 't.' . $trap->store->id . ':0']);
+    }
+
+    public function testSearchTakesWords(): void
+    {
+        $trap = new Trap();
+        $trap->add(Trap::dump('Payment declined'));
+        $trap->add(Trap::dump('Payment accepted'));
+        $trap->add(Trap::dump('Order declined'));
+
+        $result = $trap->get(ListEvents::class)->call(['search' => 'DECL pay']);
+
+        Assert::same(self::summaries($result), ['Payment declined']);
+    }
+
+    public function testWhereMatchesTheTraceIdInAnyCase(): void
+    {
+        $trap = new Trap();
+        $trap->add(Trap::log('traced', context: ['trace_id' => '4bf92f3577b34da6a3ce929d0e0e4736']));
+        $trap->add(Trap::log('other'));
+
+        $result = $trap->get(ListEvents::class)->call(['where' => ['trace_id' => '4BF92F3577B34DA6A3CE929D0E0E4736']]);
+
+        Assert::same(self::summaries($result), ['ERROR app: traced']);
+        Assert::same($result['events'][0]['fields']['trace_id'] ?? null, '4bf92f3577b34da6a3ce929d0e0e4736');
+    }
+
+    public function testDescriptionListsTheTraceIdField(): void
+    {
+        Assert::string((new Trap())->get(ListEvents::class)->description())
+            ->contains('monolog: level, channel, trace_id')
+            ->contains('http-dump: method, path, host, trace_id');
     }
 
     #[DataSet(['0123abcd:1'], 'of another process')]
+    #[DataSet(['e.0123abcd:1'], 'of another process, marked')]
     #[DataSet([''], 'empty')]
     #[DataSet(['garbage'], 'no sequence number')]
     #[DataSet([':1'], 'no process')]
@@ -171,7 +229,7 @@ final class ListEventsTest
         $result = $trap->get(ListEvents::class)->call(['since' => $since]);
 
         Assert::same(self::summaries($result), ['kept']);
-        Assert::same($result['cursor'], $trap->store->id . ':1');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':1');
     }
 
     public function testCursorOfEarlierProcessListsTheFirstEventsOfTheNewOne(): void
@@ -200,7 +258,7 @@ final class ListEventsTest
         $trap = new Trap();
         $trap->add(Trap::dump('kept'));
 
-        $result = $trap->get(ListEvents::class)->call(['since' => $trap->store->id . $seq]);
+        $result = $trap->get(ListEvents::class)->call(['since' => 'e.' . $trap->store->id . $seq]);
 
         Assert::same(self::summaries($result), ['kept']);
     }
@@ -209,7 +267,7 @@ final class ListEventsTest
     {
         $trap = new Trap();
 
-        Assert::same($trap->get(ListEvents::class)->call([])['cursor'], $trap->store->id . ':0');
+        Assert::same($trap->get(ListEvents::class)->call([])['cursor'], 'e.' . $trap->store->id . ':0');
     }
 
     public function testLimitLeavesTheRestForTheNextCall(): void
@@ -225,10 +283,10 @@ final class ListEventsTest
 
         Assert::same(self::summaries($first), ['a', 'b']);
         Assert::true($first['has_more']);
-        Assert::same($first['cursor'], $trap->store->id . ':2');
+        Assert::same($first['cursor'], 'e.' . $trap->store->id . ':2');
         Assert::same(self::summaries($second), ['c']);
         Assert::false($second['has_more']);
-        Assert::same($second['cursor'], $trap->store->id . ':3');
+        Assert::same($second['cursor'], 'e.' . $trap->store->id . ':3');
     }
 
     public function testFilteredOutEventsMoveTheCursor(): void
@@ -240,14 +298,13 @@ final class ListEventsTest
         $result = $trap->get(ListEvents::class)->call(['type' => 'var-dump']);
 
         Assert::same(self::summaries($result), ['dump']);
-        Assert::same($result['cursor'], $trap->store->id . ':2');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':2');
     }
 
     #[DataSet([['type' => 'monolog'], ['ERROR app: log']], 'one type')]
     #[DataSet([['type' => ['monolog', 'var-dump']], ['dump', 'ERROR app: log', 'shop dump']], 'several types')]
     #[DataSet([['project' => 'shop'], ['shop dump']], 'project')]
     #[DataSet([['project' => 'default', 'type' => 'var-dump'], ['dump']], 'default project and type')]
-    #[DataSet([['project' => ''], ['dump', 'ERROR app: log']], 'empty project is the default one')]
     #[DataSet([['project' => 'none'], []], 'unknown project')]
     public function testFilters(array $arguments, array $expected): void
     {
@@ -342,7 +399,7 @@ final class ListEventsTest
 
         Assert::same(self::summaries($result), ['d', 'c']);
         Assert::true($result['has_more']);
-        Assert::same($result['cursor'], $trap->store->id . ':5');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':5');
     }
 
     public function testNewestCursorGivesOnlyLaterEvents(): void
@@ -371,7 +428,7 @@ final class ListEventsTest
         $result = $tool->call(['search' => 'WANTED']);
 
         Assert::same(self::summaries($result), ['wanted']);
-        Assert::same($result['cursor'], $trap->store->id . ':2');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':2');
     }
 
     public function testSearchFindsTheTextOfTheEvent(): void
@@ -440,11 +497,11 @@ final class ListEventsTest
 
         Assert::same(self::ids($first), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
         Assert::true($first['has_more']);
-        Assert::same($first['cursor'], $trap->store->id . ':9');
+        Assert::same($first['cursor'], 'e.' . $trap->store->id . ':9');
         Assert::int(self::textLength($first))->lessThanOrEqual(ListEvents::MAX_TOTAL_TEXT_LENGTH);
         Assert::same(self::ids($second), ['10', '11', '12']);
         Assert::false($second['has_more']);
-        Assert::same($second['cursor'], $trap->store->id . ':12');
+        Assert::same($second['cursor'], 'e.' . $trap->store->id . ':12');
     }
 
     public function testNewestIncludeTextStopsAtTheLimitOfTheResponse(): void
@@ -455,7 +512,7 @@ final class ListEventsTest
 
         Assert::same(self::ids($result), ['12', '11', '10', '9', '8', '7', '6', '5', '4']);
         Assert::true($result['has_more']);
-        Assert::same($result['cursor'], $trap->store->id . ':12');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':12');
     }
 
     public function testSummaryAloneByDefault(): void

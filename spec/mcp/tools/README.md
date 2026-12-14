@@ -31,12 +31,7 @@ The specs are ahead of Trap's code in these:
 
 - An empty string in a filter argument of `logs_list` but `source`, `level`, `from` and `to` is no condition rather
   than failing.
-- Cursors carry no mark of their stream (`e.`, `t.`, `l.`): `events_list` reads a cursor of another stream as one
-  of another store, all the events, rather than failing. `events_clear` already refuses it.
-- `events_list` with `limit: 0` refuses any other argument, also one sent at its default, as `order: "oldest"`.
 
-- `search` of the event tools matches one substring, not [words](event_filter.md#search).
-- The events have no `trace_id` field for `where`.
 - `traces_list`, `traces_wait` and `trace_get` are still `list_traces` and `get_trace`, with the fields of before.
 - `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and still takes `offset`;
   `logs_wait` is missing.

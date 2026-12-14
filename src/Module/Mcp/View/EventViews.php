@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\Mcp\View;
 use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Support\Json;
 use Internal\Container\Container;
@@ -19,6 +20,12 @@ use Internal\Container\Container;
  */
 final class EventViews
 {
+    /** The field of the trace ID the web UI reads from an event, for `trace_get` and `logs_list`. */
+    public const TRACE_ID = 'trace_id';
+
+    /** The event types the web UI reads a trace ID of, into the {@see Facets::TRACE} facet. */
+    private const TRACED_TYPES = ['monolog', 'sentry', 'smtp', 'http-dump', 'profiler'];
+
     /** @var list<EventView> */
     private readonly array $views;
 
@@ -63,24 +70,11 @@ final class EventViews
      */
     public function fields(Event $event): array
     {
-        foreach ($this->views as $view) {
-            if (!$view instanceof EventFields) {
-                continue;
-            }
+        $fields = $this->viewFields($event);
+        $trace = \in_array($event->type, self::TRACED_TYPES, true) ? $event->facets[Facets::TRACE][0] ?? null : null;
+        $trace === null or $fields[self::TRACE_ID] = $trace;
 
-            try {
-                $fields = $view->fields($event);
-            } catch (\Throwable) {
-                // A payload of an unexpected shape must not fail the whole listing
-                continue;
-            }
-
-            if ($fields !== null) {
-                return \array_filter($fields, static fn(mixed $value): bool => $value !== '' && $value !== []);
-            }
-        }
-
-        return [];
+        return $fields;
     }
 
     /**
@@ -92,6 +86,10 @@ final class EventViews
         $names = [];
         foreach ($this->views as $view) {
             $view instanceof EventFields and $names += $view->fieldNames();
+        }
+
+        foreach (self::TRACED_TYPES as $type) {
+            isset($names[$type]) and $names[$type][] = self::TRACE_ID;
         }
 
         return $names;
@@ -114,5 +112,30 @@ final class EventViews
         } catch (\JsonException $e) {
             return 'The event has no text view: ' . $e->getMessage();
         }
+    }
+
+    /**
+     * @return array<non-empty-string, scalar|list<scalar>>
+     */
+    private function viewFields(Event $event): array
+    {
+        foreach ($this->views as $view) {
+            if (!$view instanceof EventFields) {
+                continue;
+            }
+
+            try {
+                $fields = $view->fields($event);
+            } catch (\Throwable) {
+                // A payload of an unexpected shape must not fail the whole listing
+                continue;
+            }
+
+            if ($fields !== null) {
+                return \array_filter($fields, static fn(mixed $value): bool => $value !== '' && $value !== []);
+            }
+        }
+
+        return [];
     }
 }

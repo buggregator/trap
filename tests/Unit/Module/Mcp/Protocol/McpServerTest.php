@@ -338,7 +338,7 @@ final class McpServerTest
 
         $text = $call('get_event', ['id' => $uuid]);
         $pinned = $call('pin_event', ['id' => $uuid]);
-        $waited = $call('wait_for_events', ['since' => $trap->store->id . ':0', 'timeout' => 0, 'count' => 1]);
+        $waited = $call('wait_for_events', ['since' => 'e.' . $trap->store->id . ':0', 'timeout' => 0, 'count' => 1]);
         $deleted = $call('delete_event', ['ids' => [$uuid]]);
         $cleared = $call('clear_events', []);
 

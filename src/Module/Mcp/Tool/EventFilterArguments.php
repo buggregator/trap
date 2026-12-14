@@ -105,10 +105,8 @@ final class EventFilterArguments
     public function parse(array $arguments, ?float $now = null): EventFilter
     {
         $time = Time::range($arguments, $now ?? \microtime(true));
-        $projects = \array_map(
-            static fn(string $project): string => $project === '' ? Event::DEFAULT_PROJECT : $project,
-            Arguments::strings($arguments, 'project'),
-        );
+        /** @var list<non-empty-string> $projects */
+        $projects = Arguments::strings($arguments, 'project', nonEmpty: true);
 
         return new EventFilter(
             views: $this->views,
@@ -185,6 +183,10 @@ final class EventFilterArguments
                 $name,
             ));
             /** @var non-empty-list<string|int|float> $values */
+            \in_array('', $values, true) and throw new \InvalidArgumentException(\sprintf(
+                '`where.%s` has an empty string, which takes nothing: match any value with `*`.',
+                $name,
+            ));
 
             $result[$name] = \array_map(self::check(...), $values);
         }
@@ -201,7 +203,7 @@ final class EventFilterArguments
      */
     private function eventTypes(array $arguments): array
     {
-        $types = Arguments::strings($arguments, 'type');
+        $types = Arguments::strings($arguments, 'type', nonEmpty: true);
         foreach ($types as $type) {
             \in_array($type, $this->types, true) or throw new \InvalidArgumentException(\sprintf(
                 'Unknown event type `%s`; known types: %s.',

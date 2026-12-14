@@ -373,7 +373,10 @@ final class SentryViewTest
             'release' => '1.2.0',
             'transaction' => 'POST /orders',
             'server_name' => 'web-1',
-            'contexts' => ['response' => ['status_code' => 500]],
+            'contexts' => [
+                'response' => ['status_code' => 500],
+                'trace' => ['trace_id' => '5B8EFFF798038103D269B633813FC60C'],
+            ],
         ]));
 
         Assert::same($fields, [
@@ -384,6 +387,7 @@ final class SentryViewTest
             'transaction' => 'POST /orders',
             'server_name' => 'web-1',
             'status' => 500,
+            'trace_id' => '5b8efff798038103d269b633813fc60c',
         ]);
         Assert::same(
             (new SentryView())->fieldNames(),

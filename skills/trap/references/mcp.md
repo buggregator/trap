@@ -14,7 +14,7 @@ with `1` and the message when the call fails.
 php <skill-dir>/scripts/mcp.php tools                  # the tool names
 php <skill-dir>/scripts/mcp.php tools events_list      # the description and argument schema of one
 php <skill-dir>/scripts/mcp.php events_list limit=0    # the cursor of now
-php <skill-dir>/scripts/mcp.php events_wait since=5f3a9c1e:12 type=monolog where.level=error
+php <skill-dir>/scripts/mcp.php events_wait since=e.5f3a9c1e:12 type=monolog where.level=error
 php <skill-dir>/scripts/mcp.php event_get uuid=0b9e4a1c-...
 echo '{"type": ["sentry", "monolog"], "from": "5m"}' | php <skill-dir>/scripts/mcp.php events_list -
 ```
@@ -65,7 +65,7 @@ answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` t
 ## Reading
 
 - Take the cursor of now with `events_list` and `{"limit": 0}`: no events, only `cursor`. `limit: 0` takes no
-  other argument.
+  other argument; one sent as `null` or at its schema default counts as not sent.
 - Read after the trigger with `events_wait` rather than `events_list`: an event reaches the buffer a moment
   after the code that sent it has finished. The wait returns at once when the events are already there. A wait
   for `count: 1` returns with the first event; once the code has finished, `events_list` with the same `since`
@@ -77,7 +77,8 @@ answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` t
 - `timed_out: true`: nothing matching arrived within `timeout`; trigger again or widen the filter. To wait past 50
   seconds, wait again with the returned cursor.
 - `include: "text"` adds the texts to a list, cut to `max_length` characters (2 000 by default).
-- Pass the returned `cursor` as `since` for the next run. A cursor of an earlier Trap process lists all the events.
+- Pass the returned `cursor` as `since` for the next run. A cursor of an earlier Trap process lists all the events;
+  one of `list_traces` (it starts with `t.`, an events cursor with `e.`) fails the call.
 - `events_clear` takes as `since` only an events cursor of this Trap process, not ahead of it; any other `since`,
   empty or of `list_traces` too, and any argument sent as `null`, fails the call and deletes nothing. Take a fresh
   cursor from `events_list` or `events_wait`, or leave `since` out to clear all the events.
@@ -94,26 +95,31 @@ answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` t
 | `project` | One or a list; events sent without a project belong to `default`                                                        |
 | `from`    | Caught at this time or later: ISO 8601 in UTC, or back from now in lower case: `30s`, `5m`, `2h`, `1d`, `1w`            |
 | `to`      | Caught at this time or earlier, in the same forms                                                                       |
-| `search`  | Text in the summary or the text of the event, in any case; `regex: true` makes it a PCRE pattern                        |
+| `search`  | Words that must all occur in the summary or text, in any order, as parts of words too; `"quoted text"` is one phrase    |
 | `where`   | Fields of the event, below                                                                                              |
 
 `from` and `to` of every tool also take a `timestamp`, Unix seconds as a JSON number, an exact moment: an event's
 own `timestamp` passed back takes that event in. A string of digits is no timestamp.
 
-| Type        | Fields                                                                                                          |
-| ----------- | --------------------------------------------------------------------------------------------------------------- |
-| `var-dump`  | `label` (the name of a named argument), `value_type`, `language`, `file`                                        |
-| `monolog`   | `level`, `channel`                                                                                              |
-| `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status` |
-| `smtp`      | `subject`, `from`, `to`, `cc`, `bcc`                                                                            |
-| `http-dump` | `method`, `path`, `host`                                                                                        |
-| `ray`       | `payload_type`, `exception`, `label`, `color`                                                                   |
-| `profiler`  | `name`, `format`                                                                                                |
-| `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file`, see [csp.md](csp.md)               |
-| `html`      | `title`, `kind` (`page` or `binary`), `format` (of binary data), see [html.md](html.md)                         |
+`search` ignores the case of Latin letters only, and `pay decl` finds `Payment declined`; `regex: true` makes the
+whole `search` one PCRE pattern instead. An empty string in `type`, `project`, `search` or a `where` value fails the
+call: leave the argument out to take any.
+
+| Type        | Fields                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `var-dump`  | `label` (the name of a named argument), `value_type`, `language`, `file`                                                    |
+| `monolog`   | `level`, `channel`, `trace_id`                                                                                              |
+| `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status`, `trace_id` |
+| `smtp`      | `subject`, `from`, `to`, `cc`, `bcc`, `trace_id`                                                                            |
+| `http-dump` | `method`, `path`, `host`, `trace_id`                                                                                        |
+| `ray`       | `payload_type`, `exception`, `label`, `color`                                                                               |
+| `profiler`  | `name`, `format`, `trace_id`                                                                                                |
+| `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file`, see [csp.md](csp.md)                           |
+| `html`      | `title`, `kind` (`page` or `binary`), `format` (of binary data), see [html.md](html.md)                                     |
 
 A `where` string matches the whole value in any case, with `*` for any characters; a list matches any of its
-values. A field no type has fails the call. An `xdebug-trace` has no fields: `search` finds it by its URL or name.
+values. A field no type has fails the call. `trace_id` ties an event to a trace for `get_trace` and `logs_list`.
+An `xdebug-trace` has no fields: `search` finds it by its URL or name.
 A mail with an invite or another version of its body has no field for it: `{"type": "smtp", "search": "invite"}`
 finds it by its summary, see [integrations.md](integrations.md#mail).
 

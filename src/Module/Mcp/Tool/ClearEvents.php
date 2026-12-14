@@ -139,7 +139,7 @@ final class ClearEvents implements RenamedTool
 
         // Unlike a listing, a cursor read as "everything" would delete every event
         $since = \array_key_exists('since', $arguments)
-            ? Cursor::exact($arguments['since'], $this->store->id, $this->store->cursor())
+            ? Cursor::exact($arguments['since'], Cursor::EVENTS, $this->store->id, $this->store->cursor())
                 ?? throw new \InvalidArgumentException(
                     '`since` must be a `cursor` of this run of Trap, returned by `events_list`, `events_wait` or '
                     . '`events_clear`: take a fresh one from `events_list` or `events_wait`, or leave `since` out '
@@ -187,7 +187,7 @@ final class ClearEvents implements RenamedTool
             ...$result,
             'incomplete' => true,
             // The records of the snapshot before the unchecked one are all checked
-            'cursor' => Cursor::encode($this->store->id, $unchecked->seq - 1),
+            'cursor' => Cursor::encode(Cursor::EVENTS, $this->store->id, $unchecked->seq - 1),
         ];
     }
 }
