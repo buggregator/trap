@@ -26,7 +26,7 @@ Schemas: [input](../schemas/event_pin.input.json), [output](../schemas/event_pin
 ## Errors
 
 - No event of the `uuid`: a result with `isError: true` that tells to call `events_list` for the current UUIDs.
-- No `uuid`, an empty one, a `pinned` that is no boolean: JSON-RPC error `-32602`.
+- No `uuid`, an empty one, a `pinned` that is no boolean: an [argument error](../conventions.md#errors).
 
 ## Annotations
 

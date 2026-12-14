@@ -77,8 +77,7 @@ The output of [`events_list`](events_list.md#output) with the same `since`, filt
 
 ## Errors
 
-As in [`events_list`](events_list.md#errors); `count` and `timeout` out of their ranges fail with JSON-RPC error
-`-32602` too.
+As in [`events_list`](events_list.md#errors); `count` and `timeout` out of their ranges are argument errors too.
 
 ## Annotations
 

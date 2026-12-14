@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://buggregator.dev/spec/mcp/0/event_get.output.json",
-    "title": "event_get output, format: payload",
+    "title": "event_get output, format: payload; not declared as `outputSchema`, as the tool also returns text",
     "description": "`format: text` returns text in `content` and no structured output.",
     "type": "object",
     "properties": {

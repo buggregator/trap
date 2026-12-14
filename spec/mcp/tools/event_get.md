@@ -17,7 +17,8 @@ Schemas: [input](../schemas/event_get.input.json), [output](../schemas/event_get
 
 ## `format: text`
 
-One text item in `content`, no `structuredContent`:
+One text item in `content`, no `structuredContent`. So the tool declares no `outputSchema`; see
+[Structured output](../conventions.md#structured-output). The text holds:
 
 1. The header line: the type, the UUID, the time in ISO 8601 UTC, the project; then `updated in place by replace key
    …`, `sticky` and `pinned` when they hold. Line breaks, other control characters and backticks of the key are
@@ -93,7 +94,7 @@ A payload whose JSON is larger than 1 MiB is left out: the result has the other 
 - No event of the `uuid`: deleted, pushed out by newer events, or mistyped: a result with `isError: true` that tells
   to call `events_list` for the current UUIDs.
 - No `uuid`, an unknown `format`, `max_length` below 100 or with `format: payload`, an argument the tool does not
-  take: JSON-RPC error `-32602`.
+  take: an [argument error](../conventions.md#errors).
 
 ## Annotations
 

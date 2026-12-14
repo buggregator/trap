@@ -24,19 +24,68 @@ frontend:
 
 A tool adds fields of its own to these, such as `summary`; a field means the same in every tool.
 
+A trace, a span and a log line take their field names from the web UI the same way: from the payloads of
+`/api/traces` and `/api/logs` of the frontend both servers serve. Three rules of this page win over the web UI:
+
+- a [time](#time) is a number, named `timestamp` or `<what>_timestamp`, as `received_at` becomes `timestamp`;
+- the ID of an event is `uuid` wherever it shows, as the `id` of a related error of a trace. A log line keeps its
+  own `id`, which for a Monolog record equals the `uuid` of its event;
+- a field the contract gives another meaning than the web UI gets another name. Where the two servers already
+  mean different things by one name, the contract picks one meaning and keeps the name: `related_log_count` and
+  `error_logs` count every log source, as Server 2.21 counts the first and Trap the second.
+
+An empty map is `null` where the web UI gets `null` for it, as `attributes` of a span or a log line.
+
 ## Time
 
-- A time in an output is `timestamp`: Unix seconds as a number, with the microseconds as its fraction, as
-  `1765104642.033412`. There is no ISO 8601 copy of it.
-- A time in an argument, as `from` and `to`, takes a `timestamp` as well as the forms the argument describes.
-  An event's own `timestamp` passed back as `from` or `to` takes that event in.
+- A time in an output is a number: Unix seconds, with the microseconds as its fraction, as `1765104642.033412`.
+  There is no ISO 8601 copy of it, even where the web UI gets ISO 8601, as `received_at` of a trace.
+- The main time of an item is `timestamp`: when an event was caught, a log line made, a trace started. Another time
+  of the same item is `<what>_timestamp`, as `end_timestamp` or `updated_timestamp`.
+- A time a sender left out, or sent out of the years 1970 to 9999, is `null`, where the tool says it may be.
+- A time in an argument, as `from` and `to`, takes a number as well as the forms the argument describes. An item's
+  own time that the filter matches, passed back as `from` or `to`, takes that item in: the `timestamp` of an event
+  or a log line, the `updated_timestamp` of a trace.
+
+## Trace IDs
+
+A trace ID, of an argument or a filter, matches in any case: a trace ID copied in capitals from a log finds the
+trace and its log lines. Trace IDs are hexadecimal, so case tells nothing apart.
+
+## Reading a stream
+
+Events, traces and log lines come as streams a client reads on, and every `*_list` tool of them reads alike:
+
+- `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. The returned
+  `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
+- `limit: 0` returns no items, only the cursor of the latest change: the point a client takes before it runs the
+  code it watches.
+- `order: oldest` pages through the items in the order they changed; `order: newest` returns the latest `limit` of
+  them, newest first. `has_more` tells that matching items were left out. A tool MAY sort `newest` by a time of
+  the item rather than by its change, and then says so, as `logs_list`.
+- Each stream has a `*_wait` tool: it returns once items changed after `since` match the filter of its `*_list`
+  tool, or when its `timeout` runs out. A client waits on, with the returned cursor, instead of polling.
+- A tool MAY page by `offset` too, where a server had it before the contract, as `logs_list`.
+- A `*_list` tool MAY stop checking items after a time limit, as [`events_list`](tools/events_list.md#time-limit)
+  does: it returns the matching items found so far with `has_more: true`, and with `order: oldest` the `cursor` goes
+  on from the first item left unchecked.
 
 ## Structured output
 
 - A tool that returns an object declares its `outputSchema` and sends the object as `structuredContent`.
+- A tool whose `format` argument picks between text and an object, as `event_get` and `trace_get`, declares no
+  `outputSchema`: MCP requires `structuredContent` from a tool that declares one, and its text has none. It sends the
+  object as `structuredContent` all the same, and its `*.output.json` here describes that object.
 - `content` does not repeat the object as JSON text by default: a client of the contract reads `structuredContent`.
-  A server MAY offer a switch for older clients that read only `content`; with it on, `content` starts with a text
-  item of the object as JSON. Trap: `TRAP_MCP_CONTENT_JSON=1`.
+  This departs from the SHOULD of MCP to send that copy, on purpose: it doubles every result in the context of an
+  agent whose host passes both. A server MAY offer a switch for older clients that read only `content`; with it on,
+  `content` starts with a text item of the object as JSON. Trap: `TRAP_MCP_CONTENT_JSON=1`. A server on the MCP Go
+  SDK sets `Content` to an empty, non-nil list, or the SDK adds the copy itself.
+- The `inputSchema` and `outputSchema` a server sends are whole: no `$ref` to another document. The schemas here
+  refer to each other to be read once; a server inlines them. MCP SDKs resolve a schema without a loader, and a
+  reference they cannot follow fails the tool list. To inline, put each referred definition in place of its `$ref`,
+  or move all of them to the `$defs` of the root and point the `$ref`s there; a `#/...` pointer of a file pasted
+  deeper no longer finds its target. Drop `$id` and `$schema` of the files pasted in.
 - `content` still carries what is no copy of the object: the text of a tool that returns text, and the
   [links to assets](#assets).
 - A tool that returns text sends it as one text item of `content`, without `structuredContent`.
@@ -74,23 +123,42 @@ and tells so in a field named `<part>_omitted`:
 ```
 
 - The omitted part is absent, not null: a client checks for the part itself.
-- `reason` is one of the values the tool lists; `size` and `limit` are in bytes of the encoded JSON.
+- `reason` is one of the values the tool lists, and the other fields are those of the reason:
+  - `too_large`: `size` and `limit`, in bytes of the encoded JSON;
+  - `too_many`: `count` and `limit`, in items, as `spans_omitted` of `trace_get`; the first `limit` items are
+    returned.
 
 ## Arguments
 
 - An argument a tool does not declare fails the call with the list of the arguments it takes, and nothing runs.
   Ignored, a misspelt filter would widen the call.
-- A condition that takes nothing, as an empty list, fails the call rather than being left out.
+- A server MAY declare arguments of its own beyond those of the contract, as the filters Server 2.21 had: a client
+  of the contract does not send them, and an agent sees them in `tools/list`. They narrow the call only.
+- A condition that takes nothing, as an empty list, fails the call rather than being left out. A tool MAY take an
+  empty string as no condition, where a server took it so before the contract, and for the other strings of the
+  same filter so that they read alike; its page says for which arguments, as `logs_list`, `traces_list` and
+  `trace_get`.
+- An argument sent with the default its schema declares, or as `null`, means the same as one left out: a server MAY
+  fill in the defaults before the tool runs, as the MCP Go SDK does. A rule that an argument must not be sent, as
+  with `limit: 0`, holds for an argument other than its default. A server whose SDK checks the arguments against
+  the schema first MAY refuse a `null` as an argument error; a client leaves an argument out rather than sending
+  `null`.
 
 ## Errors
 
-| Case                                                     | Answer                                          |
-| -------------------------------------------------------- | ----------------------------------------------- |
-| Unknown tool, a missing or malformed argument            | JSON-RPC error `-32602` (invalid params)        |
-| The tool ran and failed: no such event, a filter's limit | A result with `isError: true` and the reason    |
-| Unknown resource                                         | JSON-RPC error `-32002`                         |
+| Case                                                                | Answer                                       |
+| ------------------------------------------------------------------- | -------------------------------------------- |
+| Unknown tool                                                        | JSON-RPC error `-32602` (invalid params)     |
+| A missing or malformed argument, an argument the tool does not take | A result with `isError: true` and the reason |
+| The tool ran and failed: no such event, a filter's limit            | A result with `isError: true` and the reason |
+| Unknown resource                                                    | JSON-RPC error `-32002`                      |
 
-The message of an error says what to do next when there is something to do, as which tool gives the current IDs.
+- An argument error is a result with `isError`, as MCP 2025-11-25 has input validation errors: the model sees the
+  reason and fixes its call, where a host may hide a protocol error from it.
+- A server whose SDK checks the arguments against the schema before the tool runs, as the MCP Go SDK does, MAY
+  answer such an error with `-32602`. A client takes either as a failed call.
+- The message of an error says what to do next when there is something to do, as which tool gives the current IDs.
+- Where a tool page says a case "fails the call", it is an argument error unless it names `-32602`.
 
 ## Renamed tools
 
@@ -98,9 +166,14 @@ A tool renamed by the contract keeps its old name as a route to the same handler
 of the server:
 
 - The old name is not listed by `tools/list`: an agent sees the new tools only. It is callable: code written for it
-  goes on working.
+  goes on working; code that read the JSON copy in `content` needs the switch of
+  [Structured output](#structured-output) on.
 - The old route takes the old arguments and returns the old output, whatever the new tool changed. Its errors name
   the old arguments too: a caller that retried with a new name would be refused.
+- What the contract changes for every tool changes for an old route too: the JSON copy in `content` only on the
+  switch of [Structured output](#structured-output). An old argument takes the
+  new forms of its value as well, as a number for `from` and `to`, and `limit: 0`. The page of each tool lists the
+  rest.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`. A server SHOULD log the
   first call of each old name in a run.
 - Once removed, a call of the old name gets an error that names the new one, not an unknown tool.

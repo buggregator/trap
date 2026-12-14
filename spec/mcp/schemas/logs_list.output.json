@@ -1,0 +1,54 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/logs_list.output.json",
+    "title": "logs_list output",
+    "$defs": {
+        "line": {
+            "type": "object",
+            "properties": {
+                "source": {"enum": ["monolog", "sentry", "otel"]},
+                "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The ID of the line; of a Monolog record, the `uuid` of its event."
+                },
+                "level": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "`trace`, `debug`, `info`, `warn`, `error` or `fatal`; else the level as sent, in lower case."
+                },
+                "level_name": {"type": "string", "description": "The level as sent."},
+                "body": {"type": "string", "description": "The message."},
+                "channel": {"type": ["string", "null"]},
+                "service_name": {"type": ["string", "null"]},
+                "trace_id": {"type": ["string", "null"]},
+                "span_id": {"type": ["string", "null"]},
+                "timestamp": {"$ref": "traces_list.output.json#/$defs/time", "description": "When the line was made."},
+                "project": {"type": "string", "minLength": 1},
+                "attributes": {
+                    "type": ["object", "null"],
+                    "description": "`{\"context\", \"extra\"}` of a Monolog record, each as sent; the attributes of a log, null when none."
+                }
+            },
+            "required": [
+                "source", "id", "level", "level_name", "body", "channel", "service_name", "trace_id", "span_id",
+                "timestamp", "project", "attributes"
+            ]
+        }
+    },
+    "type": "object",
+    "properties": {
+        "logs": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+        "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All the lines of the stream that match the filter, whatever `since`, `order`, `limit` and `offset`; a lower bound when the time limit ended the call."
+        },
+        "cursor": {"type": "string", "minLength": 1, "description": "The `since` of the next call."},
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching lines come past `offset` + `limit`, or were left unchecked by the time limit; the lines `offset` skipped do not count."
+        }
+    },
+    "required": ["logs", "total", "cursor", "has_more"]
+}

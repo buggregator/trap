@@ -1,0 +1,41 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/traces_wait.input.json",
+    "title": "traces_wait input",
+    "type": "object",
+    "allOf": [{"$ref": "trace_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The `cursor` to wait from: the traces changed after it count, the ones before the call too. Only the traces changed after the call starts when omitted or empty."
+        },
+        "trace_id": true,
+        "project": true,
+        "source": true,
+        "has_errors": true,
+        "n_plus_one": true,
+        "service": true,
+        "name": true,
+        "min_duration_ms": true,
+        "from": true,
+        "to": true,
+        "window": true,
+        "search": true,
+        "regex": true,
+        "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 1,
+            "description": "The number of matching traces to wait for; the most traces to return."
+        },
+        "timeout": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 30,
+            "description": "Seconds to wait at most."
+        }
+    },
+    "unevaluatedProperties": false
+}

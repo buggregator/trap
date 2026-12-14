@@ -62,8 +62,9 @@ checks no events. A client takes it before it runs the code it watches, then rea
 2. The client runs the code.
 3. `events_wait` with `{"since": "5f3a9c1e:12", "type": "smtp"}`, or `events_list` with the same `since`.
 
-`limit: 0` takes no other argument: a filter, `since` or `include` with it fails the call with `-32602`, as it would
-change nothing. An argument sent as `null` counts as not sent.
+`limit: 0` takes no other argument: a filter, `since` or `include` with it is an argument error, as it would
+change nothing. An argument sent as `null`, or as its default, counts as not sent; see
+[Arguments](../conventions.md#arguments).
 
 ## Order
 
@@ -92,8 +93,8 @@ Trap stops after 5 seconds.
 ## Errors
 
 A malformed argument, an argument the tool doesn't take, a [condition that takes nothing](event_filter.md#conditions-that-take-nothing)
-and `limit: 0` with another argument fail with JSON-RPC error `-32602`. A filter that fails while it runs, as a
-pattern that hits a PCRE limit, is a result with `isError: true`.
+and `limit: 0` with another argument are [argument errors](../conventions.md#errors). A filter that fails while it
+runs, as a pattern that hits a PCRE limit, is a result with `isError: true` too.
 
 ## Annotations
 
@@ -107,5 +108,5 @@ pattern that hits a PCRE limit, is a result with `isError: true`.
 - Its events have `id` for `uuid` and `time` for `timestamp`: ISO 8601 with milliseconds and the offset, as
   `2026-12-07T10:10:42.033+00:00`; `pinned: true` and `sticky: true` only when they hold, without `is_pinned` and
   `is_sticky`.
-- The Server's `events_list` has no old route: its name is the new one. Its clients get an object with `events`
-  instead of a bare list, `summary` and `fields` in each event, and `cursor` and `has_more`.
+- The Server's `events_list` has no old route: its name is the new one. [migration.md](../migration.md#events_list)
+  lists what changes for its clients.

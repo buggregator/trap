@@ -1,0 +1,43 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/logs_list.input.json",
+    "title": "logs_list input",
+    "type": "object",
+    "allOf": [{"$ref": "log_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The opaque `cursor` of a previous call: only the lines added after it. All the lines when omitted or empty, and for a cursor of another run of the server."
+        },
+        "source": true,
+        "level": true,
+        "channel": true,
+        "service": true,
+        "trace_id": true,
+        "span_id": true,
+        "project": true,
+        "from": true,
+        "to": true,
+        "window": true,
+        "search": true,
+        "regex": true,
+        "order": {
+            "enum": ["newest", "oldest"],
+            "description": "`newest`: the latest `limit` lines by their time, newest first. `oldest`: the lines in the order they were added, to page with `cursor`. When left out: `oldest` with `since`, else `newest`. No schema default, as it depends on `since`."
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "default": 50,
+            "description": "The most lines to return. `0` returns only the cursor of the latest line added."
+        },
+        "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "`order: newest` without `since` only: how many of the newest matching lines to skip."
+        }
+    },
+    "unevaluatedProperties": false
+}

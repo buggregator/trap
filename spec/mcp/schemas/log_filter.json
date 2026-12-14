@@ -1,0 +1,67 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/log_filter.json",
+    "title": "The log filter of logs_list and logs_wait",
+    "description": "An empty string in `source`, `level`, `channel`, `service`, `trace_id`, `span_id`, `project` or `search` is no condition, as in Server 2.21; Trap 1.29 took it so but for `source` and `level`.",
+    "$defs": {
+        "level": {"enum": ["trace", "debug", "info", "warn", "error", "fatal"]}
+    },
+    "type": "object",
+    "properties": {
+        "source": {
+            "anyOf": [
+                {"type": "string", "description": "One source, or a comma list of them; empty for no condition."},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ],
+            "description": "Only the lines of these sources: `monolog`, `sentry`, `otel`, in any case; another value fails the call."
+        },
+        "level": {
+            "anyOf": [
+                {"type": "string", "description": "One level, or a comma list of them; empty for no condition."},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ],
+            "description": "Only the lines of these levels: `trace`, `debug`, `info`, `warn`, `error`, `fatal`, in any case; another value fails the call."
+        },
+        "channel": {
+            "type": "string",
+            "description": "Only the Monolog records of this channel, as sent."
+        },
+        "service": {
+            "type": "string",
+            "description": "Only the Sentry and OpenTelemetry logs of this service, as sent."
+        },
+        "trace_id": {
+            "type": "string",
+            "description": "Only the lines of this trace."
+        },
+        "span_id": {
+            "type": "string",
+            "description": "Only the lines of this span; Monolog records have none."
+        },
+        "project": {
+            "anyOf": [
+                {"type": "string"},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ],
+            "description": "Only the lines of this project or of any of these."
+        },
+        "from": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the lines made at this time or later."
+        },
+        "to": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the lines made at this time or earlier."
+        },
+        "window": {"$ref": "trace_filter.json#/$defs/window"},
+        "search": {
+            "type": "string",
+            "description": "Words that must all occur in the message or in a string or number value of `attributes`; `\"quoted text\"` is one phrase."
+        },
+        "regex": {
+            "type": "boolean",
+            "default": false,
+            "description": "`true` makes `search` a PCRE pattern without delimiters, matched in any case."
+        }
+    }
+}

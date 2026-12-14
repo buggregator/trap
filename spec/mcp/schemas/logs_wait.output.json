@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/logs_wait.output.json",
+    "title": "logs_wait output",
+    "type": "object",
+    "properties": {
+        "logs": {"type": "array", "items": {"$ref": "logs_list.output.json#/$defs/line"}},
+        "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All the lines of the stream that match the filter, whatever `since` and `count`."
+        },
+        "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `since` of the next wait or `logs_list` call."
+        },
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching lines were left out: past `count` or past the time limit."
+        },
+        "timed_out": {
+            "type": "boolean",
+            "description": "The time ran out before the output held `count` lines; `logs` has those that arrived."
+        }
+    },
+    "required": ["logs", "total", "cursor", "has_more", "timed_out"]
+}

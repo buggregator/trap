@@ -1,0 +1,75 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/trace_filter.json",
+    "title": "The trace filter of traces_list and traces_wait",
+    "description": "An empty string in `trace_id`, `project`, `service`, `name` or `search` is no condition, as in Server 2.21.",
+    "$defs": {
+        "strings": {
+            "anyOf": [
+                {"type": "string"},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ]
+        },
+        "window": {
+            "type": "string",
+            "deprecated": true,
+            "description": "As `from` with a duration, for the clients of Server 2.21, read as Server 2.21 reads it: trimmed of spaces, a Go duration as `90m` or `1h30m`, or days alone as `2d`. Empty, `all`, `0` or a duration of zero or below: no window. A value that does not parse fails the call, and so does `window` with `from` or `to`."
+        }
+    },
+    "type": "object",
+    "properties": {
+        "trace_id": {
+            "$ref": "#/$defs/strings",
+            "description": "Only these traces."
+        },
+        "project": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the part of each trace sent to this project or to any of these."
+        },
+        "source": {
+            "enum": ["sentry", "otel"],
+            "description": "Only the traces with a part sent by a Sentry SDK or over OTLP."
+        },
+        "has_errors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the traces whose `error_count` is above 0."
+        },
+        "n_plus_one": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the traces with a group of repeated queries."
+        },
+        "service": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the traces with a part of this service or of any of these; in any case, `*` for any characters."
+        },
+        "name": {
+            "type": "string",
+            "description": "Only the traces whose `transaction_name` matches this, in any case, `*` for any characters."
+        },
+        "min_duration_ms": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Only the traces that last this many milliseconds or longer."
+        },
+        "from": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the traces last changed at this time or later."
+        },
+        "to": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the traces last changed at this time or earlier."
+        },
+        "window": {"$ref": "#/$defs/window"},
+        "search": {
+            "type": "string",
+            "description": "Words that must all occur in the spans of a trace: names, status messages, attributes, events, resource attributes."
+        },
+        "regex": {
+            "type": "boolean",
+            "default": false,
+            "description": "`true` makes `search` a PCRE pattern without delimiters, matched in any case."
+        }
+    }
+}

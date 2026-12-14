@@ -31,7 +31,7 @@ Exactly one of the two is given.
 
 - None of the UUIDs is of a stored event: a result with `isError: true` that tells to call `events_list` for the
   current UUIDs. Nothing is deleted.
-- Both `uuid` and `uuids`, or neither, an empty string, an empty list or more than 200 UUIDs: JSON-RPC error `-32602`.
+- Both `uuid` and `uuids`, or neither, an empty string, an empty list or more than 200 UUIDs: an [argument error](../conventions.md#errors).
 
 ## Annotations
 
@@ -44,4 +44,5 @@ deletes nothing more: it fails, as its UUIDs are unknown then.
 `uuid` and `ids` for `uuids`, and returns the same output.
 
 The Server's `event_delete` has no old route: its name is the new one, and `uuid` stays. Its clients get an object
-instead of the text `Event <uuid> deleted`.
+instead of the text `Event <uuid> deleted`, and a UUID of no stored event now fails the call, where Server 2.21
+answered that it was deleted.

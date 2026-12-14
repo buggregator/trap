@@ -46,7 +46,7 @@
         "search": {
             "type": "string",
             "minLength": 1,
-            "description": "Only the events whose summary or text contains this, in any case."
+            "description": "Words that must all occur, in any order and case, in the summary or text of an event; `\"quoted text\"` is one phrase."
         },
         "regex": {
             "type": "boolean",

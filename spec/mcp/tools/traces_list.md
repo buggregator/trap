@@ -1,0 +1,152 @@
+# `traces_list`
+
+Lists the traces changed after a cursor that match a filter, one row per trace, and returns the cursor to read the
+next ones from. A trace holds the Sentry transactions and spans and the OpenTelemetry spans of one trace ID.
+
+Before the contract: `list_traces` in Trap; `sentry_traces_list` in Server, renamed `traces_list` in Server 2.21.
+Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_list.output.json).
+
+## Arguments
+
+| Argument          | Type                         | Default  | Meaning                                                         |
+| ----------------- | ---------------------------- | -------- | --------------------------------------------------------------- |
+| `since`           | string                       |          | The `cursor` of a previous call: the traces changed after it    |
+| `trace_id`        | string or list               |          | Only these traces                                               |
+| `project`         | string or list               |          | Only the part of each trace sent to these projects              |
+| `source`          | `sentry` or `otel`           |          | Only the traces with a part from this source                    |
+| `has_errors`      | boolean                      | `false`  | Only the traces with an error; see [Errors](#errors-of-a-trace) |
+| `n_plus_one`      | boolean                      | `false`  | Only the traces with a repeated query                           |
+| `service`         | string or list               |          | Only the traces with a part of these services                   |
+| `name`            | string                       |          | Only the traces whose `transaction_name` matches                |
+| `min_duration_ms` | number                       |          | Only the traces that last this long or longer                   |
+| `from`, `to`      | [time](event_filter.md#time) |          | Only the traces last changed in this span of time               |
+| `window`          | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                          |
+| `search`          | string                       |          | [Words](event_filter.md#search) the spans of a trace hold       |
+| `regex`           | boolean                      | `false`  | `search` is a PCRE pattern                                      |
+| `order`           | `oldest` or `newest`         | `oldest` | As in [Reading a stream](../conventions.md#reading-a-stream)    |
+| `limit`           | integer, 0 to 100            | 20       | The most traces; `0`: the cursor of now                         |
+
+- `project` narrows the trace too: a row sums up only the part of the trace sent to those projects.
+- `service` and `name` match the whole value in any case, with `*` for any characters: `GET /api/*`. `service`
+  matches any service of the trace; `*` takes a trace without services too.
+- `search` looks through the names of the spans (a Sentry span is named `op: description`), their status messages,
+  attributes and events, such as an exception with its message, and the attributes of OpenTelemetry resources.
+- `min_duration_ms` compares `duration_ms` of the row, the whole trace; a trace of unknown duration does not match.
+- `window` is for the clients of Server 2.21, which took the period so, and reads as Server 2.21 read it: trimmed
+  of spaces, a Go duration, as `90m` or `1h30m`, or days alone, as `2d`. Empty, `all`, `0` or a duration of zero or
+  below is no window. A value that does not parse fails the call, and so does `window` with `from` or `to`.
+- An empty string in `trace_id`, `project`, `service`, `name` or `search` is no condition, as `project` and `name`
+  were in Server 2.21; the others take it so to read alike. `regex: true` without a `search`, or with an empty one,
+  fails the call.
+- A condition that takes nothing, as an empty list, fails the call, as in
+  [the event filter](event_filter.md#conditions-that-take-nothing). `limit: 0` takes no other argument, but one at its
+  default; see [Arguments](../conventions.md#arguments).
+
+## Output
+
+```json
+{
+    "traces": [
+        {
+            "trace_id": "5b8efff798038103d269b633813fc60c",
+            "transaction_id": "a1f0c3...",
+            "transaction_name": "POST /checkout",
+            "op": "http.server",
+            "status": "error",
+            "root_status": "ok",
+            "timestamp": 1765102242.033412,
+            "updated_timestamp": 1765102243.512001,
+            "duration_ms": 412.5,
+            "services": ["shop", "payments"],
+            "sources": ["sentry", "otel"],
+            "projects": ["default"],
+            "span_count": 37,
+            "error_count": 2,
+            "failed_spans": 1,
+            "exceptions": 1,
+            "error_logs": 0,
+            "n_plus_one_count": 1
+        }
+    ],
+    "cursor": "9a1b2c3d:118",
+    "has_more": false
+}
+```
+
+| Field               | Type           | Meaning                                                                                              |
+| ------------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `trace_id`          | string         | The ID to pass to `trace_get`                                                                        |
+| `transaction_id`    | string or null | The root transaction; null while none has arrived                                                    |
+| `transaction_name`  | string or null | The name of the root; see [The root](#the-root)                                                      |
+| `op`                | string or null | The operation of the root, as `http.server`                                                          |
+| `status`            | string         | Of the whole trace: `error` when `error_count` is above 0, else `root_status`, `ok` when it is empty |
+| `root_status`       | string         | The status of the root as sent; empty when it sent none                                              |
+| `timestamp`         | number or null | When the root started                                                                                |
+| `updated_timestamp` | number         | The time of the latest change of the trace; see [The cursor](#the-cursor)                            |
+| `duration_ms`       | number or null | From the earliest start to the latest end of any span, work after the root ends included             |
+| `services`          | list           | The services of the trace, in the order they started                                                 |
+| `sources`           | list           | `sentry`, `otel`: Sentry first                                                                       |
+| `projects`          | list           | The projects the parts of the trace were sent to                                                     |
+| `span_count`        | integer        | The spans and transactions                                                                           |
+| `error_count`       | integer        | `failed_spans` + `exceptions` + `error_logs`                                                         |
+| `failed_spans`      | integer        | The spans and transactions of a failure status                                                       |
+| `exceptions`        | integer        | The Sentry errors of the trace                                                                       |
+| `error_logs`        | integer        | The log lines of the trace of the level `error` or `fatal`, of every source                          |
+| `n_plus_one_count`  | integer        | The groups of repeated queries `trace_get` lists in `n_plus_one`                                     |
+
+`status`, `root_status` and the counts are those of the trace list of the web UI 1.48, `error_logs` of every log
+source, as Trap's web UI counts it; Server 2.21 left the Monolog records out.
+
+### The root
+
+The root is a transaction of the trace: a Sentry transaction, or the entry span of an OpenTelemetry service. Of
+several, a transaction without a parent goes before one with a parent, as an entry span continuing a remote call;
+then the earlier start, a known one before an unknown one; then the lower ID. `transaction_id`, `transaction_name`,
+`op`, `root_status` and `timestamp` are those of the root.
+
+While no transaction has arrived, the root is a span: the earliest span without a parent, and, when every span has
+one, the earliest span whose parent has not arrived. Then `transaction_id` is null, and `transaction_name`, `op`,
+`root_status` and `timestamp` are the name, the operation, the status as sent and the start of that span.
+
+### Errors of a trace
+
+A span fails with an OpenTelemetry status of `ERROR`, or a Sentry status of `internal_error`, `unknown_error` or
+`error`. `has_errors: true` keeps the traces whose `error_count` is above 0: a failed span, a Sentry error of the
+trace, or an error log line of it.
+
+## The cursor
+
+A trace changes when a span or a transaction of it arrives, and when its counts change: a Sentry error or an error
+or fatal log line of it arriving; other log lines change nothing of the row, nor the trace: so `has_errors: true` with `since`, and `traces_wait` with it, see a trace whose error came after its spans.
+A changed trace is listed again, once, at its latest change, and `updated_timestamp` is the time of that change.
+The rest is as in [`events_list`](events_list.md#the-cursor), and so is the
+[time limit](events_list.md#time-limit), which a long `search` may reach.
+
+## Errors
+
+As in [`events_list`](events_list.md#errors).
+
+## Annotations
+
+`readOnlyHint: true`, `openWorldHint: false`.
+
+## The old route
+
+`list_traces` in Trap is a [renamed tool](../conventions.md#renamed-tools) of `traces_list`:
+
+- It takes its arguments of before, `regex` among them, and `errors_only` where `has_errors` is now; no `window`,
+  `trace_id`, `n_plus_one` or
+  `order`. Their values take the new forms too: a number for `from` and `to`, and `limit: 0`.
+- `errors_only` keeps the traces with a failed span or transaction, as before: unlike `has_errors`, not those with
+  only a Sentry error or an error log line.
+- Its rows are those of before: `id`, `name`, `service` (of the root), `services`, `sources`, `projects`, `spans`
+  (the span count), `duration_ms`, `error` (a failed span or transaction), `findings` (the count of every kind of
+  finding, not only repeated queries) and `updated` as ISO 8601.
+- `search` matches one substring, as it did.
+- It shares the cursor of `traces_list`: it lists a trace again when only its counts change, and `updated` is the
+  time of the latest change, as `updated_timestamp`. Before the contract it did so for spans and transactions only.
+
+## For the clients of Server 2.21
+
+Server 2.21 has `traces_list` under this name already, so following the contract changes it in place:
+[migration.md](../migration.md#traces_list) lists every change. `sentry_traces_list` becomes its old route.

@@ -1,0 +1,23 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/traces_wait.output.json",
+    "title": "traces_wait output",
+    "type": "object",
+    "properties": {
+        "traces": {"type": "array", "items": {"$ref": "traces_list.output.json#/$defs/trace"}},
+        "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `since` of the next wait or `traces_list` call."
+        },
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching traces were left out: past `count` or past the time limit."
+        },
+        "timed_out": {
+            "type": "boolean",
+            "description": "The time ran out before the output held `count` traces; `traces` has those that changed."
+        }
+    },
+    "required": ["traces", "cursor", "has_more", "timed_out"]
+}

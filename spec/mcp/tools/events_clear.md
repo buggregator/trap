@@ -50,7 +50,8 @@ limit, deletes nothing.
 ## Errors
 
 A malformed `since`, a malformed argument, an argument the tool doesn't take and a
-[condition that takes nothing](event_filter.md#conditions-that-take-nothing) fail with JSON-RPC error `-32602`, and
+[condition that takes nothing](event_filter.md#conditions-that-take-nothing) are
+[argument errors](../conventions.md#errors), and
 nothing is deleted.
 
 ## Annotations

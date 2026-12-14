@@ -1,0 +1,135 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/trace_get.output.json",
+    "title": "trace_get output, format: spans; not declared as `outputSchema`, as the tool also returns text",
+    "description": "`format: text` returns text in `content` and no structured output.",
+    "$defs": {
+        "time": {"$ref": "traces_list.output.json#/$defs/time"},
+        "count": {"type": "integer", "minimum": 0},
+        "ms": {"type": ["number", "null"], "minimum": 0},
+        "source": {"enum": ["sentry", "otel"]},
+        "span": {
+            "type": "object",
+            "properties": {
+                "span_id": {"type": "string", "minLength": 1},
+                "parent_span_id": {"type": ["string", "null"]},
+                "op": {"type": ["string", "null"]},
+                "description": {"type": ["string", "null"]},
+                "status": {"type": ["string", "null"], "description": "As sent."},
+                "start_offset_ms": {
+                    "type": ["number", "null"],
+                    "description": "From `transaction.timestamp`; while `transaction` or its `timestamp` is null, from the earliest known start of any span. Negative for a span that started before the root transaction; null for an unknown start."
+                },
+                "duration_ms": {"$ref": "#/$defs/ms"},
+                "is_error": {"type": "boolean"},
+                "source": {"$ref": "#/$defs/source"},
+                "service_name": {"type": ["string", "null"]},
+                "peer_type": {"enum": ["db", "http", "cache", "queue", "unknown", null]},
+                "peer_address": {"type": ["string", "null"]},
+                "attributes": {"type": ["object", "null"], "description": "Null when the span has none."},
+                "is_transaction": {"const": true, "description": "Present only for a transaction."},
+                "transaction_id": {"type": "string", "description": "Present only for a transaction."}
+            },
+            "required": [
+                "span_id", "parent_span_id", "op", "description", "status", "start_offset_ms", "duration_ms",
+                "is_error", "source", "service_name", "peer_type", "peer_address", "attributes"
+            ]
+        }
+    },
+    "type": "object",
+    "properties": {
+        "trace_id": {"type": "string", "minLength": 1},
+        "duration_ms": {
+            "$ref": "#/$defs/ms",
+            "description": "Of the whole trace: from the earliest start to the latest end of any span."
+        },
+        "transaction": {
+            "type": ["object", "null"],
+            "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "transaction_name": {"type": ["string", "null"]},
+                "op": {"type": ["string", "null"]},
+                "status": {"type": "string"},
+                "timestamp": {"$ref": "#/$defs/time"},
+                "end_timestamp": {"$ref": "#/$defs/time"},
+                "duration_ms": {"$ref": "#/$defs/ms", "description": "Of the root alone."},
+                "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "description": "Of the whole trace, Sentry first."},
+                "span_id": {"type": ["string", "null"]},
+                "source": {"$ref": "#/$defs/source"},
+                "service_name": {"type": ["string", "null"]},
+                "profile_uuid": {
+                    "type": ["string", "null"],
+                    "description": "The `uuid` of the profiler event of the transaction, for `event_get`."
+                }
+            },
+            "required": [
+                "id", "transaction_name", "op", "status", "timestamp", "end_timestamp", "duration_ms", "sources",
+                "span_id", "source", "service_name", "profile_uuid"
+            ]
+        },
+        "summary": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "minLength": 1},
+                "span_count": {"$ref": "#/$defs/count"},
+                "error_count": {"$ref": "#/$defs/count"},
+                "failed_spans": {"$ref": "#/$defs/count"},
+                "exceptions": {"$ref": "#/$defs/count"},
+                "error_logs": {"$ref": "#/$defs/count"}
+            },
+            "required": ["status", "span_count", "error_count", "failed_spans", "exceptions", "error_logs"]
+        },
+        "spans": {"type": "array", "items": {"$ref": "#/$defs/span"}},
+        "spans_omitted": {
+            "type": "object",
+            "properties": {
+                "reason": {"const": "too_many"},
+                "count": {"$ref": "#/$defs/count", "description": "The length `spans` would have: the spans of the trace but the root transaction."},
+                "limit": {"$ref": "#/$defs/count"}
+            },
+            "required": ["reason", "count", "limit"]
+        },
+        "n_plus_one": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "transaction_id": {"type": ["string", "null"]},
+                    "query": {"type": "string"},
+                    "count": {"type": "integer", "minimum": 2},
+                    "total_ms": {"type": "number", "minimum": 0},
+                    "origin": {"type": ["string", "null"]},
+                    "span_ids": {"type": "array", "items": {"type": "string"}}
+                },
+                "required": ["transaction_id", "query", "count", "total_ms", "origin", "span_ids"]
+            }
+        },
+        "related_errors": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "uuid": {"type": "string", "minLength": 1},
+                    "span_id": {"type": ["string", "null"]},
+                    "exception_type": {"type": ["string", "null"]},
+                    "exception_value": {"type": ["string", "null"]},
+                    "frame": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "file": {"type": "string"},
+                            "line": {"type": ["integer", "null"]},
+                            "function": {"type": ["string", "null"]}
+                        },
+                        "required": ["file", "line", "function"]
+                    },
+                    "timestamp": {"$ref": "#/$defs/time"}
+                },
+                "required": ["uuid", "span_id", "exception_type", "exception_value", "frame", "timestamp"]
+            }
+        },
+        "related_log_count": {"$ref": "#/$defs/count", "description": "The log lines of the trace, of every source."}
+    },
+    "required": [
+        "trace_id", "duration_ms", "transaction", "summary", "spans", "n_plus_one", "related_errors", "related_log_count"
+    ]
+}
