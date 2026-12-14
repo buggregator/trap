@@ -58,9 +58,10 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
 
 - `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. A cursor belongs
   to its stream, the `*_list` and `*_wait` of events, of traces or of log lines, and `events_clear` for events. A
-  server makes the cursors of its streams tell apart, and a cursor of another stream is an
-  [argument error](#errors): taken as one of another run, it would read as "all the items", and `events_clear`
-  would delete every event. The returned
+  server marks each cursor with its stream so that it reads the mark whatever run made the cursor, and a cursor of
+  another stream, of this run or another, is an [argument error](#errors): taken as one of another run, it would
+  read as "all the items", and `events_clear` would delete every event. The examples here mark them `e.`, `t.`
+  and `l.`; the mark is the server's own, and a client reads nothing out of a cursor. The returned
   `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
 - `limit: 0` returns no items, only the cursor of the latest change: the point a client takes before it runs the
   code it watches.
@@ -85,8 +86,10 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   agent whose host passes both. A server MAY offer a switch for older clients that read only `content`; with it on,
   `content` starts with a text item of the object as JSON. Trap: `TRAP_MCP_CONTENT_JSON=1`. A server on the MCP Go
   SDK sets `Content` to an empty, non-nil list, or the SDK adds the copy itself.
-- A server MUST send the JSON copy, switch or not, to a client that negotiated protocol `2025-03-26`: that version
-  has no `structuredContent`, and the copy is all such a client gets.
+- A server MUST send the JSON copy, switch or not, to a client of protocol `2025-03-26`: that version has no
+  `structuredContent`, and the copy is all such a client gets. A stateless server tells the version of a call by
+  its `MCP-Protocol-Version` header, a request without it being of `2025-03-26`; see
+  [transport.md](transport.md#client). A Go SDK handler reads the header from the request of the call.
 - The `inputSchema` and `outputSchema` a server sends are whole: no `$ref` to another document. The schemas here
   refer to each other to be read once; a server inlines them. MCP SDKs resolve a schema without a loader, and a
   reference they cannot follow fails the tool list.

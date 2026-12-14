@@ -35,7 +35,7 @@ The output of [`events_list`](events_list.md#output) with the same `since`, filt
             "fields": {"level": "ERROR", "channel": "app"}
         }
     ],
-    "cursor": "5f3a9c1e:14",
+    "cursor": "e.5f3a9c1e:14",
     "has_more": false,
     "timed_out": false
 }

@@ -32,7 +32,7 @@ Schemas: [input](../schemas/events_list.input.json), [output](../schemas/events_
             "fields": {"level": "ERROR", "channel": "app"}
         }
     ],
-    "cursor": "5f3a9c1e:14",
+    "cursor": "e.5f3a9c1e:14",
     "has_more": false
 }
 ```
@@ -59,9 +59,9 @@ Schemas: [input](../schemas/events_list.input.json), [output](../schemas/events_
 `limit: 0` returns `{"events": [], "cursor": "...", "has_more": false}` with the cursor of the latest change, and
 checks no events. A client takes it before it runs the code it watches, then reads or waits for what the code sends:
 
-1. `events_list` with `{"limit": 0}` → `{"cursor": "5f3a9c1e:12", ...}`.
+1. `events_list` with `{"limit": 0}` → `{"cursor": "e.5f3a9c1e:12", ...}`.
 2. The client runs the code.
-3. `events_wait` with `{"since": "5f3a9c1e:12", "type": "smtp"}`, or `events_list` with the same `since`.
+3. `events_wait` with `{"since": "e.5f3a9c1e:12", "type": "smtp"}`, or `events_list` with the same `since`.
 
 `limit: 0` takes no other argument: a filter, `since` or `include` with it is an argument error, as it would
 change nothing. An argument sent as `null`, or as its default, counts as not sent; see

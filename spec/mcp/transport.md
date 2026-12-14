@@ -20,6 +20,9 @@ A client MUST work with any MCP server too, so it accepts more than a server of 
 - It reads a response of `text/event-stream` as well: the JSON-RPC response is the `data` of the event that carries
   the `id` of the request; other events, such as notifications, are skipped.
 - When the response to `initialize` carries `Mcp-Session-Id`, the client sends that header with every next request.
+- After `initialize` it sends `MCP-Protocol-Version` with the negotiated version on every request, as MCP 2025-06-18
+  asks: a stateless server reads the version of each call from it, and takes a request without it for
+  `2025-03-26`, as MCP says.
 - Its HTTP timeout is longer than the longest wait it asks for; see [`events_wait`](tools/README.md).
 
 ## Handshake

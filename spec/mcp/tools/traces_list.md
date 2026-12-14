@@ -68,7 +68,7 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
             "n_plus_one_count": 1
         }
     ],
-    "cursor": "9a1b2c3d:118",
+    "cursor": "t.5f3a9c1e:118",
     "has_more": false
 }
 ```

@@ -9,23 +9,23 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 
 ## Arguments
 
-| Argument     | Type                         | Default | Meaning                                                      |
-| ------------ | ---------------------------- | ------- | ------------------------------------------------------------ |
-| `since`      | string                       |         | The `cursor` of a previous call: the lines added after it    |
-| `source`     | string or list               |         | `monolog`, `sentry`, `otel`                                  |
-| `level`      | string or list               |         | Of [the levels](#levels): `trace` to `fatal`                 |
-| `channel`    | string                       |         | Only the Monolog records of this channel, as sent            |
-| `service`    | string                       |         | Only the Sentry and OpenTelemetry logs of this service       |
-| `trace_id`   | string                       |         | Only the lines of this trace: the logs of one request        |
-| `span_id`    | string                       |         | Only the lines of this span; Monolog records have none       |
-| `project`    | string or list               |         | Only the lines of these projects                             |
-| `from`, `to` | [time](event_filter.md#time) |         | Only the lines made in this span of time                     |
-| `window`     | duration, deprecated         |         | As `from` with a duration: `15m`, `1h`                       |
-| `search`     | string                       |         | [Words](event_filter.md#search) of the message or of a value |
-| `regex`      | boolean                      | `false` | `search` is a PCRE pattern                                   |
-| `order`      | `newest` or `oldest`         | see     | See [Order](#order)                                          |
-| `limit`      | integer, 0 to 200            | 50      | The most lines; `0`: the cursor of now                       |
-| `offset`     | integer                      | 0       | `order: newest` only: how many of the newest lines to skip   |
+| Argument     | Type                         | Default | Meaning                                                              |
+| ------------ | ---------------------------- | ------- | -------------------------------------------------------------------- |
+| `since`      | string                       |         | The `cursor` of a previous call: the lines added or changed after it |
+| `source`     | string or list               |         | `monolog`, `sentry`, `otel`                                          |
+| `level`      | string or list               |         | Of [the levels](#levels): `trace` to `fatal`                         |
+| `channel`    | string                       |         | Only the Monolog records of this channel, as sent                    |
+| `service`    | string                       |         | Only the Sentry and OpenTelemetry logs of this service               |
+| `trace_id`   | string                       |         | Only the lines of this trace: the logs of one request                |
+| `span_id`    | string                       |         | Only the lines of this span; Monolog records have none               |
+| `project`    | string or list               |         | Only the lines of these projects                                     |
+| `from`, `to` | [time](event_filter.md#time) |         | Only the lines made in this span of time                             |
+| `window`     | duration, deprecated         |         | As `from` with a duration: `15m`, `1h`                               |
+| `search`     | string                       |         | [Words](event_filter.md#search) of the message or of a value         |
+| `regex`      | boolean                      | `false` | `search` is a PCRE pattern                                           |
+| `order`      | `newest` or `oldest`         | see     | See [Order](#order)                                                  |
+| `limit`      | integer, 0 to 200            | 50      | The most lines; `0`: the cursor of now                               |
+| `offset`     | integer                      | 0       | `order: newest` only: how many of the newest lines to skip           |
 
 - `source` and `level` take a list, or a comma list for the clients of Server 2.21, in any case. An unknown value
   fails the call.
@@ -83,7 +83,7 @@ is `info`. `level_name` keeps the level as it was sent, empty when none was.
         }
     ],
     "total": 1,
-    "cursor": "c47e0b2a:132",
+    "cursor": "l.5f3a9c1e:132",
     "has_more": false
 }
 ```

@@ -37,7 +37,7 @@ Schemas: [input](../schemas/events_clear.input.json), [output](../schemas/events
 `since` takes the `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`. A malformed cursor fails
 the call, unlike in `events_list`: a typo must not turn "the newer ones" into every event. A well-formed cursor of
 another run of the server takes all the events; a cursor of another stream, as of `logs_list` or `traces_list`,
-fails the call and deletes nothing.
+of this run or an earlier one, fails the call and deletes nothing.
 
 ## Time limit
 
