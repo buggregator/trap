@@ -36,8 +36,9 @@ Schemas: [input](../schemas/events_clear.input.json), [output](../schemas/events
 
 `since` takes the `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`. A malformed cursor fails
 the call, unlike in `events_list`: a typo must not turn "the newer ones" into every event. A cursor `events_clear`
-cannot place in its store fails the call too, and deletes nothing: one of another run of the server, and one of
-another stream, as of `logs_list` or `traces_list`, of any run. `events_list` reads a cursor of another run as all
+cannot place in its store fails the call too, and deletes nothing: one of [another store](../conventions.md#reading-a-stream), as of an
+earlier run of Trap, and one of another stream, as of `logs_list` or `traces_list`. `events_list` reads a cursor of
+another store as all
 the events, which only lists more; here it would delete them.
 
 ## Time limit

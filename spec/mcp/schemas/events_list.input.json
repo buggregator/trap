@@ -7,7 +7,7 @@
     "properties": {
         "since": {
             "type": "string",
-            "description": "The opaque `cursor` of a previous call: only the events changed after it. All the events when omitted or empty, and for a cursor of another run of the server; a cursor of another stream fails."
+            "description": "The opaque `cursor` of a previous call: only the events changed after it. All the events when omitted or empty, and for a cursor of another store, as of an earlier run of Trap; a cursor of another stream fails."
         },
         "type": {},
         "project": {},

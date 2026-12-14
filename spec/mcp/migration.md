@@ -36,7 +36,7 @@ JSON copy in `content` without the switch, and the new forms of an argument's va
 `to`. `list_traces` changes once more: it shares the cursor of `traces_list`, so it lists a
 trace again when only its counts change, a Sentry error or an error or fatal log line of it arriving, and `updated`
 is the time of
-that change. `clear_events` changes too: a cursor of another run, or of another stream, fails the call and deletes
+that change. `clear_events` changes too: a cursor of an earlier run, or of another stream, fails the call and deletes
 nothing, where Trap 1.29 deleted every unpinned event matching the rest of the filter.
 
 ## Server 2.21
@@ -52,6 +52,7 @@ nothing, where Trap 1.29 deleted every unpinned event matching the rest of the f
 | `limit` 20 by default; 0 or below: 20; above 100: 100                                                 | 50 by default; `0`: only the cursor; below 0 or above 200: the call fails                                                                                                                  |
 | Filters `host`, `env`, `user`, `channel`, `level`, `release`, `tag`, `trace`, `exclude_host`, `query` | Kept as arguments of its own, beside [the event filter](tools/event_filter.md): `where` covers `level`, `channel`, `environment`, `release`, `trace_id`, and `search` the words of `query` |
 | `type` and `project`, one each                                                                        | One or a list                                                                                                                                                                              |
+| An empty `type` or `project`: no condition                                                            | The call fails, as a [condition that takes nothing](tools/event_filter.md#conditions-that-take-nothing): leave the argument out                                                            |
 | Added                                                                                                 | `since`, `order`, `include`, `max_length`, `from`, `to`, `where`, `search`, `regex`                                                                                                        |
 
 ### `traces_list`

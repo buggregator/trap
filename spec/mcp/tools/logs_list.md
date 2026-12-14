@@ -134,7 +134,7 @@ a batch of lines seconds after they were made.
   log never changes. A Monolog record changes when its event is updated in place by its `replace_key`: it is listed
   again, once, with the same `id`, its latest `body` and `level`. A record deleted as an event is gone from the
   stream.
-- A cursor of another run of the server lists all the lines, as without `since`; a cursor of another stream, as
+- A cursor of [another store](../conventions.md#reading-a-stream), as of an earlier run of Trap, lists all the lines, as without `since`; a cursor of another stream, as
   of `events_list`, is an argument error.
 - The [time limit](events_list.md#time-limit) of `events_list` holds here too: a long `search` may end the call
   with `has_more: true` and fewer than `limit` lines.

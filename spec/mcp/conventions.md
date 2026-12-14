@@ -58,14 +58,15 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
 
 - `since` takes the opaque `cursor` of a previous call: only the items added or changed after it. A cursor belongs
   to its stream, the `*_list` and `*_wait` of events, of traces or of log lines, and `events_clear` for events. A
-  server marks each cursor with its stream so that it reads the mark whatever run made the cursor, and a cursor of
-  another stream, of this run or another, is an [argument error](#errors): taken as one of another run, it would
-  read as "all the items", and `events_clear` would delete every event. The examples here mark them `e.`, `t.`
-  and `l.`; the mark is the server's own, and a client reads nothing out of a cursor.
+  server marks each cursor with its stream so that it reads the mark whatever made the cursor, and a cursor of
+  another stream, of this store or another, is an [argument error](#errors): taken as one of another store, it
+  would read as "all the items", and `events_clear` would delete every event. The examples here mark them `e.`,
+  `t.` and `l.`; the mark is the server's own, and a client reads nothing out of a cursor.
 - A cursor belongs to the store of its stream, not to the process: a server whose store outlives a run, as on a
-  database, keeps its cursors valid across runs. A cursor of a store the server no longer has counts as one of
-  another run: the `*_list` and `*_wait` tools read it as all the items, and `events_clear` refuses it. The returned
-  `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
+  database, keeps its cursors valid across runs. A cursor of another store, one the server no longer has, as of an
+  earlier run of Trap, whose store lives in memory: the `*_list` and `*_wait` tools read it as all the items, and
+  `events_clear` refuses it. The tool pages say "of another store" for it.
+- The returned `cursor` is the `since` of the next call; with `order: oldest`, passing it on misses no item.
 - `limit: 0` returns no items, only the cursor of the latest change: the point a client takes before it runs the
   code it watches.
 - `order: oldest` pages through the items in the order they changed; `order: newest` returns the latest `limit` of

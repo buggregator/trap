@@ -7,7 +7,7 @@
     "properties": {
         "since": {
             "type": "string",
-            "description": "A `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`: only the events changed after it. A malformed one, one of another run of the server, and one of another stream fail the call, and nothing is deleted."
+            "description": "A `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`: only the events changed after it. A malformed one, one of another store (as of an earlier run of Trap), and one of another stream fail the call, and nothing is deleted."
         },
         "type": {},
         "project": {},

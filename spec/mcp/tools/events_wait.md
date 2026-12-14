@@ -54,7 +54,7 @@ The output of [`events_list`](events_list.md#output) with the same `since`, filt
   already there returns at once. A client takes the cursor before it triggers the code, with `events_list` and
   `limit: 0`, so the events the code sends before the wait starts are not missed.
 - Without `since`, or with an empty one, only the events changed after the call starts count.
-- A cursor of another run of the server counts all the events, as in `events_list`.
+- A cursor of another store, as of an earlier run of Trap, counts all the events, as in `events_list`.
 - The durations of `from` and `to`, as `5m`, count back from the start of the wait.
 
 ## Changes while waiting
