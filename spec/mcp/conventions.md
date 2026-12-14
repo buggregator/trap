@@ -194,7 +194,8 @@ of the server:
   goes on working; code that read the JSON copy in `content` needs the switch of
   [Structured output](#structured-output) on.
 - The old route takes the old arguments and returns the old output, whatever the new tool changed. Its errors name
-  the old arguments too: a caller that retried with a new name would be refused.
+  the old arguments too: a caller that retried with a new name would be refused. A rule of the new tool that keeps
+  a call from deleting data holds for the old route too, as the rules on `since` of `events_clear`.
 - What the contract changes for every tool changes for an old route too: the JSON copy in `content` only on the
   switch of [Structured output](#structured-output). An old argument takes the
   new forms of its value as well, as a number for `from` and `to`, and `limit: 0` where the old output has a

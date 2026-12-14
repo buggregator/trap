@@ -69,4 +69,5 @@ nothing is deleted.
 ## The old route
 
 `clear_events` in Trap is a [renamed tool](../conventions.md#renamed-tools) of `events_clear`: it takes the same
-arguments and returns the same output.
+arguments and returns the same output. The rules on `since` that keep a call from deleting every event hold for it
+too: a malformed, empty or null `since`, and a cursor of another store or stream, fail the call.

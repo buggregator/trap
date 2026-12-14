@@ -36,8 +36,9 @@ JSON copy in `content` without the switch, and the new forms of an argument's va
 `to`. `list_traces` changes once more: it shares the cursor of `traces_list`, so it lists a
 trace again when only its counts change, a Sentry error or an error or fatal log line of it arriving, and `updated`
 is the time of
-that change. `clear_events` changes too: a cursor of an earlier run, or of another stream, fails the call and deletes
-nothing, where Trap 1.29 deleted every unpinned event matching the rest of the filter.
+that change. `clear_events` changes too: a cursor of an earlier run, a cursor of another stream, and `since` sent as null
+or empty fail the call and delete nothing, where Trap 1.29 deleted every unpinned event matching the rest of the
+filter. These guard against losing data, so they hold for the old route as for the new tool.
 
 ## Server 2.21
 
