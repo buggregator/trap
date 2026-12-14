@@ -29,7 +29,8 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
-- An empty string in a filter argument of `logs_list` but `source` and `level` is no condition rather than failing.
+- An empty string in a filter argument of `logs_list` but `source`, `level`, `from` and `to` is no condition rather
+  than failing.
 - Cursors carry no mark of their stream (`e.`, `t.`, `l.`): `events_list` reads a cursor of another stream as one
   of another store, all the events, rather than failing. `events_clear` already refuses it.
 - The JSON copy in `content` does not follow `MCP-Protocol-Version`: Trap sends it always.

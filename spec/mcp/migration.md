@@ -28,7 +28,7 @@ is no part of the contract. See [Renamed tools](conventions.md#renamed-tools).
 - Added: `since`, `cursor`, `has_more`, `order`, `limit: 0`, `regex`, a list in `project`.
 - `offset` is gone: page with the cursor and `order: oldest`, or narrow with `to`.
 - An empty string in a filter argument fails the call, as an empty list does; Trap 1.29 took it as no condition,
-  but in `source` and `level`, where it already failed.
+  but in `source`, `level`, `from` and `to`, where it already failed.
 - The lines come in the order they were added, the oldest first, by default; Trap 1.29 gave the newest first. Pass
   `order: newest` for the order of before.
 
