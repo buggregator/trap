@@ -51,7 +51,7 @@ final class ListLogs implements Tool
             . '`trace_id` and `span_id` when known, and `attributes`: `context` and `extra` of a Monolog record, the '
             . 'attributes of the others as sent, and `timestamp`: Unix seconds, the microseconds as the fraction. The '
             . '`id` of a Monolog line is its event UUID for `event_get`. All the '
-            . 'logs of one request: `trace_id`, the ID `get_trace` reads. Narrow by `source`, `level`, `channel`, '
+            . 'logs of one request: `trace_id`, the ID `trace_get` reads. Narrow by `source`, `level`, `channel`, '
             . '`service`, `trace_id`, `span_id`, `project`, the time (`from`, `to`, such as `15m` for the last 15 '
             . 'minutes) and `search`: every word in the message or in a string or number value of the attributes, '
             . 'not a key; `"quoted text"` is one phrase. `total` counts every matching line; for the older ones, '

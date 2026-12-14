@@ -101,7 +101,7 @@ final class SentryViewTest
         Assert::same(
             $text,
             "Transaction: CallAction, 4065.4 ms, 3 spans\n"
-            . "Read it as trace 93c66872a715428ba1934889bf60dc07 with `get_trace`.\n",
+            . "Read it as trace 93c66872a715428ba1934889bf60dc07 with `trace_get`.\n",
         );
     }
 
@@ -779,7 +779,7 @@ final class SentryViewTest
         $text = (string) (new SentryView())->text(new Record(self::event([]), 1, [new SentryEnvelope([], $items)]));
 
         Assert::string($text)
-            ->contains("--- Item 2 of 3: transaction ---\nTransaction: GET /, 2 spans\nRead it as trace abc with `get_trace`.\n")
+            ->contains("--- Item 2 of 3: transaction ---\nTransaction: GET /, 2 spans\nRead it as trace abc with `trace_get`.\n")
             ->contains("--- Item 3 of 3: transaction ---\nType: transaction\nTransaction: POST /\n")
             ->notContains('def');
     }

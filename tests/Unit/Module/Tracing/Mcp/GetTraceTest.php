@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Tracing\Mcp;
 
+use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
@@ -11,17 +12,27 @@ use Buggregator\Trap\Module\Sentry\Frontend\EnvelopeMapper;
 use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Http\OtlpTrap\JsonTracesDecoder;
 use Buggregator\Trap\Module\Tracing\Mcp\GetTrace;
+use Buggregator\Trap\Module\Tracing\Mcp\SpanObject;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSpans;
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Server\Telemetry\Batch;
+use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\Source;
+use Buggregator\Trap\Server\Telemetry\Span;
+use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Server\Telemetry\Transaction;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
 #[Test]
 #[Covers(GetTrace::class)]
 #[Covers(TraceSpans::class)]
+#[Covers(SpanObject::class)]
 final class GetTraceTest
 {
     private const TRACE = '382bfca057473920912cab0a4ed95abe';
@@ -31,41 +42,23 @@ final class GetTraceTest
     {
         $trap = self::trap();
 
-        $text = $trap->get(GetTrace::class)->call(['id' => \strtoupper(self::TRACE)]);
+        $text = $trap->get(GetTrace::class)->call(['trace_id' => \strtoupper(self::TRACE)]);
 
         Assert::string($text)->matchesRegex(
-            '/^trace ' . self::TRACE . ', 4 spans, service e2e-app, source otel, project default, has errors, updated at \d{4}-[^\n]+\n# Trace /',
+            '/^trace ' . self::TRACE . ', 4 spans, service e2e-app, source otel, project default, status error, updated at \d{4}-[^\n]+\n# Trace /',
         );
         Assert::string($text)->contains("\nGET /orders SERVER 27.69 ms OK id:286e73f2056fe20e\n")->contains("   └─ template.load INTERNAL 14.46 ms +12.97 ms id:8118bc4ed687fb8d\n         template.name: \"orders.twig\"\n")->notContains("\e")->notMatchesRegex('/ $/m');
     }
 
     public function testShowsSentryTransactionWithItsSpans(): void
     {
-        $trap = new Trap();
-        $trap->get(EnvelopeMapper::class)->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'transaction'], [
-            'event_id' => 'e1',
-            'transaction' => 'POST /checkout',
-            'server_name' => 'checkout-api',
-            'contexts' => ['trace' => ['trace_id' => self::SENTRY_TRACE, 'span_id' => 'aaaaaaaaaaaaaaaa', 'op' => 'http.server']],
-            'start_timestamp' => 1_700_000_000.0,
-            'timestamp' => 1_700_000_000.25,
-            'spans' => [[
-                'span_id' => 'bbbbbbbbbbbbbbbb',
-                'parent_span_id' => 'aaaaaaaaaaaaaaaa',
-                'op' => 'http.client',
-                'description' => 'POST http://payments/charge',
-                'status' => 'internal_error',
-                'start_timestamp' => 1_700_000_000.1,
-                'timestamp' => 1_700_000_000.2,
-                'data' => ['http.response.status_code' => 502],
-            ]],
-        ])], project: 'shop'));
+        $trap = self::sentryTrap();
 
-        $text = $trap->get(GetTrace::class)->call(['id' => self::SENTRY_TRACE]);
+        $text = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE]);
 
         Assert::string($text)
-            ->startsWith('trace ' . self::SENTRY_TRACE . ', 2 spans, service checkout-api, source sentry, project shop, has errors, updated at ')
-            ->contains("\nPOST /checkout SERVER 250.00 ms id:aaaaaaaaaaaaaaaa\n")
+            ->startsWith('trace ' . self::SENTRY_TRACE . ', 2 spans, service checkout-api, source sentry, project shop, status error, updated at ')
+            ->contains("\nPOST /checkout SERVER 250.00 ms OK id:aaaaaaaaaaaaaaaa\n")
             ->contains("└─ http.client: POST http://payments/charge CLIENT 100.00 ms ERROR: internal_error +100.00 ms id:bbbbbbbbbbbbbbbb\n")
             ->contains("      http.response.status_code: 502\n");
     }
@@ -73,28 +66,9 @@ final class GetTraceTest
     public function testListsFindingsAboveTheTree(): void
     {
         $trap = new Trap();
-        $spans = [];
-        for ($i = 1; $i <= 6; ++$i) {
-            $spans[] = [
-                'span_id' => \str_repeat((string) $i, 16),
-                'parent_span_id' => 'aaaaaaaaaaaaaaaa',
-                'op' => 'db.sql.query',
-                'description' => "SELECT * FROM products WHERE id = $i",
-                'start_timestamp' => 1_700_000_000.0 + $i / 100,
-                'timestamp' => 1_700_000_000.0 + $i / 100 + 0.002,
-                'data' => $i === 2 ? ['code.filepath' => 'app/Cart.php', 'code.lineno' => 31] : [],
-            ];
-        }
-        $trap->get(EnvelopeMapper::class)->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'transaction'], [
-            'event_id' => 'e1',
-            'transaction' => 'GET /cart',
-            'contexts' => ['trace' => ['trace_id' => self::SENTRY_TRACE, 'span_id' => 'aaaaaaaaaaaaaaaa', 'op' => 'http.server']],
-            'start_timestamp' => 1_700_000_000.0,
-            'timestamp' => 1_700_000_000.25,
-            'spans' => $spans,
-        ])], project: 'shop'));
+        $trap->get(EnvelopeMapper::class)->map(self::envelope(self::repeatedQueries(6)));
 
-        $text = $trap->get(GetTrace::class)->call(['id' => self::SENTRY_TRACE]);
+        $text = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE]);
 
         Assert::string($text)->matchesRegex(
             '/^trace [^\n]+\nfindings, the heaviest first:\n'
@@ -105,44 +79,253 @@ final class GetTraceTest
 
     public function testNoFindingsNoSection(): void
     {
-        $text = self::trap()->get(GetTrace::class)->call(['id' => self::TRACE]);
+        $text = self::trap()->get(GetTrace::class)->call(['trace_id' => self::TRACE]);
 
         Assert::string($text)->notContains('findings');
     }
 
     public function testLongTextIsTruncated(): void
     {
-        $text = self::trap()->get(GetTrace::class)->call(['id' => self::TRACE, 'max_length' => 100]);
+        $text = self::trap()->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'max_length' => 100]);
 
         Assert::string($text)->contains("\n\n[Truncated: 100 of ");
         Assert::same(\mb_strpos($text, "\n\n[Truncated"), 100);
     }
 
-    public function testUnknownTraceIsError(): never
+    public function testSpansFormatGivesTheTracePageAsAnObject(): void
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No trace with ID `ffff`');
+        $trap = self::sentryTrap();
+        $trap->add(Trap::sentry([
+            'contexts' => ['trace' => ['trace_id' => \strtoupper(self::SENTRY_TRACE), 'span_id' => 'bbbbbbbbbbbbbbbb']],
+            'exception' => ['values' => [[
+                'type' => 'RuntimeException',
+                'value' => 'Payment declined',
+                'stacktrace' => ['frames' => [
+                    ['filename' => 'vendor/lib.php', 'lineno' => 3, 'function' => 'call'],
+                    ['filename' => 'src/Pay.php', 'lineno' => 57, 'function' => 'App\Pay::charge', 'in_app' => true],
+                    ['filename' => 'vendor/http.php', 'lineno' => 9],
+                ]],
+            ]]],
+        ]));
+        $trap->add(Trap::log('declined', 'INFO', ['trace_id' => self::SENTRY_TRACE]));
+        $profile = $trap->store->add(new Event('profile-1', 'profiler', [], 1_700_000_001.0, facets: ['tag:sentry.transaction_id' => ['e1']]));
 
-        self::trap()->get(GetTrace::class)->call(['id' => 'ffff']);
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans']);
+
+        Assert::same(\array_keys($result), [
+            'trace_id', 'duration_ms', 'transaction', 'summary', 'spans', 'n_plus_one', 'related_errors', 'related_log_count',
+        ]);
+        Assert::same($result['trace_id'], self::SENTRY_TRACE);
+        Assert::same($result['duration_ms'], 250.0);
+        Assert::same($result['transaction'], [
+            'id' => 'e1',
+            'transaction_name' => 'POST /checkout',
+            'op' => 'http.server',
+            'status' => 'ok',
+            'timestamp' => 1_700_000_000.0,
+            'end_timestamp' => 1_700_000_000.25,
+            'duration_ms' => 250.0,
+            'sources' => ['sentry'],
+            'span_id' => 'aaaaaaaaaaaaaaaa',
+            'source' => 'sentry',
+            'service_name' => 'checkout-api',
+            'profile_uuid' => $profile->event->uuid,
+        ]);
+        Assert::same($result['summary'], [
+            'status' => 'error',
+            'span_count' => 2,
+            'error_count' => 2,
+            'failed_spans' => 1,
+            'exceptions' => 1,
+            'error_logs' => 0,
+        ]);
+        Assert::same($result['spans'], [[
+            'span_id' => 'bbbbbbbbbbbbbbbb',
+            'parent_span_id' => 'aaaaaaaaaaaaaaaa',
+            'op' => 'http.client',
+            'description' => 'POST http://payments/charge',
+            'status' => 'internal_error',
+            'start_offset_ms' => 100.0,
+            'duration_ms' => 100.0,
+            'is_error' => true,
+            'source' => 'sentry',
+            'service_name' => 'checkout-api',
+            'peer_type' => 'http',
+            'peer_address' => 'payments',
+            'attributes' => ['http.response.status_code' => 502],
+        ]]);
+        Assert::same($result['n_plus_one'], []);
+        Assert::same(\array_diff_key($result['related_errors'][0], ['uuid' => true, 'timestamp' => true]), [
+            'span_id' => 'bbbbbbbbbbbbbbbb',
+            'exception_type' => 'RuntimeException',
+            'exception_value' => 'Payment declined',
+            'frame' => ['file' => 'src/Pay.php', 'line' => 57, 'function' => 'App\Pay::charge'],
+        ]);
+        Assert::same($result['related_log_count'], 1);
     }
 
-    public function testRejectsMissingId(): never
+    public function testSpansFormatListsRepeatedQueries(): void
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessage('`id` must be a non-empty string.');
+        $trap = new Trap();
+        $trap->get(EnvelopeMapper::class)->map(self::envelope(self::repeatedQueries(6)));
 
-        self::trap()->get(GetTrace::class)->call([]);
+        $groups = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans'])['n_plus_one'];
+
+        Assert::same($groups, [[
+            'transaction_id' => 'e1',
+            'query' => 'SELECT * FROM products WHERE id = ?',
+            'count' => 6,
+            'total_ms' => 12.001,
+            'origin' => 'app/Cart.php:31',
+            'span_ids' => ['1111111111111111', '2222222222222222', '3333333333333333', '4444444444444444', '5555555555555555', '6666666666666666'],
+        ]]);
     }
 
-    public function testIsReadOnlyTextToolOfTheTracingModule(): void
+    public function testMaxSpansKeepsTheEarliest(): void
     {
-        $tool = (new Trap())->get(Tools::class)->get('get_trace');
+        $trap = new Trap();
+        $trap->get(EnvelopeMapper::class)->map(self::envelope(self::repeatedQueries(6)));
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans', 'max_spans' => 2]);
+
+        Assert::same(\array_column($result['spans'], 'span_id'), ['1111111111111111', '2222222222222222']);
+        Assert::same($result['spans_omitted'], ['reason' => 'too_many', 'count' => 6, 'limit' => 2]);
+        Assert::same($result['summary']['span_count'], 7, 'The summary covers the whole trace, the root too.');
+        Assert::count($result['n_plus_one'], 1);
+    }
+
+    public function testSpansWithoutATransactionCountFromTheEarliestStartAndTheUnknownStartsComeLast(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->spans[] = new Span('default', self::TRACE, 's3', 's0', null, 'db', 'SELECT 3', 'ok', null, null, Source::Sentry, 'api');
+        $batch->spans[] = new Span('default', self::TRACE, 's2', 's0', null, 'db', 'SELECT 2', 'ok', 1.5, 1.75, Source::Sentry, 'api');
+        $batch->spans[] = new Span('default', self::TRACE, 's1', 's0', null, 'cache.get', 'k', 'ok', 1.25, null, Source::Sentry, '');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::null($result['transaction']);
+        Assert::same(
+            \array_map(static fn(array $span): array => [$span['span_id'], $span['start_offset_ms'], $span['duration_ms'], $span['service_name'], $span['peer_type'], $span['attributes']], $result['spans']),
+            [['s1', 0.0, null, null, 'unknown', null], ['s2', 250.0, 250.0, 'api', 'unknown', null], ['s3', null, null, 'api', 'unknown', null]],
+        );
+        Assert::same($result['duration_ms'], 500.0);
+    }
+
+    public function testOtherTransactionsAreSpansOfTheirServices(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $batch->transactions[] = new Transaction('t2', 'default', self::TRACE, 'b0', 'a1', 'POST /pay', 'http.server', 'ok', 0.5, 1.5, Source::Otel, 'pay');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::same($result['transaction']['id'], 't1');
+        Assert::same($result['transaction']['sources'], ['sentry', 'otel']);
+        Assert::same($result['spans'], [[
+            'span_id' => 'b0',
+            'parent_span_id' => 'a1',
+            'op' => 'http.server',
+            'description' => 'POST /pay',
+            'status' => 'ok',
+            'start_offset_ms' => -500.0,
+            'duration_ms' => 1000.0,
+            'is_error' => false,
+            'source' => 'otel',
+            'service_name' => 'pay',
+            'peer_type' => null,
+            'peer_address' => null,
+            'attributes' => null,
+            'is_transaction' => true,
+            'transaction_id' => 't2',
+        ]]);
+    }
+
+    public function testProjectNarrowsTheTrace(): void
+    {
+        $trap = new Trap();
+        $shop = new Batch('shop');
+        $shop->transactions[] = new Transaction('t1', 'shop', self::TRACE, 'a0', null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $billing = new Batch('billing');
+        $billing->transactions[] = new Transaction('t2', 'billing', self::TRACE, 'b0', 'a1', 'POST /pay', 'http.server', 'ok', 1.2, 1.5, Source::Sentry, 'pay');
+        $billing->logs[] = new Log('l1', 'billing', 'error', 'declined', 1.3, Source::Sentry, self::TRACE);
+        $trap->get(TelemetryStore::class)->add($shop);
+        $trap->get(TelemetryStore::class)->add($billing);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans', 'project' => 'billing']);
+
+        Assert::same($result['transaction']['id'], 't2');
+        Assert::same($result['spans'], []);
+        Assert::same([$result['summary']['span_count'], $result['summary']['error_logs'], $result['related_log_count']], [1, 1, 1]);
+    }
+
+    #[DataSet([['trace_id' => 'ffff'], 'No trace with ID `ffff`: it may have been dropped. Call `traces_list` for the current IDs.'], 'unknown trace')]
+    #[DataSet([['trace_id' => self::TRACE, 'project' => 'none'], 'No trace with ID `' . self::TRACE . '` in project `none`: it may have been dropped. Call `traces_list` for the current IDs.'], 'none of the project')]
+    #[DataSet([[], '`trace_id` must be a non-empty string.'], 'missing ID')]
+    #[DataSet([['trace_id' => ''], '`trace_id` must be a non-empty string.'], 'empty ID')]
+    #[DataSet([['trace_id' => self::TRACE, 'project' => ''], '`project` must be a non-empty string: leave it out for the whole trace.'], 'empty project')]
+    #[DataSet([['trace_id' => self::TRACE, 'format' => 'tree'], '`format` must be one of: text, spans.'], 'unknown format')]
+    #[DataSet([['trace_id' => self::TRACE, 'format' => 'spans', 'max_length' => 500], '`max_length` is of `format: text` only.'], 'a text argument')]
+    #[DataSet([['trace_id' => self::TRACE, 'max_spans' => 5], '`max_spans` is of `format: spans` only.'], 'a spans argument')]
+    #[DataSet([['trace_id' => self::TRACE, 'format' => 'spans', 'max_spans' => 2001], '`max_spans` must be an integer from 1 to 2000.'], 'too many spans')]
+    public function testRejectsInvalidCalls(array $arguments, string $message): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessage($message);
+
+        self::trap()->get(GetTrace::class)->call($arguments);
+    }
+
+    public function testArgumentsAtTheirDefaultsBelongToNoFormat(): void
+    {
+        $result = self::trap()->get(GetTrace::class)->call([
+            'trace_id' => self::TRACE,
+            'format' => 'spans',
+            'max_length' => 50_000,
+        ]);
+
+        Assert::same($result['trace_id'], self::TRACE);
+    }
+
+    public function testIsReadOnlyToolWithoutOutputSchema(): void
+    {
+        $tool = (new Trap())->get(Tools::class)->get('trace_get');
 
         Assert::instanceOf($tool, GetTrace::class);
         Assert::same($tool->title(), 'Get trace');
-        Assert::string($tool->description())->contains('plain text')->contains('`traces_list`');
+        Assert::string($tool->description())->contains('`format: spans`')->contains('`traces_list`');
         Assert::null($tool->outputSchema());
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::same($tool->inputSchema()['required'], ['id']);
-        Assert::same(\array_keys($tool->inputSchema()['properties']), ['id', 'max_length']);
+        Assert::same($tool->inputSchema()['required'], ['trace_id']);
+        Assert::same(\array_keys($tool->inputSchema()['properties']), ['trace_id', 'project', 'format', 'max_length', 'max_spans']);
+    }
+
+    public function testSpansComeAsStructuredContent(): void
+    {
+        $server = new McpServer(self::trap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'trace_get', 'arguments' => ['trace_id' => self::TRACE, 'format' => 'spans']]);
+
+        Assert::false($result['isError']);
+        Assert::same($result['structuredContent']['trace_id'], self::TRACE);
+    }
+
+    public function testOldRouteTakesTheIdAndGivesTheText(): void
+    {
+        $server = new McpServer(self::trap()->get(Tools::class));
+        $call = static fn(array $arguments): array => $server->request('tools/call', ['name' => 'get_trace', 'arguments' => $arguments]);
+
+        $text = $call(['id' => self::TRACE, 'max_length' => 100]);
+        $spans = $call(['id' => self::TRACE, 'format' => 'spans']);
+        $missing = $call(['id' => 'ffff']);
+
+        Assert::string($text['content'][0]['text'])->startsWith('trace ' . self::TRACE)->contains('[Truncated: 100 of ');
+        Assert::same($text['_meta'], [McpServer::DEPRECATED => 'renamed to trace_get']);
+        Assert::true($spans['isError']);
+        Assert::same($spans['content'][0]['text'], 'Unknown argument `format`; `get_trace` takes: `id`, `max_length`.');
+        Assert::true($missing['isError']);
     }
 
     private static function trap(): Trap
@@ -154,5 +337,62 @@ final class GetTraceTest
         ));
 
         return $trap;
+    }
+
+    /**
+     * A Sentry transaction of 250 ms with a failed HTTP call.
+     */
+    private static function sentryTrap(): Trap
+    {
+        $trap = new Trap();
+        $trap->get(EnvelopeMapper::class)->map(self::envelope([[
+            'span_id' => 'bbbbbbbbbbbbbbbb',
+            'parent_span_id' => 'aaaaaaaaaaaaaaaa',
+            'op' => 'http.client',
+            'description' => 'POST http://payments/charge',
+            'status' => 'internal_error',
+            'start_timestamp' => 1_700_000_000.1,
+            'timestamp' => 1_700_000_000.2,
+            'data' => ['http.response.status_code' => 502],
+        ]], 'POST /checkout'));
+
+        return $trap;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function repeatedQueries(int $count): array
+    {
+        $spans = [];
+        for ($i = 1; $i <= $count; ++$i) {
+            $spans[] = [
+                'span_id' => \str_repeat((string) $i, 16),
+                'parent_span_id' => 'aaaaaaaaaaaaaaaa',
+                'op' => 'db.sql.query',
+                'description' => "SELECT * FROM products WHERE id = $i",
+                'start_timestamp' => 1_700_000_000.0 + $i / 100,
+                'timestamp' => 1_700_000_000.0 + $i / 100 + 0.002,
+                'data' => $i === 2 ? ['code.filepath' => 'app/Cart.php', 'code.lineno' => 31] : [],
+            ];
+        }
+
+        return $spans;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $spans
+     */
+    private static function envelope(array $spans, string $name = 'GET /cart'): SentryEnvelope
+    {
+        return new SentryEnvelope([], [new EnvelopeItem(['type' => 'transaction'], [
+            'event_id' => 'e1',
+            'transaction' => $name,
+            'server_name' => 'checkout-api',
+            'contexts' => ['trace' => ['trace_id' => self::SENTRY_TRACE, 'span_id' => 'aaaaaaaaaaaaaaaa', 'op' => 'http.server', 'status' => 'ok']],
+            'start_timestamp' => 1_700_000_000.0,
+            'timestamp' => 1_700_000_000.25,
+            'spans' => $spans,
+        ])], project: 'shop');
     }
 }

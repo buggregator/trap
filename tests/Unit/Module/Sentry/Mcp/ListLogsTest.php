@@ -51,7 +51,7 @@ final class ListLogsTest
 
         Assert::instanceOf($tool, ListLogs::class);
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
-        Assert::string($tool->description())->contains('`event_get`')->notContains('get_event')->contains('get_trace');
+        Assert::string($tool->description())->contains('`event_get`')->notContains('get_event')->contains('trace_get');
         Assert::same(\array_keys($tool->inputSchema()['properties']), [
             'source', 'level', 'channel', 'service', 'trace_id', 'span_id', 'search', 'project', 'from', 'to', 'limit',
             'offset',

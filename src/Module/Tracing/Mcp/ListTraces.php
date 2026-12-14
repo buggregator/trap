@@ -401,20 +401,14 @@ final class ListTraces implements RenamedTool
     private static function describe(TraceSummary $trace, TraceCounts $counts, int $nPlusOne): array
     {
         $root = $trace->root;
-        $rootStatus = $root?->status ?? '';
-        $errors = $trace->failedSpans + $counts->exceptions + $counts->errorLogs;
 
         return [
             'trace_id' => $trace->trace->id,
             'transaction_id' => $trace->rootTransaction()?->id,
             'transaction_name' => $trace->name(),
             'op' => $root?->op,
-            'status' => match (true) {
-                $errors > 0 => 'error',
-                $rootStatus === '' => 'ok',
-                default => $rootStatus,
-            },
-            'root_status' => $rootStatus,
+            'status' => $trace->status($counts),
+            'root_status' => $root?->status ?? '',
             'timestamp' => Time::output($root?->start),
             'updated_timestamp' => $trace->trace->updatedAt,
             'duration_ms' => $trace->durationMs(),
@@ -422,7 +416,7 @@ final class ListTraces implements RenamedTool
             'sources' => $trace->sources,
             'projects' => $trace->projects,
             'span_count' => $trace->spanCount(),
-            'error_count' => $errors,
+            'error_count' => $trace->errorCount($counts),
             'failed_spans' => $trace->failedSpans,
             'exceptions' => $counts->exceptions,
             'error_logs' => $counts->errorLogs,

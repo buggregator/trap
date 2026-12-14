@@ -49,7 +49,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
 | `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
 | `traces_list`     | Sentry and OpenTelemetry traces changed after `since`, a row each, see [Traces](#traces)             |
-| `get_trace`       | One trace as a tree of its spans and transactions, under its findings such as N+1 queries             |
+| `trace_get`       | One trace: text with its span tree under its findings, or `format: spans` as an object                |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs in one stream, newest first, see [Logs](#logs)             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
 | `list_feedback`   | Sentry user feedback, newest first; by `project` or `event_id` of the error it is about               |
@@ -58,9 +58,10 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `xdebug_*`        | Step debugging with Xdebug, see [xdebug.md](xdebug.md)                                                |
 | `xdebug_trace_*`  | Walk the call tree of an `xdebug-trace` event, see [profiling.md](profiling.md#trace-the-calls)       |
 
-The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events`, `pin_event` and
-`list_traces` still answer with their old arguments and output (`id`, an ISO `time`) and a `_meta` that names the
-new tool, until Trap 2.0. Write the new names and fields.
+The old names `list_events`, `wait_for_events`, `get_event`, `delete_event`, `clear_events`, `pin_event`,
+`list_traces` and `trace_get` still answer with their old arguments and output (`id` for the UUID or trace ID, ISO
+8601 times as `time` or `updated`) and a `_meta` that names the new tool, until Trap 2.0. Write the new names and
+fields.
 
 ## Reading
 
@@ -118,7 +119,7 @@ call: leave the argument out to take any.
 | `html`      | `title`, `kind` (`page` or `binary`), `format` (of binary data), see [html.md](html.md)                                     |
 
 A `where` string matches the whole value in any case, with `*` for any characters; a list matches any of its
-values. A field no type has fails the call. `trace_id` ties an event to a trace for `get_trace` and `logs_list`.
+values. A field no type has fails the call. `trace_id` ties an event to a trace for `trace_get` and `logs_list`.
 An `xdebug-trace` has no fields: `search` finds it by its URL or name.
 A mail with an invite or another version of its body has no field for it: `{"type": "smtp", "search": "invite"}`
 finds it by its summary, see [integrations.md](integrations.md#mail).
@@ -164,13 +165,22 @@ fields a span must all match: `op`, `description` (an OTel span's name), `servic
 any case with `*`, numbers equal, a list any of its values. A query to MySQL from a `POST /checkout`:
 `{"spans": [{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": {"db.system": "mysql"}}]}`.
 
-`get_trace` gives the span tree with durations and attributes; a Sentry span is named `op: description`. The trace
+`trace_get` takes `trace_id` (any case) and `project` to narrow it. As text, the default, it gives a header with
+the `status`, the findings and the span tree with durations and attributes, cut at `max_length` (50 000); a
+Sentry span is named `op: description`. With `format: spans` it gives an object in `structuredContent`, to check
+spans in code: `transaction` (the root, null while none arrived; `profile_uuid` of its Sentry profile),
+`summary` (the counts of `traces_list`), `spans` (flat, earliest first; `parent_span_id`, `op`, `description`,
+`status`, `start_offset_ms` from the root, `duration_ms`, `is_error`, `source`, `service_name`, `peer_type`,
+`peer_address`, `attributes`; another service's transaction with `is_transaction: true`), `n_plus_one`,
+`related_errors` (`uuid` for `event_get`, `exception_type`, `exception_value`, `frame`), `related_log_count` and
+`duration_ms`. `max_spans` (300, at most 2 000) keeps the earliest spans and adds `spans_omitted` with the `count`.
+`max_length` with `spans`, or `max_spans` with text, fails the call. The trace
 ID of a Sentry error, in its `trace` context, opens the trace of the failed request. Slow traces of the last hour:
 `{"from": "1h", "min_duration_ms": 500}`. The least recently updated traces are dropped once the kept spans and
 transactions pass 10 000 (`TRAP_TELEMETRY_MAX_SPANS`), and clearing the Sentry pages of the web UI drops them too.
 OpenTelemetry metrics have no MCP tool.
 
-`n_plus_one_count` counts the groups `get_trace` lists as findings above the tree, heaviest first. `n_plus_one` is
+`n_plus_one_count` counts the groups `trace_get` lists as findings above the tree, heaviest first. `n_plus_one` is
 one SQL query (Redis and other NoSQL stores don't count), values shown as `?`, run 5 times or more in one
 transaction: the line gives the span count, the summed ms, the transaction, `from file:line` when the spans carry
 `code.filepath` (sentry-laravel sends it for slow queries only) and the first span `id:` to find in the tree. Fix
@@ -210,7 +220,7 @@ service), the latest finished first. A job fails when its last attempt fails wit
 and `unknown`; whether the worker retries it is not sent. `attempts` counts the runs, also those Trap missed when an
 attempt reports earlier retries; `failed_attempts` the stored ones that failed. `latency_ms` is the time in the queue
 before the last attempt, always milliseconds (sentry-laravel's seconds are converted). Each job holds
-`dispatched_by`, the transaction that queued it, and its latest 10 attempts with their `trace_id` for `get_trace` and
+`dispatched_by`, the transaction that queued it, and its latest 10 attempts with their `trace_id` for `trace_get` and
 errors with `uuid` for `event_get`; an error shows on one attempt only. Filters: `project`, `id` (a job's `id`:
 `project/consumer/message-id`, without `consumer/` when it has none), `queue`, `job` (the class), `status` (`ok`,
 `failed`, `retried`), `from`, `to` (the end of the last attempt). The jobs live in the stored traces: the same

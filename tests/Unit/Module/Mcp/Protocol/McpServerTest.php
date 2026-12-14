@@ -216,7 +216,7 @@ final class McpServerTest
     #[DataSet(['profile_calls', ['id' => 'abc', 'fn' => 'main()']], 'profile_calls')]
     #[DataSet(['profile_call_graph', ['id' => 'abc', 'functon' => 'main()']], 'profile_call_graph')]
     #[DataSet(['traces_list', ['errors_only' => true]], 'traces_list')]
-    #[DataSet(['get_trace', ['id' => 'abc', 'spans' => 10]], 'get_trace')]
+    #[DataSet(['trace_get', ['trace_id' => 'abc', 'spans' => 10]], 'trace_get')]
     #[DataSet(['list_feedback', ['event' => 'abc']], 'list_feedback')]
     #[DataSet(['list_queue_jobs', ['queues' => 'emails']], 'list_queue_jobs')]
     #[DataSet(['list_crons', ['slugs' => 'abc']], 'list_crons')]
@@ -270,13 +270,13 @@ final class McpServerTest
         $server = new McpServer((new Trap())->get(Tools::class));
 
         $result = $server->request('tools/call', [
-            'name' => 'get_trace',
-            'arguments' => ['id' => 'abc', 'spans' => 10, '0' => 1, 'max_length' => 100],
+            'name' => 'trace_get',
+            'arguments' => ['trace_id' => 'abc', 'spans' => 10, '0' => 1, 'max_length' => 100],
         ]);
 
         Assert::same($result, ['content' => [[
             'type' => 'text',
-            'text' => 'Unknown arguments `spans`, `0`; `get_trace` takes: `id`, `max_length`.',
+            'text' => 'Unknown arguments `spans`, `0`; `trace_get` takes: `trace_id`, `project`, `format`, `max_length`, `max_spans`.',
         ]], 'isError' => true]);
     }
 

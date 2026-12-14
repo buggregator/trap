@@ -777,7 +777,7 @@ final class SentryText
         ], static fn(string $part): bool => $part !== '');
 
         return 'Transaction: ' . \implode(', ', $parts) . "\n"
-            . 'Read it as trace ' . self::traceId($payload) . " with `get_trace`.\n";
+            . 'Read it as trace ' . self::traceId($payload) . " with `trace_get`.\n";
     }
 
     /**

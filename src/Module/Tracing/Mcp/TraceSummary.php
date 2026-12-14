@@ -136,6 +136,28 @@ final class TraceSummary
         return \count($this->nodes);
     }
 
+    /**
+     * @return int<0, max> The failed spans and transactions, the exceptions and the error log lines.
+     */
+    public function errorCount(TraceCounts $counts): int
+    {
+        return $this->failedSpans + $counts->exceptions + $counts->errorLogs;
+    }
+
+    /**
+     * Of the whole trace: `error` when it has an error, else the status of the root, `ok` when it sent none.
+     */
+    public function status(TraceCounts $counts): string
+    {
+        $rootStatus = $this->root?->status ?? '';
+
+        return match (true) {
+            $this->errorCount($counts) > 0 => 'error',
+            $rootStatus === '' => 'ok',
+            default => $rootStatus,
+        };
+    }
+
     public function rootTransaction(): ?Transaction
     {
         return $this->root instanceof Transaction ? $this->root : null;

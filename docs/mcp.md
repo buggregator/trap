@@ -162,7 +162,7 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
 | `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file` (of each report of the request)                                   |
 | `html`      | `title`, `kind` (`page`, or `binary` for [binary data](#binary-data)), `format` (of binary data, as `tls`, `gzip`, `text`)                    |
 
-`trace_id` ties an event to a trace, for `get_trace` and the `trace_id` filter of `logs_list`. It is read as the
+`trace_id` ties an event to a trace, for `trace_get` and the `trace_id` filter of `logs_list`. It is read as the
 web UI reads it: of a Monolog record from `extra.trace_id` or `context.trace_id`; of a Sentry event from its `trace`
 context; of a mail or an HTTP dump from the first `sentry-trace`, `traceparent` or `X-Trace-Id` header that holds a
 valid trace ID, in lower case; of a profile from the `trace_id` of its metadata.
@@ -277,7 +277,7 @@ prints it:
   the extra data.
 - An envelope of several items shows each of them under `--- Item 2 of 3: attachment ---`: an attachment by its
   name, type and size; a transaction, sent with the error, by its name, duration, number of spans (itself included)
-  and trace ID, to read with [`get_trace`](#traces), or as an event when it has no trace ID; an item that is not an
+  and trace ID, to read with [`trace_get`](#traces), or as an event when it has no trace ID; an item that is not an
   event, such as `session`, `client_report` or `check_in`, by its fields in one line. The web UI shows the first
   item only. A search looks through the first 64 KB of the whole envelope, so the details of later items may not be
   found.
@@ -352,7 +352,7 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 | Tool          | Arguments                                                         | Result                                                                                                                          |
 | ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `traces_list` | `since` (cursor), [trace filter](#trace-filter), `order`, `limit` | `traces`: one row per trace, see below; `cursor` to pass next; `has_more`                                                       |
-| `get_trace`   | `id`, `max_length`                                                | The trace as plain text: a header line, the findings, then the tree of all its spans as the console prints OpenTelemetry traces |
+| `trace_get`   | `trace_id`, `project`, `format`, `max_length`, `max_spans`        | The trace as plain text, or with `format: spans` as an object of its spans, errors and repeated queries; see [Reading a trace](#reading-a-trace) |
 
 - `traces_list` returns the traces changed after `since`, oldest change first, at most `limit` of them (20 by
   default, 100 at most). It reads a stream as `events_list` does: its cursors start with `t.`, `limit: 0` returns
@@ -368,7 +368,7 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 
   | Field               | Meaning                                                                                                   |
   | ------------------- | --------------------------------------------------------------------------------------------------------- |
-  | `trace_id`          | The ID for `get_trace`                                                                                    |
+  | `trace_id`          | The ID for `trace_get`                                                                                    |
   | `transaction_id`    | The root transaction; null while none has arrived                                                         |
   | `transaction_name`  | The name of the root                                                                                      |
   | `op`                | The operation of the root, as `http.server`                                                               |
@@ -448,11 +448,16 @@ match. An unknown field, a condition without fields, an empty string or an empty
 
 #### Reading a trace
 
-- `get_trace` takes the ID of `traces_list`, or the trace ID of a Sentry error from its `trace` context. The header
-  line holds the number of spans, the services, sources and projects, whether a span failed, and the time of the
-  last update. A Sentry span shows its op and description as its name, a kind read from its op (`http.server` is
-  `SERVER`, `http.client` `CLIENT`, `queue.publish` `PRODUCER`, `queue.process` `CONSUMER`, others `INTERNAL`), its `data` as attributes and a failure status as `ERROR`.
-- `get_trace` lists the findings between the header line and the tree, the heaviest (the longest summed duration)
+`trace_get` reads one trace by its `trace_id`, in any case: of `traces_list`, or the `trace_id` of an event or a log
+line. `project` narrows it to the part sent to that project; an empty one fails the call. No trace of the ID, or
+none of the project, fails the call with a pointer to `traces_list`. `format` picks what it returns:
+
+- `format: text`, the default, gives plain text. The header line holds the number of spans, the services, sources
+  and projects, the `status` of the trace and the time of its last change. A Sentry span shows its op and
+  description as its name, a kind read from its op (`http.server` is `SERVER`, `http.client` `CLIENT`,
+  `queue.publish` `PRODUCER`, `queue.process` `CONSUMER`, others `INTERNAL`), its `data` as attributes and a failure
+  status as `ERROR`. A text longer than `max_length` characters, 50 000 by default, is cut, and the text says so.
+- The text lists the findings between the header line and the tree, the heaviest (the longest summed duration)
   first, and leaves the section out when there are none. A finding is a line with its rule, the span count, the
   summed duration, the transaction, the place in the code when the spans tell it and the ID of the first span,
   then the query with its values as `?`. The rule `n_plus_one` is a [repeated query](web-ui.md#repeated-queries-n1):
@@ -463,7 +468,31 @@ match. An unknown field, a condition without fields, an empty string or an empty
     SELECT * FROM products WHERE id = ?
   ```
 
-- `get_trace` cuts a text longer than `max_length` characters, 50 000 by default, and says so.
+- `format: spans` gives the trace page of the web UI as an object in `structuredContent`, for code. The tool
+  declares no `outputSchema`, as its text has none.
+
+  | Field               | Meaning                                                                                                                  |
+  | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+  | `trace_id`          | The ID of the trace                                                                                                      |
+  | `duration_ms`       | Of the whole trace, as in its `traces_list` row                                                                          |
+  | `transaction`       | The root transaction, null while none has arrived: `id`, `transaction_name`, `op`, `status`, `timestamp`, `end_timestamp`, `duration_ms` (of the root alone), `sources` (of the whole trace), `span_id`, `source`, `service_name`, `profile_uuid` (the `profiler` event of its Sentry profile, for `event_get`) |
+  | `summary`           | `status`, `span_count`, `error_count`, `failed_spans`, `exceptions`, `error_logs`, as in `traces_list`                    |
+  | `spans`             | The spans, flat, the earliest start first, those of an unknown start last; see below                                     |
+  | `spans_omitted`     | Present past `max_spans`: `{"reason": "too_many", "count": <spans there were>, "limit": <max_spans>}`                     |
+  | `n_plus_one`        | The groups of repeated queries: `transaction_id`, `query` (values as `?`), `count`, `total_ms`, `origin`, `span_ids`      |
+  | `related_errors`    | The Sentry errors of the trace, the newest first: `uuid`, `span_id`, `exception_type`, `exception_value`, `frame`, `timestamp` |
+  | `related_log_count` | The log lines of the trace of every source, Monolog records too: `logs_list` with the `trace_id` lists them              |
+
+  A span has `span_id`, `parent_span_id` (build the tree by it), `op`, `description`, `status` as sent,
+  `start_offset_ms` (from `transaction.timestamp`, else from the earliest known start; negative for a span that
+  started before the root), `duration_ms`, `is_error`, `source`, `service_name`, `peer_type` and `peer_address`
+  (what it called, as `db` and `mysql:3306`; null for a transaction) and `attributes` (null when none). Every
+  transaction but the root is a span too, where a request entered another service, with `is_transaction: true` and
+  its `transaction_id`; a span of the same ID wins. An unknown start or end makes `start_offset_ms` or `duration_ms`
+  null. `max_spans`, 300 by default and 2 000 at most, keeps the earliest spans; the summary, the repeated queries,
+  the errors and the log count cover the whole trace all the same. `frame` of an error is its innermost frame of
+  the application, else the innermost one: `file`, `line`, `function`, or null without a stack trace.
+- `max_length` with `format: spans`, or `max_spans` with `format: text`, fails the call.
 
 ### Logs
 
@@ -483,7 +512,7 @@ clearing the Sentry pages of the web UI drops them for the tool too.
   the level as it was sent.
 - `channel` is the channel of a Monolog record, `service` the service of a Sentry or OpenTelemetry log
   (`service_name` in a line); both match the whole value as sent.
-- `trace_id` gives the lines of one request from every source; `get_trace` reads its spans. A Monolog record has
+- `trace_id` gives the lines of one request from every source; `trace_get` reads its spans. A Monolog record has
   the trace ID of `extra.trace_id` or `context.trace_id`, and no span: `span_id` leaves Monolog records out.
 - `search` takes words that must all occur, in any order, in the message or in a string or number value of
   `attributes`, not in a key. Case is ignored for Latin letters only; `"quoted text"` is one phrase.
@@ -535,7 +564,7 @@ when the worker continues the trace of the request that queued the job.
 - `latency_ms` is the time the message waited in the queue before the last attempt, in milliseconds whatever unit
   the SDK sent; `dispatched_by` is the `trace_id` and `name` of the transaction that queued the job, or null.
 - `attempt_list` holds the latest 10 stored attempts, oldest first: `attempt` (its number), `status`, `failed`,
-  `duration_ms`, `latency_ms`, `started`, `trace_id` for `get_trace`, and `errors`: the `uuid` for `event_get`,
+  `duration_ms`, `latency_ms`, `started`, `trace_id` for `trace_get`, and `errors`: the `uuid` for `event_get`,
   `type` and `value` of each [error of the attempt](sentry.md#queue-jobs).
 
 ### Cron jobs
@@ -797,6 +826,7 @@ Server. The old names still work until Trap 2.0, which removes them:
 | `clear_events`    | `events_clear` | the same                                                             |
 | `pin_event`       | `event_pin`    | `uuid` for `id`                                                      |
 | `list_traces`     | `traces_list`  | `has_errors` for `errors_only`, and more: see [Traces](#traces)      |
+| `get_trace`       | `trace_get`    | `trace_id` for `id`                                                  |
 
 - `tools/list` lists the new names only, so an agent sees only them.
 - A call of an old name takes the old arguments and returns the old output: events with `id`, the ISO 8601 `time`,
@@ -807,6 +837,7 @@ Server. The old names still work until Trap 2.0, which removes them:
   rows are those of before: `id`, `name`, `service` (of the root), `services`, `sources`, `projects`, `spans`,
   `duration_ms`, `error` (a failed span or transaction), `findings` and `updated` as ISO 8601. It shares the cursor
   of `traces_list`, so it lists a trace again when only its counts change.
+- `get_trace` takes `id` and `max_length` only, and returns the text.
 - Its result carries `_meta: {"buggregator.dev/deprecated": "renamed to <new name>"}`.
 - Trap logs a warning on the first call of each old name in a run, with the new name.
 
