@@ -43,8 +43,10 @@ the events, which only lists more; here it would delete them.
 
 `since` sent as `null` or as an empty string fails the call too, and deletes nothing: unlike in the other tools, it
 does not count as left out. A client whose cursor variable is empty would delete every event otherwise. To clear
-all the events, leave `since` out. A server on the MCP Go SDK declares the argument so that it tells a missing
-one from an empty one, as a pointer.
+all the events, leave `since` out. A server on the MCP Go SDK declares the tool's `inputSchema` from
+`events_clear.input.json`, `since` a string of at least one character, rather than inferring it from a Go struct:
+an inferred pointer field takes `null`, which decodes as a missing `since` and would clear every event. Its
+handler also reads the raw arguments, and fails when `since` is present but null or empty.
 
 ## Time limit
 
