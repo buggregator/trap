@@ -57,9 +57,10 @@ final class ClearEvents implements Tool
             'properties' => [
                 'since' => [
                     'type' => 'string',
-                    'description' => 'The `cursor` of an incomplete call, or of `list_events`: only the events '
-                        . 'changed after it. All the events when omitted or empty, or when the cursor is of another Trap '
-                        . 'process; a malformed cursor is an error.',
+                    'description' => 'The `cursor` of an incomplete call, or of `list_events` or `wait_for_events`: '
+                        . 'only the events changed after it. All the events when omitted. Any other value fails the '
+                        . 'call and deletes nothing: an empty or malformed cursor, one of another tool such as '
+                        . '`list_traces`, or of an earlier run of Trap.',
                 ],
                 ...$this->filters->schema(),
                 'include_pinned' => [
@@ -121,11 +122,23 @@ final class ClearEvents implements Tool
     #[\Override]
     public function call(array $arguments): array
     {
-        $raw = $arguments['since'] ?? '';
-        // A typo must not turn "the newer ones" into "everything": only a well-formed cursor is taken
-        $raw === '' || \is_string($raw) && \preg_match('/^[^:]++:\d++$/D', $raw) === 1
-            or throw new \InvalidArgumentException('`since` must be a `cursor` returned by `list_events` or `clear_events`.');
-        $since = Cursor::since($arguments, $this->store->id, $this->store->cursor());
+        // The other tools read null as an argument left out: here that would widen the deletion
+        /** @var mixed $value */
+        foreach ($arguments as $name => $value) {
+            $value === null and throw new \InvalidArgumentException(
+                "`$name` is null: leave the argument out instead.",
+            );
+        }
+
+        // Unlike a listing, a cursor read as "everything" would delete every event
+        $since = \array_key_exists('since', $arguments)
+            ? Cursor::exact($arguments['since'], $this->store->id, $this->store->cursor())
+                ?? throw new \InvalidArgumentException(
+                    '`since` must be a `cursor` of this run of Trap, returned by `list_events`, `wait_for_events` or '
+                    . '`clear_events`: take a fresh one from `list_events` or `wait_for_events`, or leave `since` out '
+                    . 'to clear all the events.',
+                )
+            : 0;
         $filter = $this->filters->parse($arguments);
         $includePinned = Arguments::boolean($arguments, 'include_pinned');
         if ($filter->isEmpty() && $since === 0 && ($includePinned || !$this->store->hasPinned())) {

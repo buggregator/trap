@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
+use Buggregator\Trap\Module\Mcp\Tool\Cursor;
 use Buggregator\Trap\Module\Mcp\Tool\EventFilter;
+use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
+use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
@@ -20,6 +23,7 @@ use Testo\Test;
 #[Test]
 #[Covers(ClearEvents::class)]
 #[Covers(EventFilter::class)]
+#[Covers(Cursor::class)]
 final class ClearEventsTest
 {
     public function testClearsAll(): void
@@ -178,6 +182,71 @@ final class ClearEventsTest
         Assert::count($trap->store, 3);
     }
 
+    public function testCursorOfThisStoreDeletesOnlyNewerEvents(): void
+    {
+        $trap = self::trap();
+        $cursor = $trap->get(ListEvents::class)->call(['order' => 'newest', 'limit' => 1])['cursor'];
+        $new = $trap->add(Trap::log('new'));
+
+        $result = $trap->get(ClearEvents::class)->call(['since' => $cursor]);
+
+        Assert::same($result, ['removed' => 1]);
+        Assert::count($trap->store, 3);
+        Assert::null($trap->store->record($new->event->uuid));
+    }
+
+    public function testCursorOfTracesDeletesNothing(): void
+    {
+        $trap = self::trap();
+        $cursor = $trap->get(ListTraces::class)->call([])['cursor'];
+
+        self::assertFailsOnCursor($trap, $cursor);
+    }
+
+    public function testCursorOfEarlierRunDeletesNothing(): void
+    {
+        $earlier = self::trap();
+        $cursor = $earlier->get(ListEvents::class)->call([])['cursor'];
+        $trap = self::trap();
+
+        self::assertFailsOnCursor($trap, $cursor);
+    }
+
+    public function testCursorAheadOfStoreDeletesNothing(): void
+    {
+        $trap = self::trap();
+
+        self::assertFailsOnCursor($trap, $trap->store->id . ':' . ($trap->store->cursor() + 1));
+    }
+
+    public function testEmptyCursorDeletesNothing(): void
+    {
+        self::assertFailsOnCursor(self::trap(), '');
+    }
+
+    #[DataSet(['since'])]
+    #[DataSet(['type'])]
+    #[DataSet(['project'])]
+    #[DataSet(['from'])]
+    #[DataSet(['to'])]
+    #[DataSet(['search'])]
+    #[DataSet(['regex'])]
+    #[DataSet(['where'])]
+    #[DataSet(['include_pinned'])]
+    public function testNullArgumentDeletesNothing(string $name): void
+    {
+        $trap = self::trap();
+
+        try {
+            $trap->get(ClearEvents::class)->call([$name => null]);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::same($e->getMessage(), "`$name` is null: leave the argument out instead.");
+        }
+
+        Assert::count($trap->store, 3);
+    }
+
     public function testTooLongDurationDeletesNothing(): void
     {
         $trap = self::trap();
@@ -258,6 +327,21 @@ final class ClearEventsTest
         $result = $tool->call($arguments);
 
         Assert::same(JsonSchema::errors($result, $tool->outputSchema()), []);
+    }
+
+    private static function assertFailsOnCursor(Trap $trap, string $cursor): void
+    {
+        try {
+            $trap->get(ClearEvents::class)->call(['since' => $cursor]);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())
+                ->startsWith('`since` must be a `cursor` of this run of Trap')
+                ->contains('take a fresh one from `list_events`')
+                ->contains('leave `since` out');
+        }
+
+        Assert::count($trap->store, 3);
     }
 
     private static function trap(): Trap

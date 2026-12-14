@@ -188,9 +188,10 @@ final class ScanTest
         $tool = $trap->get(ClearEvents::class);
 
         $calls = 0;
-        $result = ['incomplete' => true, 'cursor' => ''];
+        $result = ['incomplete' => true];
         while (isset($result['incomplete']) && $calls < 10) {
-            $result = $tool->call(['search' => 'text 4', 'since' => $result['cursor'] ?? '']);
+            $since = isset($result['cursor']) ? ['since' => $result['cursor']] : [];
+            $result = $tool->call(['search' => 'text 4', ...$since]);
             ++$calls;
         }
 
