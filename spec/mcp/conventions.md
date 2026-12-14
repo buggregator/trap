@@ -83,11 +83,18 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
   SDK sets `Content` to an empty, non-nil list, or the SDK adds the copy itself.
 - The `inputSchema` and `outputSchema` a server sends are whole: no `$ref` to another document. The schemas here
   refer to each other to be read once; a server inlines them. MCP SDKs resolve a schema without a loader, and a
-  reference they cannot follow fails the tool list. To inline, put each referred definition in place of its `$ref`,
-  or move all of them to the `$defs` of the root and point the `$ref`s there; a `#/...` pointer of a file pasted
-  deeper no longer finds its target. Drop `$id` and `$schema` of the files pasted in. A property schema is an
-  object, `{}` at the least, never `true`: the MCP schema types `properties` as objects, and the TypeScript SDK
-  refuses a tool list with a boolean one.
+  reference they cannot follow fails the tool list.
+- An `inputSchema` a server sends is flat: `type: object`, every argument in its own `properties` with its type,
+  description and default, `additionalProperties: false`, and no `allOf`, `anyOf` or `oneOf` at its root. Model
+  hosts refuse a tool whose input schema combines schemas at the root, the Anthropic API among them, and that fails
+  the whole request; the MCP Go SDK fills in only the defaults of the root `properties`. The input files here
+  combine a tool's own arguments with a filter file by `allOf`, with an `{}` placeholder per filter argument, and
+  `unevaluatedProperties: false`: to inline one, put the filter's property schemas in place of the placeholders and
+  drop the `allOf`.
+- Elsewhere, to inline, put each referred definition in place of its `$ref`, or move all of them to the `$defs` of
+  the root and point the `$ref`s there; a `#/...` pointer of a file pasted deeper no longer finds its target. Drop
+  `$id` and `$schema` of the files pasted in. A property schema is an object, `{}` at the least, never `true`: the
+  MCP schema types `properties` as objects, and the TypeScript SDK refuses a tool list with a boolean one.
 - `content` still carries what is no copy of the object: the text of a tool that returns text, and the
   [links to assets](#assets).
 - A tool that returns text sends it as one text item of `content`, without `structuredContent`.
