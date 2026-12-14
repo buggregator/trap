@@ -42,6 +42,12 @@ filter. These guard against losing data, so they hold for the old route as for t
 
 ## Server 2.21
 
+### Transport
+
+- A request with an `Origin` header of a host other than a loopback one gets `403`, unless the server is set up to
+  allow that origin; Server 2.21 served it. A browser-based MCP client on another host needs its origin allowed.
+  Agents and code send no `Origin` and are served as before.
+
 ### `events_list`
 
 | Server 2.21                                                                                           | Under the contract                                                                                                                                                                         |

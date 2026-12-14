@@ -10,7 +10,9 @@ part of the contract: a server MAY offer them to agents, a client of the contrac
 - A server MUST answer a `POST` with `Content-Type: application/json`, one JSON-RPC response per request.
 - A server MUST NOT require a session: a request without `Mcp-Session-Id` is served as any other.
 - A server MUST support the protocol versions `2025-11-25`, `2025-06-18` and `2025-03-26`.
-- A request with an `Origin` header of a host other than a loopback one gets `403`.
+- A request with an `Origin` header of a host other than a loopback one gets `403`, as MCP asks servers to check
+  the origin against DNS rebinding, unless the server is set up to allow that origin. A request without `Origin`,
+  as from an agent or a test, is served.
 
 ## Client
 
