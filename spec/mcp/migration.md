@@ -47,6 +47,16 @@ filter. These guard against losing data, so they hold for the old route as for t
 - A request with an `Origin` header of a host other than a loopback one gets `403`, unless the server is set up to
   allow that origin; Server 2.21 served it. A browser-based MCP client on another host needs its origin allowed.
   Agents and code send no `Origin` and are served as before.
+- Server 2.21 runs the Streamable HTTP handler of the Go SDK with its defaults; [transport.md](transport.md)
+  changes it:
+  - it answered a `POST` with `text/event-stream`, and answers with `application/json` now;
+  - it issued `Mcp-Session-Id`, answered `404` for an unknown session and served `GET` and `DELETE`; it keeps no
+    session now, and a client that sends no session ID is served;
+  - it served every path; the endpoint is `/mcp` now, unless set up otherwise;
+  - it took only `Bearer <token>` as written and answered a bare `401`; it takes the scheme in any case now, and
+    its `401` carries `WWW-Authenticate`.
+
+  A client that follows [transport.md](transport.md#client) works with both the old and the new behaviour.
 
 ### `events_list`
 
@@ -122,7 +132,7 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 | Server 2.21                                                                | Under the contract                                                         |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `{"total", "data": [...]}`                                                 | `{"logs": [...], "total", "cursor", "has_more"}`                           |
-| `timestamp`, ISO 8601                                                      | A number                                                                   |
+| `timestamp`, a string of Unix seconds, as `"1.765102242033e+09"`           | A number                                                                   |
 | `channel`, `service_name`, `trace_id`, `span_id` an empty string when none | Null                                                                       |
 | `level_name` of a Sentry log: the normalised level                         | The level as sent                                                          |
 | `window`                                                                   | Deprecated, as `from` with a duration; `from` and `to` added               |
