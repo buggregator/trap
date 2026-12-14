@@ -29,6 +29,8 @@ tool the contract renames keeps its old behaviour under the old name; see
 - Added: `since`, `cursor`, `has_more`, `order`, `limit: 0`, `regex`, a list in `project`, `window`.
 - An empty `source` or `level` is no condition; Trap 1.29 failed the call.
 - `offset` with `order: oldest` or with `since` fails; Trap 1.29 had neither.
+- The lines come in the order they were added, the oldest first, by default; Trap 1.29 gave the newest first. Pass
+  `order: newest` for the order of before.
 
 The renamed tools of Trap 1.29, as `list_events` and `list_traces`, become old routes: they keep their arguments
 and outputs, their ISO 8601 times too, with the two changes of [Renamed tools](conventions.md#renamed-tools): no
@@ -77,23 +79,23 @@ filter. These guard against losing data, so they hold for the old route as for t
 Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under two names. Under the contract
 `traces_list` changes as follows, and `sentry_traces_list` becomes its old route, unlisted, with the old behaviour.
 
-| Server 2.21                                                 | Under the contract                                                                                                   |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `{"data": [...], "meta": {"returned", "total", "scanned"}}` | `{"traces": [...], "cursor", "has_more"}`; no total                                                                  |
-| The newest root start first                                 | The oldest change first; `order: newest` for the latest change first                                                 |
-| `received_at`, ISO 8601                                     | `timestamp`, a number                                                                                                |
-| `n_plus_one_groups`                                         | `n_plus_one_count`                                                                                                   |
-| `error_logs` of the Sentry and OpenTelemetry logs           | Of every source, Monolog records too: `error_count`, `status`, `has_errors` follow                                   |
-| `name` contains the text                                    | `name` matches the whole value, `*` for any characters: `*orders*`                                                   |
-| `min_duration_ms` of the root transaction                   | Of the whole trace, `duration_ms` of the row                                                                         |
-| `window`: traces that started within it                     | Deprecated, as `from` with a duration: traces last changed within it                                                 |
-| `window` of a value Go cannot parse: ignored                | The call fails                                                                                                       |
-| `limit` 0 or below: the default; above 100: 100             | `0`: only the cursor; below 0 or above 100: the call fails                                                           |
-| Only the traces with a transaction                          | Traces of spans alone too, with `transaction_id` null                                                                |
-| `op` an empty string when none                              | Null                                                                                                                 |
-| `n_plus_one: true` looks through the newest 1 000 traces    | Through all of them                                                                                                  |
-| Row fields                                                  | Added: `projects`, `updated_timestamp`                                                                               |
-| Added                                                       | `since`, `order`, `trace_id`, `source`, `has_errors`, `service`, `from`, `to`, `search`, `regex`, lists in `project` |
+| Server 2.21                                                 | Under the contract                                                                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{"data": [...], "meta": {"returned", "total", "scanned"}}` | `{"traces": [...], "cursor", "has_more"}`; no total                                                                                                    |
+| The newest root start first                                 | The oldest change first; `order: newest` for the latest change first                                                                                   |
+| `received_at`, ISO 8601                                     | `timestamp`, a number                                                                                                                                  |
+| `n_plus_one_groups`                                         | `n_plus_one_count`                                                                                                                                     |
+| `error_logs` of the Sentry and OpenTelemetry logs           | Of every source, Monolog records too: `error_count`, `status`, `has_errors` follow                                                                     |
+| `name` contains the text                                    | `name` matches the whole value, `*` for any characters: `*orders*`                                                                                     |
+| `min_duration_ms` of the root transaction                   | Of the whole trace, `duration_ms` of the row                                                                                                           |
+| `window`: traces that started within it                     | Deprecated, as `from` with a duration: traces last changed within it                                                                                   |
+| `window` of a value Go cannot parse: ignored                | The call fails                                                                                                                                         |
+| `limit` 0 or below: the default; above 100: 100             | `0`: only the cursor; below 0 or above 100: the call fails                                                                                             |
+| Only the traces with a transaction                          | Traces of spans alone too, with `transaction_id` null                                                                                                  |
+| `op` an empty string when none                              | Null                                                                                                                                                   |
+| `n_plus_one: true` looks through the newest 1 000 traces    | Through all of them                                                                                                                                    |
+| Row fields                                                  | Added: `projects`, `updated_timestamp`                                                                                                                 |
+| Added                                                       | `since`, `order`, `trace_id`, `source`, `has_errors`, `service`, `from`, `to`, `search`, `regex`, `spans`, `min_spans`, `has_root`, lists in `project` |
 
 ### `trace_get`
 
@@ -132,6 +134,7 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 | Server 2.21                                                                              | Under the contract                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `{"total", "data": [...]}`                                                               | `{"logs": [...], "total", "cursor", "has_more"}`                           |
+| The newest first                                                                         | The oldest added first; `order: newest` for the newest                     |
 | `timestamp`, ISO 8601 with milliseconds, as `"2025-12-07T10:10:42.033Z"`; `""` when none | A number; null when none                                                   |
 | `channel`, `service_name`, `trace_id`, `span_id` an empty string when none               | Null                                                                       |
 | `level_name` of a Sentry log: the normalised level                                       | The level as sent                                                          |

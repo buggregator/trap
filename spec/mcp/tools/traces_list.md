@@ -8,23 +8,26 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 
 ## Arguments
 
-| Argument          | Type                         | Default  | Meaning                                                         |
-| ----------------- | ---------------------------- | -------- | --------------------------------------------------------------- |
-| `since`           | string                       |          | The `cursor` of a previous call: the traces changed after it    |
-| `trace_id`        | string or list               |          | Only these traces                                               |
-| `project`         | string or list               |          | Only the part of each trace sent to these projects              |
-| `source`          | `sentry` or `otel`           |          | Only the traces with a part from this source                    |
-| `has_errors`      | boolean                      | `false`  | Only the traces with an error; see [Errors](#errors-of-a-trace) |
-| `n_plus_one`      | boolean                      | `false`  | Only the traces with a repeated query                           |
-| `service`         | string or list               |          | Only the traces with a part of these services                   |
-| `name`            | string                       |          | Only the traces whose `transaction_name` matches                |
-| `min_duration_ms` | number                       |          | Only the traces that last this long or longer                   |
-| `from`, `to`      | [time](event_filter.md#time) |          | Only the traces last changed in this span of time               |
-| `window`          | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                          |
-| `search`          | string                       |          | [Words](event_filter.md#search) the spans of a trace hold       |
-| `regex`           | boolean                      | `false`  | `search` is a PCRE pattern                                      |
-| `order`           | `oldest` or `newest`         | `oldest` | As in [Reading a stream](../conventions.md#reading-a-stream)    |
-| `limit`           | integer, 0 to 100            | 20       | The most traces; `0`: the cursor of now                         |
+| Argument          | Type                         | Default  | Meaning                                                                        |
+| ----------------- | ---------------------------- | -------- | ------------------------------------------------------------------------------ |
+| `since`           | string                       |          | The `cursor` of a previous call: the traces changed after it                   |
+| `trace_id`        | string or list               |          | Only these traces                                                              |
+| `project`         | string or list               |          | Only the part of each trace sent to these projects                             |
+| `source`          | `sentry` or `otel`           |          | Only the traces with a part from this source                                   |
+| `has_errors`      | boolean                      | `false`  | Only the traces with an error; see [Errors](#errors-of-a-trace)                |
+| `n_plus_one`      | boolean                      | `false`  | Only the traces with a repeated query                                          |
+| `service`         | string or list               |          | Only the traces with a part of these services                                  |
+| `name`            | string                       |          | Only the traces whose `transaction_name` matches                               |
+| `min_duration_ms` | number                       |          | Only the traces that last this long or longer                                  |
+| `spans`           | object or list               |          | Only the traces with spans that match; see [Span conditions](#span-conditions) |
+| `min_spans`       | integer, 1 or more           |          | Only the traces of at least this many spans (`span_count`)                     |
+| `has_root`        | boolean                      |          | `true`: only the traces whose root has arrived; `false`: not yet               |
+| `from`, `to`      | [time](event_filter.md#time) |          | Only the traces last changed in this span of time                              |
+| `window`          | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                                         |
+| `search`          | string                       |          | [Words](event_filter.md#search) the spans of a trace hold                      |
+| `regex`           | boolean                      | `false`  | `search` is a PCRE pattern                                                     |
+| `order`           | `oldest` or `newest`         | `oldest` | As in [Reading a stream](../conventions.md#reading-a-stream)                   |
+| `limit`           | integer, 0 to 100            | 20       | The most traces; `0`: the cursor of now                                        |
 
 - `project` narrows the trace too: a row sums up only the part of the trace sent to those projects.
 - `service` and `name` match the whole value in any case, with `*` for any characters: `GET /api/*`. `service`
@@ -41,6 +44,42 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 - A condition that takes nothing, as an empty list, fails the call, as in
   [the event filter](event_filter.md#conditions-that-take-nothing). `limit: 0` takes no other argument, but one at its
   default; see [Arguments](../conventions.md#arguments).
+
+### Span conditions
+
+`spans` asks for spans of the trace: one condition, an object, or a list of them. A trace matches when each
+condition is met by a span of it; two conditions may be met by the same span. "A `POST /checkout` entry and a
+query to MySQL":
+
+```json
+{"spans": [{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": {"db.system": "mysql"}}]}
+```
+
+A condition holds the fields of a [span of `trace_get`](trace_get.md#format-spans), all of which the span must
+match, at least one:
+
+| Field          | Matches                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| `op`           | The operation, as `db.sql.query`                                                                |
+| `description`  | The description, as the SQL or the URL; an OpenTelemetry span's name                            |
+| `service_name` | The service                                                                                     |
+| `source`       | `sentry` or `otel`                                                                              |
+| `peer_type`    | `db`, `http`, `cache`, `queue`, `unknown`                                                       |
+| `is_error`     | `true` for a failed span, `false` for another                                                   |
+| `attributes`   | An object: each attribute given must match, as [`where`](event_filter.md#fields) matches fields |
+
+- A string matches the whole value in any case, with `*` for any characters; a number an equal number; a list of
+  values any of them. A span without the field does not match. A condition with a field no span has, or with no
+  field, fails the call.
+- A transaction counts as a span here, as in `spans` of `trace_get`.
+- The conditions look at the part of the trace sent to `project` when it is given.
+
+### Whether the root has arrived
+
+`has_root: true` keeps the traces whose [root](#the-root-of-a-trace) transaction has arrived: a Sentry transaction,
+or the entry span of an OpenTelemetry service, which the SDK exports when it ends, after its children. So the root
+tells that the service is done with the request, though a distributed trace may still get the parts of other
+services.
 
 ## Output
 
@@ -77,7 +116,7 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 | ------------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
 | `trace_id`          | string         | The ID to pass to `trace_get`                                                                        |
 | `transaction_id`    | string or null | The root transaction; null while none has arrived                                                    |
-| `transaction_name`  | string or null | The name of the root; see [The root](#the-root)                                                      |
+| `transaction_name`  | string or null | The name of the root; see [The root of a trace](#the-root-of-a-trace)                                |
 | `op`                | string or null | The operation of the root, as `http.server`                                                          |
 | `status`            | string         | Of the whole trace: `error` when `error_count` is above 0, else `root_status`, `ok` when it is empty |
 | `root_status`       | string         | The status of the root as sent; empty when it sent none                                              |
@@ -97,7 +136,7 @@ Schemas: [input](../schemas/traces_list.input.json), [output](../schemas/traces_
 `status`, `root_status` and the counts are those of the trace list of the web UI 1.48, `error_logs` of every log
 source, as Trap's web UI counts it; Server 2.21 left the Monolog records out.
 
-### The root
+### The root of a trace
 
 The root is a transaction of the trace: a Sentry transaction, or the entry span of an OpenTelemetry service. Of
 several, a transaction without a parent goes before one with a parent, as an entry span continuing a remote call;

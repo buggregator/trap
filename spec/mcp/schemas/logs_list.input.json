@@ -23,8 +23,9 @@
         "regex": {},
         "order": {
             "type": "string",
-            "enum": ["newest", "oldest"],
-            "description": "`newest`: the latest `limit` lines by their time, newest first. `oldest`: the lines in the order they were added, to page with `cursor`. When left out: `oldest` with `since`, else `newest`. No schema default, as it depends on `since`."
+            "enum": ["oldest", "newest"],
+            "default": "oldest",
+            "description": "`oldest`: the lines in the order they were added, to page with `cursor`. `newest`: the latest `limit` lines by their time, newest first."
         },
         "limit": {
             "type": "integer",

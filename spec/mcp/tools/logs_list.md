@@ -9,23 +9,23 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 
 ## Arguments
 
-| Argument     | Type                         | Default | Meaning                                                              |
-| ------------ | ---------------------------- | ------- | -------------------------------------------------------------------- |
-| `since`      | string                       |         | The `cursor` of a previous call: the lines added or changed after it |
-| `source`     | string or list               |         | `monolog`, `sentry`, `otel`                                          |
-| `level`      | string or list               |         | Of [the levels](#levels): `trace` to `fatal`                         |
-| `channel`    | string                       |         | Only the Monolog records of this channel, as sent                    |
-| `service`    | string                       |         | Only the Sentry and OpenTelemetry logs of this service               |
-| `trace_id`   | string                       |         | Only the lines of this trace: the logs of one request                |
-| `span_id`    | string                       |         | Only the lines of this span; Monolog records have none               |
-| `project`    | string or list               |         | Only the lines of these projects                                     |
-| `from`, `to` | [time](event_filter.md#time) |         | Only the lines made in this span of time                             |
-| `window`     | duration, deprecated         |         | As `from` with a duration: `15m`, `1h`                               |
-| `search`     | string                       |         | [Words](event_filter.md#search) of the message or of a value         |
-| `regex`      | boolean                      | `false` | `search` is a PCRE pattern                                           |
-| `order`      | `newest` or `oldest`         | see     | See [Order](#order)                                                  |
-| `limit`      | integer, 0 to 200            | 50      | The most lines; `0`: the cursor of now                               |
-| `offset`     | integer                      | 0       | `order: newest` only: how many of the newest lines to skip           |
+| Argument     | Type                         | Default  | Meaning                                                              |
+| ------------ | ---------------------------- | -------- | -------------------------------------------------------------------- |
+| `since`      | string                       |          | The `cursor` of a previous call: the lines added or changed after it |
+| `source`     | string or list               |          | `monolog`, `sentry`, `otel`                                          |
+| `level`      | string or list               |          | Of [the levels](#levels): `trace` to `fatal`                         |
+| `channel`    | string                       |          | Only the Monolog records of this channel, as sent                    |
+| `service`    | string                       |          | Only the Sentry and OpenTelemetry logs of this service               |
+| `trace_id`   | string                       |          | Only the lines of this trace: the logs of one request                |
+| `span_id`    | string                       |          | Only the lines of this span; Monolog records have none               |
+| `project`    | string or list               |          | Only the lines of these projects                                     |
+| `from`, `to` | [time](event_filter.md#time) |          | Only the lines made in this span of time                             |
+| `window`     | duration, deprecated         |          | As `from` with a duration: `15m`, `1h`                               |
+| `search`     | string                       |          | [Words](event_filter.md#search) of the message or of a value         |
+| `regex`      | boolean                      | `false`  | `search` is a PCRE pattern                                           |
+| `order`      | `oldest` or `newest`         | `oldest` | See [Order](#order)                                                  |
+| `limit`      | integer, 0 to 200            | 50       | The most lines; `0`: the cursor of now                               |
+| `offset`     | integer                      | 0        | `order: newest` only: how many of the newest lines to skip           |
 
 - `source` and `level` take a list, or a comma list for the clients of Server 2.21, in any case. An unknown value
   fails the call.
@@ -35,7 +35,7 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
   attribute, `{"type": ..., "value": ...}`, only the `value`.
 - `from` and `to` match the time the line was made; a Monolog record has the time it was caught. A line without a
   `timestamp` is left out by either. `window` is for the clients of Server 2.21; with `from` or `to` it fails the call.
-- An empty `since` counts as not sent, for the default `order` and the rule of `offset` too.
+- An empty `since` counts as not sent, for the rule of `offset` too.
 - An empty string in `source`, `level`, `channel`, `service`, `trace_id`, `span_id`, `project` or `search` is no
   condition, as in Server 2.21 and, but for `source` and `level`, in Trap 1.29. An empty list fails the call, as in
   [the event filter](event_filter.md#conditions-that-take-nothing), and so does `regex: true` without a `search` or
@@ -43,8 +43,7 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 - `window` reads as in [`traces_list`](traces_list.md#arguments): as Server 2.21 read it.
 - `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
 - `limit: 0` takes no other argument; `offset` above 0 with `order: oldest` or with `since` fails the call. An
-  argument at its default counts as not sent; see [Arguments](../conventions.md#arguments). `order` has no schema
-  default, so `limit: 0` takes any `order`, which changes nothing, as `order: oldest` passes with it in every stream.
+  argument at its default counts as not sent; see [Arguments](../conventions.md#arguments).
 
 ## Levels
 
@@ -112,8 +111,8 @@ is `info`. `level_name` keeps the level as it was sent, empty when none was.
 
 ## Order
 
-The default is `newest` without `since`, as before the contract, and `oldest` with it, as for every stream: a
-client that reads on with the cursor misses no line.
+The default is `oldest`, as for every stream: a client that reads on with the cursor misses no line. The Logs page
+of the web UI and an agent after the latest lines pass `order: newest`.
 
 - `newest`: of the matching lines, added after `since` when it is given, the first `limit` by `timestamp`, newest
   first, the lines without one last. `has_more` tells that matching lines come past `offset` + `limit`, or were left

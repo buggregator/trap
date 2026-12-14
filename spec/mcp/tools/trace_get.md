@@ -102,7 +102,7 @@ The trace as an object in `structuredContent`:
 }
 ```
 
-- `transaction` is the [root](traces_list.md#the-root) transaction; null while none has arrived.
+- `transaction` is the [root](traces_list.md#the-root-of-a-trace) transaction; null while none has arrived.
 - `start_offset_ms` of a span counts from `transaction.timestamp`; while `transaction` or its `timestamp` is null,
   from the earliest known start of any span, so no span has a negative one then. A span that started before the
   root transaction has a negative one.

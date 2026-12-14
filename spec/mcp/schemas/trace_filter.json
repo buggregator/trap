@@ -14,6 +14,31 @@
             "type": "string",
             "deprecated": true,
             "description": "As `from` with a duration, for the clients of Server 2.21, read as Server 2.21 reads it: trimmed of spaces, a Go duration as `90m` or `1h30m`, or days alone as `2d`. Empty, `all`, `0` or a duration of zero or below: no window. A value that does not parse fails the call, and so does `window` with `from` or `to`."
+        },
+        "match": {
+            "anyOf": [
+                {"type": ["string", "number"]},
+                {"type": "array", "items": {"type": ["string", "number"]}, "minItems": 1}
+            ]
+        },
+        "span_condition": {
+            "type": "object",
+            "description": "The fields a span must all match: a string in any case with `*` for any characters, a number an equal number, a list any of its values.",
+            "properties": {
+                "op": {"$ref": "#/$defs/match"},
+                "description": {"$ref": "#/$defs/match"},
+                "service_name": {"$ref": "#/$defs/match"},
+                "source": {"type": "string", "enum": ["sentry", "otel"]},
+                "peer_type": {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]},
+                "is_error": {"type": "boolean"},
+                "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {"$ref": "#/$defs/match"}
+                }
+            },
+            "minProperties": 1,
+            "additionalProperties": false
         }
     },
     "type": "object",
@@ -53,6 +78,22 @@
             "type": "number",
             "minimum": 0,
             "description": "Only the traces that last this many milliseconds or longer."
+        },
+        "spans": {
+            "anyOf": [
+                {"$ref": "#/$defs/span_condition"},
+                {"type": "array", "items": {"$ref": "#/$defs/span_condition"}, "minItems": 1}
+            ],
+            "description": "Only the traces where each condition is met by a span: all its fields match, strings in any case with `*` for any characters."
+        },
+        "min_spans": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only the traces of at least this many spans and transactions."
+        },
+        "has_root": {
+            "type": "boolean",
+            "description": "`true`: only the traces whose root transaction has arrived; `false`: only those still without it."
         },
         "from": {
             "$ref": "event_filter.json#/$defs/time",
