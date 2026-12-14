@@ -21,7 +21,7 @@ final class Cursor
     /** What a cursor of each stream is returned by, for the message of a cursor passed to another stream. */
     private const STREAMS = [
         self::EVENTS => 'the events, of `events_list`, `events_wait` or `events_clear`',
-        self::TRACES => 'the traces, of `traces_list`',
+        self::TRACES => 'the traces, of `traces_list` or `traces_wait`',
         self::LOGS => 'the log lines, of `logs_list`',
     ];
 

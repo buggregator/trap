@@ -352,6 +352,7 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 | Tool          | Arguments                                                         | Result                                                                                                                          |
 | ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `traces_list` | `since` (cursor), [trace filter](#trace-filter), `order`, `limit` | `traces`: one row per trace, see below; `cursor` to pass next; `has_more`                                                       |
+| `traces_wait` | `since` (cursor), [trace filter](#trace-filter), `count`, `timeout` | As `traces_list`, and `timed_out`; see [Waiting for a trace](#waiting-for-a-trace) |
 | `trace_get`   | `trace_id`, `project`, `format`, `max_length`, `max_spans`        | The trace as plain text, or with `format: spans` as an object of its spans, errors and repeated queries; see [Reading a trace](#reading-a-trace) |
 
 - `traces_list` returns the traces changed after `since`, oldest change first, at most `limit` of them (20 by
@@ -445,6 +446,27 @@ values. A string matches the whole value in any case, with `*` for any character
 of values any of them, in every field but `is_error`, which takes one boolean. A span without the field does not
 match. An unknown field, a condition without fields, an empty string or an empty list fails the call. With
 `project`, the conditions look at the part of the trace sent to those projects.
+
+#### Waiting for a trace
+
+`traces_wait` waits until the traces changed after `since` that match the [trace filter](#trace-filter) number
+`count` (1 by default, 50 at most), or until `timeout` seconds pass (30 by default, 50 at most), and returns what
+`traces_list` with the same `since` and filter, `order: oldest` and `limit: count` returns then, with `timed_out`.
+The start, the changes while waiting and the limits are those of [`events_wait`](#waiting-for-events): without
+`since` only the traces changed after the call start count, and it fails in a JSON-RPC batch.
+
+A trace comes in parts: an SDK sends its spans in batches, each service of a distributed trace its own. A trace
+counts when a change makes it match the filter; a change that leaves it short of the filter does not end the wait.
+So the filter is the condition to wait for: `has_root: true` for the root of the service, a sign that the service is
+done with the request; `spans` for the spans the agent needs; `min_spans`; `has_errors: true`. A check the filter
+cannot express, as "three queries to MySQL", is the agent's: it waits on with the returned cursor and reads the trace
+with `trace_get` and `format: spans` at each return.
+
+```text
+traces_list  {"limit": 0}                                          → cursor, before the code runs
+traces_wait  {"since": cursor, "trace_id": id, "has_root": true}   → the trace once its root has arrived
+trace_get    {"trace_id": id, "format": "spans"}                   → the spans to check
+```
 
 #### Reading a trace
 

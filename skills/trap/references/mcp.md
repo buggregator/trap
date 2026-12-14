@@ -49,6 +49,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
 | `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
 | `traces_list`     | Sentry and OpenTelemetry traces changed after `since`, a row each, see [Traces](#traces)             |
+| `traces_wait`     | Waits until `count` traces (1) match the `traces_list` filter, up to `timeout` seconds (30, max 50)   |
 | `trace_get`       | One trace: text with its span tree under its findings, or `format: spans` as an object                |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs in one stream, newest first, see [Logs](#logs)             |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
@@ -164,6 +165,19 @@ fields a span must all match: `op`, `description` (an OTel span's name), `servic
 (`db`, `http`, `cache`, `queue`, `unknown`), `is_error`, `attributes` (an object). Strings match the whole value in
 any case with `*`, numbers equal, a list any of its values. A query to MySQL from a `POST /checkout`:
 `{"spans": [{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": {"db.system": "mysql"}}]}`.
+
+Wait for a trace with `traces_wait` (`since`, the filter of `traces_list`, `count`, `timeout`) rather than polling:
+a trace counts once a change makes it match the filter, so put the condition in the filter. A batch of spans short
+of it does not end the wait. Take the cursor before the code runs, then wait for the root of the service, its sign
+that the request is done, and check the spans:
+
+```text
+traces_list {"limit": 0}                                         → cursor
+traces_wait {"since": cursor, "trace_id": id, "has_root": true}  → the trace once its root arrived
+trace_get   {"trace_id": id, "format": "spans"}                  → the spans to check
+```
+
+A check the filter can't express (three MySQL queries): wait again with the returned cursor and check each time.
 
 `trace_get` takes `trace_id` (any case) and `project` to narrow it. As text, the default, it gives a header with
 the `status`, the findings and the span tree with durations and attributes, cut at `max_length` (50 000); a

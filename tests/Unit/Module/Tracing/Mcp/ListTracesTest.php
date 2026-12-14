@@ -118,7 +118,7 @@ final class ListTracesTest
     {
         Expect::exception(\InvalidArgumentException::class)->withMessage(
             '`since` is a cursor of the events, of `events_list`, `events_wait` or `events_clear`; pass a cursor of '
-            . 'the traces, of `traces_list`.',
+            . 'the traces, of `traces_list` or `traces_wait`.',
         );
 
         (new Trap())->get(ListTraces::class)->call(['since' => 'e.0123abcd:1']);

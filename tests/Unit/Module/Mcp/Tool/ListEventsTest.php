@@ -180,7 +180,7 @@ final class ListEventsTest
         $trap = new Trap();
 
         Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('`since` is a cursor of the traces, of `traces_list`; pass a cursor of the events, of `events_list`, `events_wait` or `events_clear`.');
+            ->withMessage('`since` is a cursor of the traces, of `traces_list` or `traces_wait`; pass a cursor of the events, of `events_list`, `events_wait` or `events_clear`.');
 
         $trap->get(ListEvents::class)->call(['since' => 't.' . $trap->store->id . ':0']);
     }

@@ -32,7 +32,6 @@ The specs are ahead of Trap's code in these:
 - An empty string in a filter argument of `logs_list` but `source`, `level`, `from` and `to` is no condition rather
   than failing.
 
-- `traces_list`, `traces_wait` and `trace_get` are still `list_traces` and `get_trace`, with the fields of before.
 - `logs_list` lacks what [migration.md](../migration.md#trap-129) lists as added, and still takes `offset`;
   `logs_wait` is missing.
 - The `trace_id` filter of `logs_list` matches the case as sent, not [any case](../conventions.md#trace-ids); only

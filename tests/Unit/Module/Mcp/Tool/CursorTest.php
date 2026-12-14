@@ -58,8 +58,8 @@ final class CursorTest
         Cursor::since(['since' => 5], Cursor::EVENTS, self::STORE, 10);
     }
 
-    #[DataSet(['t.a1b2:5', 'the traces, of `traces_list`'], 'of traces, this store')]
-    #[DataSet(['t.ffff:5', 'the traces, of `traces_list`'], 'of traces, another store')]
+    #[DataSet(['t.a1b2:5', 'the traces, of `traces_list` or `traces_wait`'], 'of traces, this store')]
+    #[DataSet(['t.ffff:5', 'the traces, of `traces_list` or `traces_wait`'], 'of traces, another store')]
     #[DataSet(['l.a1b2:5', 'the log lines, of `logs_list`'], 'of log lines')]
     public function testSinceRejectsCursorOfAnotherStream(string $since, string $stream): never
     {
