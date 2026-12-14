@@ -64,7 +64,7 @@ final class SpanCondition
         ];
 
         return [
-            'description' => 'Only the traces where each condition is met by a span, a transaction included; two '
+            'description' => 'Only the traces where each condition is met by a span, every transaction included, the root too; two '
                 . 'conditions may be met by the same span. A condition holds fields of a span of `trace_get`, all of '
                 . 'which the span must match: `op`, `description` (an OpenTelemetry span\'s name), `service_name`, '
                 . '`source` (`sentry`, `otel`), `peer_type` (`db`, `http`, `cache`, `queue`, `unknown`), `is_error` '

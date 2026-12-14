@@ -13,8 +13,9 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  * of the MCP server share the findings.
  *
  * A container singleton. The findings stay on the {@see Trace} with the state they were found at and serve every
- * read until the trace changes: its {@see Trace::$seq} grows with every arrival, and its size drops when spans go
- * by eviction or clearing, which leave the sequence number alone.
+ * read until the spans of the trace change: its {@see Trace::$spanSeq} grows with every arrival of a span or a
+ * transaction, unlike {@see Trace::$seq}, which a change of its error counts moves too, and its size drops when
+ * spans go by eviction or clearing, which leave the sequence numbers alone.
  *
  * @internal
  */
@@ -55,7 +56,7 @@ final class TraceInsights
         \sort($projects, \SORT_STRING);
         // Serialized: a string key whatever the names, where project `1` alone would make an int key
         $scope = \serialize($projects);
-        $state = [$this, $trace->seq, $trace->size()];
+        $state = [$this, $trace->spanSeq, $trace->size()];
         $cached = $trace->insights[$scope] ?? null;
         if ($cached !== null && \array_slice($cached, 0, 3) === $state) {
             return $cached[3];
@@ -87,6 +88,7 @@ final class TraceInsights
         $part->transactions = \array_filter($trace->transactions, $in);
         $part->spans = \array_filter($trace->spans, $in);
         $part->seq = $trace->seq;
+        $part->spanSeq = $trace->spanSeq;
         $part->updatedAt = $trace->updatedAt;
 
         return $part;

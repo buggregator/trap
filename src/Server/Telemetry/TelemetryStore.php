@@ -61,6 +61,12 @@ final class TelemetryStore implements Processable
     /** @var list<Log> From the oldest */
     private array $logs = [];
 
+    /**
+     * @var array<string, array<string, array{int<0, max>, int<0, max>}>> Trace ID in lower case => project => its
+     *      error lines and all its lines, of {@see self::$logs}
+     */
+    private array $logCounts = [];
+
     /** @var list<Metric> From the oldest */
     private array $metrics = [];
 
@@ -135,13 +141,13 @@ final class TelemetryStore implements Processable
     {
         $now = ($this->clock)();
         foreach ($batch->transactions as $transaction) {
-            $trace = $this->touch($transaction->traceId, $now);
+            $trace = $this->touch($transaction->traceId, $now, spans: true);
             isset($trace->transactions[$transaction->id]) or ++$this->size;
             $trace->transactions[$transaction->id] = $transaction;
         }
 
         foreach ($batch->spans as $span) {
-            $trace = $this->touch($span->traceId, $now);
+            $trace = $this->touch($span->traceId, $now, spans: true);
             isset($trace->spans[$span->spanId]) or ++$this->size;
             unset($trace->spans[$span->spanId]);
             $trace->spans[$span->spanId] = $span;
@@ -150,10 +156,16 @@ final class TelemetryStore implements Processable
         $this->evictTraces();
 
         if ($batch->logs !== []) {
-            $this->logs = self::trim([...$this->logs, ...$batch->logs], $this->maxLogs);
+            $logs = [...$this->logs, ...$batch->logs];
+            $this->logs = self::trim($logs, $this->maxLogs);
+            $dropped = \array_slice($logs, 0, \count($logs) - \count($this->logs));
             foreach ($batch->logs as $log) {
-                $log->traceId !== null && LogLevel::isError(LogLevel::of($log->level)) and $this->countsChanged($log->traceId);
+                $this->countLog($log, 1);
             }
+            foreach ($dropped as $log) {
+                $this->countLog($log, -1);
+            }
+            $this->logsChanged([...$batch->logs, ...$dropped]);
         }
 
         if ($batch->metrics !== []) {
@@ -193,17 +205,23 @@ final class TelemetryStore implements Processable
         return $this->traces;
     }
 
+    /**
+     * A trace by its ID in any case: trace IDs are hexadecimal, and a trace is stored under its ID in lower case.
+     */
     public function trace(string $traceId): ?Trace
     {
-        return $this->traces[$traceId] ?? null;
+        return $this->traces[\strtolower($traceId)] ?? null;
     }
 
     /**
-     * A trace by its ID in any case: trace IDs are hexadecimal, and SDKs send them in lower case.
+     * The log lines with the trace ID, by their project.
+     *
+     * @return array<string, array{int<0, max>, int<0, max>}> Project => the lines of the `error` and `fatal` levels
+     *         of {@see LogLevel}, and all of them.
      */
-    public function find(string $traceId): ?Trace
+    public function traceLogs(string $traceId): array
     {
-        return $this->traces[$traceId] ?? $this->traces[\strtolower($traceId)] ?? null;
+        return $this->logCounts[\strtolower($traceId)] ?? [];
     }
 
     /**
@@ -214,12 +232,12 @@ final class TelemetryStore implements Processable
      */
     public function countsChanged(string $traceId): bool
     {
-        $trace = $this->find($traceId);
+        $trace = $this->trace($traceId);
         if ($trace === null) {
             return false;
         }
 
-        $this->touch($trace->id, ($this->clock)());
+        $this->touch($trace->id, ($this->clock)(), spans: false);
 
         return true;
     }
@@ -271,14 +289,18 @@ final class TelemetryStore implements Processable
         ));
 
         if ($project === null) {
-            $this->traces = $this->logs = $this->metrics = [];
+            $this->traces = $this->logs = $this->metrics = $this->logCounts = [];
             $this->size = 0;
             return;
         }
 
         $other = static fn(Log|Metric|Span|Transaction $item): bool => $item->project !== $project;
+        $removed = \array_values(\array_filter($this->logs, static fn(Log $log): bool => !$other($log)));
         $this->logs = \array_values(\array_filter($this->logs, $other));
         $this->metrics = \array_values(\array_filter($this->metrics, $other));
+        foreach ($removed as $log) {
+            $this->countLog($log, -1);
+        }
 
         $this->size = 0;
         foreach ($this->traces as $id => $trace) {
@@ -290,6 +312,9 @@ final class TelemetryStore implements Processable
             }
             $this->size += $size;
         }
+
+        // The traces that keep parts of other projects lost error lines
+        $this->logsChanged($removed);
     }
 
     /**
@@ -321,18 +346,64 @@ final class TelemetryStore implements Processable
     }
 
     /**
-     * Moves the trace to the end of the update order, creating it when needed.
+     * Moves the trace to the end of the update order, creating it when needed. A trace is stored under its ID in
+     * lower case, whatever case its parts were sent in.
      *
      * @param non-empty-string $traceId
+     * @param bool $spans Whether its spans or transactions changed, rather than only its counts.
      */
-    private function touch(string $traceId, float $now): Trace
+    private function touch(string $traceId, float $now, bool $spans): Trace
     {
+        $traceId = \strtolower($traceId);
         $trace = $this->traces[$traceId] ?? new Trace($traceId);
         unset($this->traces[$traceId]);
         $trace->seq = ++$this->seq;
+        $spans and $trace->spanSeq = $trace->seq;
         $trace->updatedAt = $now;
 
         return $this->traces[$traceId] = $trace;
+    }
+
+    /**
+     * @param 1|-1 $delta
+     */
+    private function countLog(Log $log, int $delta): void
+    {
+        if ($log->traceId === null) {
+            return;
+        }
+
+        $traceId = \strtolower($log->traceId);
+        [$errors, $all] = $this->logCounts[$traceId][$log->project] ?? [0, 0];
+        $errors = \max(0, $errors + (LogLevel::isError(LogLevel::of($log->level)) ? $delta : 0));
+        $all = \max(0, $all + $delta);
+        if ($all === 0) {
+            unset($this->logCounts[$traceId][$log->project]);
+            if (($this->logCounts[$traceId] ?? []) === []) {
+                unset($this->logCounts[$traceId]);
+            }
+            return;
+        }
+
+        $this->logCounts[$traceId][$log->project] = [$errors, $all];
+    }
+
+    /**
+     * Changes the traces whose error lines came or went.
+     *
+     * @param list<Log> $logs
+     */
+    private function logsChanged(array $logs): void
+    {
+        $changed = [];
+        foreach ($logs as $log) {
+            $log->traceId !== null && LogLevel::isError(LogLevel::of($log->level))
+                and $changed[\strtolower($log->traceId)] = true;
+        }
+
+        foreach ($changed as $traceId => $_) {
+            $this->countsChanged((string) $traceId);
+        }
     }
 
     private function evictTraces(): void

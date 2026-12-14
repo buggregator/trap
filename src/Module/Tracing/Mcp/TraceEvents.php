@@ -9,7 +9,6 @@ use Buggregator\Trap\Module\Mcp\View\TraceError;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
-use Buggregator\Trap\Server\Telemetry\LogLevel;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
@@ -34,6 +33,12 @@ final class TraceEvents implements StoreListener
      */
     private array $events = [];
 
+    /**
+     * @var array<string, array<string, array{int<0, max>, int<0, max>, int<0, max>}>> Trace ID in lower case =>
+     *      project => its exceptions, error log records and log records, of {@see self::$events}
+     */
+    private array $counts = [];
+
     public function __construct(
         private readonly EventViews $views,
         private readonly TelemetryStore $telemetry,
@@ -55,24 +60,21 @@ final class TraceEvents implements StoreListener
     #[\Override]
     public function updated(Record $record, Record $previous): void
     {
-        $old = $this->events[$previous->event->uuid] ?? null;
-        unset($this->events[$previous->event->uuid]);
+        $old = $this->remove($previous->event->uuid);
         $this->changed($old, $this->index($record));
     }
 
     #[\Override]
     public function deleted(Record $record): void
     {
-        $old = $this->events[$record->event->uuid] ?? null;
-        unset($this->events[$record->event->uuid]);
-        $this->changed($old, null);
+        $this->changed($this->remove($record->event->uuid), null);
     }
 
     #[\Override]
     public function cleared(): void
     {
         $events = $this->events;
-        $this->events = [];
+        $this->events = $this->counts = [];
         $touched = [];
         foreach ($events as $entry) {
             if (self::counted($entry) && !isset($touched[$entry[0]])) {
@@ -83,27 +85,22 @@ final class TraceEvents implements StoreListener
     }
 
     /**
-     * @param list<non-empty-string> $projects Only the events and log lines of these projects; all when empty.
+     * The errors and log lines of a trace, of the events kept as they change and of the log counts of the
+     * {@see TelemetryStore}: no walk over the stores.
      *
-     * @return array<string, TraceCounts> By the trace ID in lower case; a trace without errors and logs is absent.
+     * @param list<non-empty-string> $projects Only the events and log lines of these projects; all when empty.
      */
-    public function counts(array $projects = []): array
+    public function counts(string $traceId, array $projects = []): TraceCounts
     {
-        $in = static fn(string $project): bool => $projects === [] || \in_array($project, $projects, true);
-        $counts = [];
-        foreach ($this->events as [$trace, $project, $error, $errorLog]) {
-            if ($in($project)) {
-                $counts[$trace] = ($counts[$trace] ?? new TraceCounts())
-                    ->add($error === null ? 0 : 1, $errorLog ? 1 : 0, $error === null ? 1 : 0);
-            }
+        $traceId = \strtolower($traceId);
+        $in = static fn(string|int $project): bool => $projects === [] || \in_array((string) $project, $projects, true);
+        $counts = new TraceCounts();
+        foreach ($this->counts[$traceId] ?? [] as $project => [$exceptions, $errorLogs, $logs]) {
+            $in($project) and $counts = $counts->add($exceptions, $errorLogs, $logs);
         }
 
-        foreach ($this->telemetry->logs() as $log) {
-            if ($log->traceId !== null && $in($log->project)) {
-                $trace = \strtolower($log->traceId);
-                $counts[$trace] = ($counts[$trace] ?? new TraceCounts())
-                    ->add(0, LogLevel::isError(LogLevel::of($log->level)) ? 1 : 0, 1);
-            }
+        foreach ($this->telemetry->traceLogs($traceId) as $project => [$errorLogs, $logs]) {
+            $in($project) and $counts = $counts->add(0, $errorLogs, $logs);
         }
 
         return $counts;
@@ -151,7 +148,46 @@ final class TraceEvents implements StoreListener
             return null;
         }
 
-        return $this->events[$event->uuid] = [$trace, $event->projectKey(), $error, $log !== null && $log[1]];
+        $entry = $this->events[$event->uuid] = [$trace, $event->projectKey(), $error, $log !== null && $log[1]];
+        $this->count($entry, 1);
+
+        return $entry;
+    }
+
+    /**
+     * @return array{non-empty-string, string, TraceError|null, bool}|null The entry of the event, now forgotten.
+     */
+    private function remove(string $uuid): ?array
+    {
+        $entry = $this->events[$uuid] ?? null;
+        unset($this->events[$uuid]);
+        $entry === null or $this->count($entry, -1);
+
+        return $entry;
+    }
+
+    /**
+     * @param array{non-empty-string, string, TraceError|null, bool} $entry
+     * @param 1|-1 $delta
+     */
+    private function count(array $entry, int $delta): void
+    {
+        [$trace, $project, $error, $errorLog] = $entry;
+        [$exceptions, $errorLogs, $logs] = $this->counts[$trace][$project] ?? [0, 0, 0];
+        $counts = [
+            \max(0, $exceptions + ($error === null ? 0 : $delta)),
+            \max(0, $errorLogs + ($errorLog ? $delta : 0)),
+            \max(0, $logs + ($error === null ? $delta : 0)),
+        ];
+        if ($counts === [0, 0, 0]) {
+            unset($this->counts[$trace][$project]);
+            if (($this->counts[$trace] ?? []) === []) {
+                unset($this->counts[$trace]);
+            }
+            return;
+        }
+
+        $this->counts[$trace][$project] = $counts;
     }
 
     /**

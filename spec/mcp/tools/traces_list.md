@@ -64,7 +64,9 @@ match, at least one:
 - A string matches the whole value in any case, with `*` for any characters; a number an equal number; a list of
   values any of them, in every field but `is_error`, which takes one boolean. A span without the field does not match. A condition with a field no span has, with no
   field, or with an empty string or an empty list, fails the call.
-- A transaction counts as a span here, as in `spans` of `trace_get`.
+- Every transaction counts as a span here, the root transaction too, unlike `spans` of `trace_get`, which leaves
+  the root out: `{"op": "http.server"}` matches the root. A transaction and a span of the same ID are one span, the
+  span, as in `spans` of `trace_get`.
 - The conditions look at the part of the trace sent to `project` when it is given.
 
 ### Whether the root has arrived
@@ -138,7 +140,8 @@ then the earlier start, a known one before an unknown one; then the lower ID. `t
 
 While no transaction has arrived, the root is a span: the earliest span without a parent, and, when every span has
 one, the earliest span whose parent has not arrived. Then `transaction_id` is null, and `transaction_name`, `op`,
-`root_status` and `timestamp` are the name, the operation, the status as sent and the start of that span.
+`root_status` and `timestamp` are the description, the operation, the status as sent and the start of that span:
+the description of a span is an OpenTelemetry span's name, and of a Sentry span its description without the op.
 
 ### Errors of a trace
 
@@ -168,8 +171,9 @@ As in [`events_list`](events_list.md#errors).
 
 `list_traces` in Trap is a [renamed tool](../conventions.md#renamed-tools) of `traces_list`:
 
-- It takes its arguments of before, `regex` among them, and `errors_only` where `has_errors` is now; no
-  `trace_id`, `n_plus_one` or `order`. Their values take the new forms too: a number for `from` and `to`, and
+- It takes its arguments of before only: `since`, `limit`, `project`, `source`, `errors_only` where `has_errors`
+  is now, `from`, `to`, `service`, `name`, `min_duration_ms`, `search` and `regex`. The arguments `traces_list`
+  gained fail the call: `trace_id`, `n_plus_one`, `spans`, `min_spans`, `has_root` and `order`. Their values take the new forms too: a number for `from` and `to`, and
   `limit: 0`.
 - `errors_only` keeps the traces with a failed span or transaction, as before: unlike `has_errors`, not those with
   only a Sentry error or an error log line.

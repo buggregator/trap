@@ -102,9 +102,6 @@ final class SentryView implements EventView, EventFields, TraceErrors
     }
 
     /**
-     * 32 hex digits, not all zero, in lower case; an empty string otherwise.
-     */
-    /**
      * A Sentry error or message with a trace ID, as the trace page of the web UI lists it.
      */
     #[\Override]
@@ -128,6 +125,9 @@ final class SentryView implements EventView, EventFields, TraceErrors
         );
     }
 
+    /**
+     * 32 hex digits, not all zero, in lower case; an empty string otherwise.
+     */
     private static function traceId(mixed $id): string
     {
         return \is_string($id) && \preg_match('/^[0-9a-f]{32}$/i', $id) === 1 && \trim($id, '0') !== ''

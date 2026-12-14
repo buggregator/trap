@@ -23,6 +23,7 @@ use Buggregator\Trap\Module\Tracing\Mcp\SpanCondition;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceEvents;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceFilter;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSummary;
+use Buggregator\Trap\Server\Config\Telemetry as TelemetryConfig;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\Peer;
@@ -397,6 +398,58 @@ final class ListTracesTest
         Assert::same(self::ids($tool->call(['since' => $cursor])), [self::traceId('b')]);
     }
 
+    public function testTraceSentInCapitalsIsListedAgainOnItsError(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        $store = $trap->get(TelemetryStore::class);
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', \strtoupper(self::traceId('a')), 's0', null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, 'app');
+        $store->add($batch);
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+        $spanSeq = $store->trace(self::traceId('a'))?->spanSeq;
+
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
+        $result = $tool->call(['since' => $cursor, 'has_errors' => true]);
+
+        Assert::same(self::ids($result), [self::traceId('a')], 'Stored and listed in lower case.');
+        Assert::same($result['traces'][0]['exceptions'], 1);
+        Assert::same($store->trace(self::traceId('a'))?->spanSeq, $spanSeq, 'The spans did not change.');
+    }
+
+    public function testErrorLogsPushedOutByTheLimitChangeTheirTrace(): void
+    {
+        $trap = new Trap();
+        $config = new TelemetryConfig();
+        $config->maxLogs = 2;
+        $trap->container->set(new TelemetryStore($config));
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        self::logs($trap, 'a', 'error');
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        self::logs($trap, 'b', 'info', 'info');
+        $result = $tool->call(['since' => $cursor]);
+
+        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same([$result['traces'][0]['error_logs'], $result['traces'][0]['status']], [0, 'ok']);
+    }
+
+    public function testErrorLogsClearedWithTheirProjectChangeTheirTrace(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        self::projectLogs($trap, 'shop', 'a', 'error');
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->get(TelemetryStore::class)->clear('shop');
+        $result = $tool->call(['since' => $cursor]);
+
+        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same($result['traces'][0]['error_logs'], 0);
+    }
+
     public function testOtherLogLinesChangeNothing(): void
     {
         $trap = new Trap();
@@ -688,6 +741,17 @@ final class ListTracesTest
             'findings' => 0,
         ]);
         Assert::string($rows[0]['updated'])->matchesRegex('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/');
+    }
+
+    public function testOldRouteTakesItsFlagAtTheDefaultWithZeroLimit(): void
+    {
+        $trap = new Trap();
+        $server = new McpServer($trap->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'list_traces', 'arguments' => ['limit' => 0, 'errors_only' => false]]);
+
+        Assert::false($result['isError']);
+        Assert::same($result['structuredContent']['traces'], []);
     }
 
     #[DataSet([['has_errors' => true], 'Unknown argument `has_errors`'], 'the new name of `errors_only`')]

@@ -675,7 +675,9 @@ final class ApiController
     {
         $exceptions = $errorLogs = [];
         foreach ($this->scopedErrors(new Scope($project)) as $error) {
-            $error->traceId === null or $exceptions[$error->traceId] = ($exceptions[$error->traceId] ?? 0) + 1;
+            // By the ID in lower case, as the telemetry store keeps the traces
+            $id = $error->traceId === null ? null : \strtolower($error->traceId);
+            $id === null or $exceptions[$id] = ($exceptions[$id] ?? 0) + 1;
         }
 
         // From the facets and fields, without a LogLine for every record
@@ -686,6 +688,7 @@ final class ApiController
                 && ($project === null || $event->projectKey() === $project)
                 && LogLine::isError(LogLine::level($event->facets[Facets::LEVEL][0] ?? ''))
             ) {
+                $trace = \strtolower($trace);
                 $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
             }
         }
@@ -695,7 +698,8 @@ final class ApiController
                 && ($project === null || $log->project === $project)
                 && LogLine::isError(LogLine::level($log->level))
             ) {
-                $errorLogs[$log->traceId] = ($errorLogs[$log->traceId] ?? 0) + 1;
+                $trace = \strtolower($log->traceId);
+                $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
             }
         }
 
@@ -710,7 +714,7 @@ final class ApiController
     {
         $errors = \array_values(\array_filter(
             $this->scopedErrors(new Scope($project)),
-            static fn(ErrorEvent $error): bool => $error->traceId === $traceId,
+            static fn(ErrorEvent $error): bool => \strcasecmp((string) $error->traceId, $traceId) === 0,
         ));
         \usort($errors, static fn(ErrorEvent $a, ErrorEvent $b): int => $b->time <=> $a->time);
 
@@ -726,7 +730,7 @@ final class ApiController
         $lines = [];
         // The store iterates from the newest event
         foreach ($this->events as $event) {
-            if (($event->facets[Facets::TRACE][0] ?? null) === $traceId
+            if (\strcasecmp($event->facets[Facets::TRACE][0] ?? '', $traceId) === 0
                 && ($project === null || $event->projectKey() === $project)
             ) {
                 $line = LogLine::fromEvent($event);
@@ -736,7 +740,7 @@ final class ApiController
 
         $lines = \array_reverse($lines);
         foreach ($this->telemetry->logs() as $log) {
-            $log->traceId === $traceId && ($project === null || $log->project === $project)
+            \strcasecmp((string) $log->traceId, $traceId) === 0 && ($project === null || $log->project === $project)
                 and $lines[] = LogLine::fromLog($log);
         }
 

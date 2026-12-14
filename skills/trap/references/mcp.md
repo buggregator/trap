@@ -137,7 +137,8 @@ gives the cursor of now (20 traces by default, 100 at most), `order: newest` the
 listed again, when a span of it arrives and when its counts change: a Sentry error or an `error`/`fatal` log line of
 it arriving (any source), a Monolog record of it replaced into or out of those levels, an error event of it deleted.
 
-A row: `trace_id`; the root (`transaction_id`, null while no transaction has arrived; `transaction_name`, `op`,
+A row: `trace_id`, in lower case; the root (`transaction_id`, null while no transaction has arrived, the root
+then the earliest span whose parent is missing, its description as `transaction_name`; `transaction_name`, `op`,
 `root_status`, its start as `timestamp`); `status` (`error` when `error_count` > 0); `updated_timestamp` of the
 latest change; `duration_ms` of the whole trace; `services` in start order; `sources` (`sentry`, `otel`);
 `projects`; `span_count`; `error_count` = `failed_spans` + `exceptions` (Sentry errors) + `error_logs`;
@@ -160,7 +161,8 @@ Filters, all must match; an empty string or list fails the call:
 | `from`, `to`      | The last change, in the forms of the event filter                                          |
 | `search`, `regex` | Words of the spans: names (a Sentry span is `op: description`), status messages, attributes, events, resource attributes |
 
-`spans` is one condition or a list; each must be met by some span, a transaction included. A condition holds
+`spans` is one condition or a list; each must be met by some span, every transaction included, the root too
+(`{"op": "http.server"}` matches it). A condition holds
 fields a span must all match: `op`, `description` (an OTel span's name), `service_name`, `source`, `peer_type`
 (`db`, `http`, `cache`, `queue`, `unknown`), `is_error`, `attributes` (an object). Strings match the whole value in
 any case with `*`, numbers equal, a list any of its values. A query to MySQL from a `POST /checkout`:

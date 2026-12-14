@@ -254,6 +254,8 @@ final class ListTraces implements RenamedTool
     public function call(array $arguments): array
     {
         $arguments = Arguments::sent($arguments, $this->inputSchema());
+        // `errors_only` of the old route at its default, as the old schema declares it
+        ($arguments['errors_only'] ?? null) === false and $arguments = \array_diff_key($arguments, ['errors_only' => true]);
         $limit = Arguments::integer($arguments, 'limit', 0, self::MAX_LIMIT) ?? self::DEFAULT_LIMIT;
         if ($limit === 0) {
             $other = \array_diff(\array_map(\strval(...), \array_keys($arguments)), ['limit']);
@@ -294,7 +296,6 @@ final class ListTraces implements RenamedTool
         $cursor = $start = $this->store->cursor();
         $traces = $this->store->traces();
         $newest and $traces = \array_reverse($traces);
-        $counts = $this->events->counts($filter->projects);
         $budget = \max(0.0, \min($this->scan->budget, $budget ?? $this->scan->budget));
         $deadline = \hrtime(true) + (int) ($budget * 1e9);
         $slice = new TimeSlice(Scan::SLICE, checkEvery: 1);
@@ -322,7 +323,7 @@ final class ListTraces implements RenamedTool
             }
 
             $first = false;
-            $row = $this->row($trace, $filter, $counts);
+            $row = $this->row($trace, $filter);
             $slice->tick();
             if ($row === null) {
                 continue;
@@ -425,11 +426,9 @@ final class ListTraces implements RenamedTool
     }
 
     /**
-     * @param array<string, TraceCounts> $counts By the trace ID in lower case.
-     *
      * @return TraceRow|null Null for a trace the filter leaves out.
      */
-    private function row(Trace $trace, TraceFilter $filter, array $counts): ?array
+    private function row(Trace $trace, TraceFilter $filter): ?array
     {
         if (!$filter->takesId($trace->id)) {
             return null;
@@ -447,7 +446,7 @@ final class ListTraces implements RenamedTool
                 static fn(Finding $finding): bool => $finding->rule === RepeatedQuery::NAME,
             ));
         };
-        $traceCounts = $counts[\strtolower($trace->id)] ?? new TraceCounts();
+        $traceCounts = $this->events->counts($trace->id, $filter->projects);
         if (!$filter->matches($summary, $traceCounts, $findings)) {
             return null;
         }

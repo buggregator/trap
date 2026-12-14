@@ -393,7 +393,8 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 - The root is a transaction: a Sentry transaction, or the entry span of an OpenTelemetry service. Of several, one
   without a parent goes first, then the earlier start, then the lower ID. While no transaction has arrived, the
   root is the earliest span without a parent, else the earliest span whose parent has not arrived; then
-  `transaction_id` is null and the other root fields are of that span, its description as the name.
+  `transaction_id` is null and the other root fields are of that span, its description as the name: an
+  OpenTelemetry span's name, a Sentry span's description without its op.
 - A span or a transaction fails with an OpenTelemetry status of `ERROR`, or a Sentry status of `internal_error`,
   `unknown_error` or `error`. A transaction and a span of the same ID count once.
 - Slow traces of the last hour: `{"from": "1h", "min_duration_ms": 500}`; failed checkouts:
@@ -432,7 +433,8 @@ fails the call, and so does `regex: true` without `search`.
 ##### Span conditions
 
 `spans` is one condition, an object, or a list of them. A trace matches when each condition is met by a span of
-it, a transaction included; two conditions may be met by the same span. "A `POST /checkout` entry and a query to
+it, every transaction included, the root too: `{"op": "http.server"}` matches the root, unlike in `spans` of
+`trace_get`, which leaves the root out. Two conditions may be met by the same span. "A `POST /checkout` entry and a query to
 MySQL":
 
 ```json
