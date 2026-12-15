@@ -48,7 +48,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `event_delete`    | Deletes events by `uuid` or `uuids`                                                                   |
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
 | `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
-| `traces_list`     | Sentry and OpenTelemetry traces changed after `since`, a row each, see [Traces](#traces)             |
+| `traces_list`     | Sentry and OpenTelemetry traces changed after `since`, a row each, see [Traces](#traces)              |
 | `traces_wait`     | Waits until `count` traces (1) match the `traces_list` filter, up to `timeout` seconds (30, max 50)   |
 | `trace_get`       | One trace: text with its span tree under its findings, or `format: spans` as an object                |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs added after `since`, one stream, see [Logs](#logs)         |
@@ -165,19 +165,19 @@ latest change; `duration_ms` of the whole trace; `services` in start order; `sou
 
 Filters, all must match; an empty string or list fails the call:
 
-| Argument          | Matches                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `trace_id`        | One ID or a list, any case                                                                 |
-| `project`         | One or a list: only that part of each trace, which the row sums up                         |
-| `source`          | `sentry` or `otel`                                                                         |
-| `has_errors`      | `true`: `error_count` > 0                                                                  |
-| `n_plus_one`      | `true`: a group of repeated queries                                                        |
-| `service`, `name` | Any service; the `transaction_name`: whole value, any case, `*` wildcard; `service: "*"` takes a trace without services |
-| `min_duration_ms` | The whole trace lasts this long; unknown duration does not match                           |
-| `spans`           | Span conditions, below                                                                     |
-| `min_spans`       | At least this `span_count`                                                                 |
-| `has_root`        | `true`: the root transaction has arrived, the service is done with the request             |
-| `from`, `to`      | The last change, in the forms of the event filter                                          |
+| Argument          | Matches                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `trace_id`        | One ID or a list, any case                                                                                               |
+| `project`         | One or a list: only that part of each trace, which the row sums up                                                       |
+| `source`          | `sentry` or `otel`                                                                                                       |
+| `has_errors`      | `true`: `error_count` > 0                                                                                                |
+| `n_plus_one`      | `true`: a group of repeated queries                                                                                      |
+| `service`, `name` | Any service; the `transaction_name`: whole value, any case, `*` wildcard; `service: "*"` takes a trace without services  |
+| `min_duration_ms` | The whole trace lasts this long; unknown duration does not match                                                         |
+| `spans`           | Span conditions, below                                                                                                   |
+| `min_spans`       | At least this `span_count`                                                                                               |
+| `has_root`        | `true`: the root transaction has arrived, the service is done with the request                                           |
+| `from`, `to`      | The last change, in the forms of the event filter                                                                        |
 | `search`, `regex` | Words of the spans: names (a Sentry span is `op: description`), status messages, attributes, events, resource attributes |
 
 `spans` is one condition or a list; each must be met by some span, every transaction included, the root too

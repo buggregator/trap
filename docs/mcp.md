@@ -27,14 +27,14 @@ in one stream, Sentry [user feedback](#user-feedback),
 `--mcp` alone too. An event deleted in the UI is gone for the agent. An event
 the agent deletes is gone from the UI on its next load; a page already open keeps showing it.
 
-| Tool           | Arguments                                                                          | Result                                                                                                                                   |
-| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `events_list`  | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more`       |
-| `events_wait`  | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                         |
-| `event_get`    | `uuid`, `format`, `max_length`                                                     | The event as plain text; with `format: payload` as an object with the web UI payload and its [assets](#assets)                           |
-| `event_delete` | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                        |
-| `events_clear` | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                           |
-| `event_pin`    | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                        |
+| Tool           | Arguments                                                                          | Result                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `events_list`  | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more` |
+| `events_wait`  | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                   |
+| `event_get`    | `uuid`, `format`, `max_length`                                                     | The event as plain text; with `format: payload` as an object with the web UI payload and its [assets](#assets)                     |
+| `event_delete` | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                  |
+| `events_clear` | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                     |
+| `event_pin`    | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                  |
 
 These names follow the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator Server; the old ones still
 work for now, see [Renamed tools](#renamed-tools).
@@ -103,12 +103,12 @@ work for now, see [Renamed tools](#renamed-tools).
 The bytes of an event never come in a tool result: a mail attachment or embedded image, a file uploaded with a
 dumped request, the raw [binary data](#binary-data). `event_get` with `format: payload` lists each in `assets`:
 
-| Field       | Meaning                                                               |
-| ----------- | --------------------------------------------------------------------- |
-| `uri`       | `buggregator://events/{uuid}/assets/{asset}`, to read the bytes with  |
-| `name`      | The file name, as sent                                                |
-| `mime_type` | The media type, as sent; null when none was                           |
-| `size`      | The size in bytes                                                     |
+| Field       | Meaning                                                              |
+| ----------- | -------------------------------------------------------------------- |
+| `uri`       | `buggregator://events/{uuid}/assets/{asset}`, to read the bytes with |
+| `name`      | The file name, as sent                                               |
+| `mime_type` | The media type, as sent; null when none was                          |
+| `size`      | The size in bytes                                                    |
 
 - `content` holds a `resource_link` item for each asset too, for the MCP clients that follow such links; not for
   a client of protocol `2025-03-26`, which has no such items and reads the URIs in its JSON copy.
@@ -202,7 +202,6 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
 web UI reads it: of a Monolog record from `extra.trace_id` or `context.trace_id`; of a Sentry event from its `trace`
 context; of a mail or an HTTP dump from the first `sentry-trace`, `traceparent` or `X-Trace-Id` header that holds a
 valid trace ID, in lower case; of a profile from the `trace_id` of its metadata.
-
 
 An `xdebug-trace` event has no fields: its summary starts with the URL or the name of the trace, so `search` finds it.
 The summary of an `smtp` event ends with the [other versions](smtp.md#other-versions-and-invites) of the email and
@@ -385,11 +384,11 @@ UI show, and the tools read it, with `--mcp` alone too. Its limit,
 [`TRAP_TELEMETRY_MAX_SPANS`](web-ui.md#sentry-pages), applies: above it the least recently updated traces are
 dropped. Clearing the Sentry pages of the web UI drops their traces for the tools too.
 
-| Tool          | Arguments                                                         | Result                                                                                                                          |
-| ------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `traces_list` | `since` (cursor), [trace filter](#trace-filter), `order`, `limit` | `traces`: one row per trace, see below; `cursor` to pass next; `has_more`                                                       |
-| `traces_wait` | `since` (cursor), [trace filter](#trace-filter), `count`, `timeout` | As `traces_list`, and `timed_out`; see [Waiting for a trace](#waiting-for-a-trace) |
-| `trace_get`   | `trace_id`, `project`, `format`, `max_length`, `max_spans`        | The trace as plain text, or with `format: spans` as an object of its spans, errors and repeated queries; see [Reading a trace](#reading-a-trace) |
+| Tool          | Arguments                                                           | Result                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `traces_list` | `since` (cursor), [trace filter](#trace-filter), `order`, `limit`   | `traces`: one row per trace, see below; `cursor` to pass next; `has_more`                                                                        |
+| `traces_wait` | `since` (cursor), [trace filter](#trace-filter), `count`, `timeout` | As `traces_list`, and `timed_out`; see [Waiting for a trace](#waiting-for-a-trace)                                                               |
+| `trace_get`   | `trace_id`, `project`, `format`, `max_length`, `max_spans`          | The trace as plain text, or with `format: spans` as an object of its spans, errors and repeated queries; see [Reading a trace](#reading-a-trace) |
 
 - `traces_list` returns the traces changed after `since`, oldest change first, at most `limit` of them (20 by
   default, 100 at most). It reads a stream as `events_list` does: its cursors start with `t.`, `limit: 0` returns
@@ -443,22 +442,22 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
 A trace must match all the arguments given. A condition that takes nothing, as an empty string or an empty list,
 fails the call, and so does `regex: true` without `search`.
 
-| Argument          | Matches                                                                                                        |
-| ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| `trace_id`        | One trace ID or a list, in any case                                                                            |
-| `project`         | One project or a list: only the part of each trace sent to these projects, which the row sums up               |
-| `source`          | `sentry` or `otel`: the traces with a part from it                                                             |
-| `has_errors`      | `true`: the traces whose `error_count` is above 0                                                              |
-| `n_plus_one`      | `true`: the traces with a group of repeated queries                                                            |
-| `service`         | One service or a list: the traces with a part of any of them; `*` takes a trace without services too          |
-| `name`            | The traces whose `transaction_name` matches                                                                    |
-| `min_duration_ms` | The traces that last this long or longer, the whole trace; a trace of unknown duration does not match         |
-| `spans`           | The traces with spans that match, see [span conditions](#span-conditions)                                      |
-| `min_spans`       | The traces of at least this many spans and transactions (`span_count`)                                         |
-| `has_root`        | `true`: the traces whose root transaction has arrived; `false`: those still without it                         |
-| `from`, `to`      | The traces last changed in this span of time, in the forms of [the event filter](#filters)                     |
-| `search`          | Words, as in [the event filter](#filters), of the spans of a trace                                             |
-| `regex`           | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                   |
+| Argument          | Matches                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `trace_id`        | One trace ID or a list, in any case                                                                   |
+| `project`         | One project or a list: only the part of each trace sent to these projects, which the row sums up      |
+| `source`          | `sentry` or `otel`: the traces with a part from it                                                    |
+| `has_errors`      | `true`: the traces whose `error_count` is above 0                                                     |
+| `n_plus_one`      | `true`: the traces with a group of repeated queries                                                   |
+| `service`         | One service or a list: the traces with a part of any of them; `*` takes a trace without services too  |
+| `name`            | The traces whose `transaction_name` matches                                                           |
+| `min_duration_ms` | The traces that last this long or longer, the whole trace; a trace of unknown duration does not match |
+| `spans`           | The traces with spans that match, see [span conditions](#span-conditions)                             |
+| `min_spans`       | The traces of at least this many spans and transactions (`span_count`)                                |
+| `has_root`        | `true`: the traces whose root transaction has arrived; `false`: those still without it                |
+| `from`, `to`      | The traces last changed in this span of time, in the forms of [the event filter](#filters)            |
+| `search`          | Words, as in [the event filter](#filters), of the spans of a trace                                    |
+| `regex`           | `true` makes `search` a PCRE pattern without delimiters, matched in any case                          |
 
 - `service` and `name` match the whole value in any case, with `*` for any characters: `GET /api/*`.
 - `search` looks through the names of the spans (a Sentry span is named `op: description`), their status messages,
@@ -533,17 +532,17 @@ none of the project, fails the call with a pointer to `traces_list`. `format` pi
 - `format: spans` gives the trace page of the web UI as an object in `structuredContent`, for code. The tool
   declares no `outputSchema`, as its text has none.
 
-  | Field               | Meaning                                                                                                                  |
-  | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-  | `trace_id`          | The ID of the trace                                                                                                      |
-  | `duration_ms`       | Of the whole trace, as in its `traces_list` row                                                                          |
+  | Field               | Meaning                                                                                                                                                                                                                                                                                                         |
+  | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `trace_id`          | The ID of the trace                                                                                                                                                                                                                                                                                             |
+  | `duration_ms`       | Of the whole trace, as in its `traces_list` row                                                                                                                                                                                                                                                                 |
   | `transaction`       | The root transaction, null while none has arrived: `id`, `transaction_name`, `op`, `status`, `timestamp`, `end_timestamp`, `duration_ms` (of the root alone), `sources` (of the whole trace), `span_id`, `source`, `service_name`, `profile_uuid` (the `profiler` event of its Sentry profile, for `event_get`) |
-  | `summary`           | `status`, `span_count`, `error_count`, `failed_spans`, `exceptions`, `error_logs`, as in `traces_list`                    |
-  | `spans`             | The spans, flat, the earliest start first, those of an unknown start last; see below                                     |
-  | `spans_omitted`     | Present past `max_spans`: `{"reason": "too_many", "count": <spans there were>, "limit": <max_spans>}`                     |
-  | `n_plus_one`        | The groups of repeated queries: `transaction_id`, `query` (values as `?`), `count`, `total_ms`, `origin`, `span_ids`      |
-  | `related_errors`    | The Sentry errors of the trace, the newest first: `uuid`, `span_id`, `exception_type`, `exception_value`, `frame`, `timestamp` |
-  | `related_log_count` | The log lines of the trace of every source, Monolog records too: `logs_list` with the `trace_id` lists them              |
+  | `summary`           | `status`, `span_count`, `error_count`, `failed_spans`, `exceptions`, `error_logs`, as in `traces_list`                                                                                                                                                                                                          |
+  | `spans`             | The spans, flat, the earliest start first, those of an unknown start last; see below                                                                                                                                                                                                                            |
+  | `spans_omitted`     | Present past `max_spans`: `{"reason": "too_many", "count": <spans there were>, "limit": <max_spans>}`                                                                                                                                                                                                           |
+  | `n_plus_one`        | The groups of repeated queries: `transaction_id`, `query` (values as `?`), `count`, `total_ms`, `origin`, `span_ids`                                                                                                                                                                                            |
+  | `related_errors`    | The Sentry errors of the trace, the newest first: `uuid`, `span_id`, `exception_type`, `exception_value`, `frame`, `timestamp`                                                                                                                                                                                  |
+  | `related_log_count` | The log lines of the trace of every source, Monolog records too: `logs_list` with the `trace_id` lists them                                                                                                                                                                                                     |
 
   A span has `span_id`, `parent_span_id` (build the tree by it), `op`, `description`, `status` as sent,
   `start_offset_ms` (from `transaction.timestamp`, else from the earliest known start; negative for a span that
@@ -564,10 +563,10 @@ logs, which are not events, so `events_list` doesn't list them. The Sentry and O
 traces, up to [`TRAP_TELEMETRY_MAX_LOGS`](web-ui.md#sentry-pages) of them, and clearing the Sentry pages of the web
 UI drops them for the tool too.
 
-| Tool        | Arguments                                                     | Result                                                                                                                                                                                         |
-| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `logs_list` | `since` (cursor), [log filter](#log-filter), `order`, `limit` | `logs`: `source`, `id`, `level`, `level_name`, `body`, `channel`, `service_name`, `trace_id`, `span_id`, `timestamp`, `project`, `attributes` each; `total`; `cursor` to pass next; `has_more` |
-| `logs_wait` | `since` (cursor), [log filter](#log-filter), `count`, `timeout` | As `logs_list`, and `timed_out`; see [Waiting for log lines](#waiting-for-log-lines) |
+| Tool        | Arguments                                                       | Result                                                                                                                                                                                         |
+| ----------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `logs_list` | `since` (cursor), [log filter](#log-filter), `order`, `limit`   | `logs`: `source`, `id`, `level`, `level_name`, `body`, `channel`, `service_name`, `trace_id`, `span_id`, `timestamp`, `project`, `attributes` each; `total`; `cursor` to pass next; `has_more` |
+| `logs_wait` | `since` (cursor), [log filter](#log-filter), `count`, `timeout` | As `logs_list`, and `timed_out`; see [Waiting for log lines](#waiting-for-log-lines)                                                                                                           |
 
 - `logs_list` reads a stream as `events_list` does: it returns the lines added after `since`, the first added
   first, at most `limit` of them (50 by default, 200 at most), and a `cursor` starting with `l.`. One cursor covers
@@ -603,18 +602,18 @@ UI drops them for the tool too.
 A line must match all the arguments given. A condition that takes nothing, as an empty string, an empty list or a
 list with an empty string, as `["sentry", ""]`, fails the call, and so does `regex: true` without `search`.
 
-| Argument     | Matches                                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `source`     | `monolog`, `sentry`, `otel`: one, a list or a comma list, in any case; an unknown value fails the call      |
-| `level`      | Levels of the vocabulary: one, a list or a comma list, in any case; an unknown value fails the call         |
-| `channel`    | The Monolog records of this channel                                                                         |
-| `service`    | The Sentry and OpenTelemetry logs of this service                                                           |
-| `trace_id`   | The lines of one request from every source, the ID in any case; `trace_get` reads its spans                 |
-| `span_id`    | The lines of this span; Monolog records have none, so it leaves them out                                    |
-| `project`    | One project or a list                                                                                       |
+| Argument     | Matches                                                                                                              |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `source`     | `monolog`, `sentry`, `otel`: one, a list or a comma list, in any case; an unknown value fails the call               |
+| `level`      | Levels of the vocabulary: one, a list or a comma list, in any case; an unknown value fails the call                  |
+| `channel`    | The Monolog records of this channel                                                                                  |
+| `service`    | The Sentry and OpenTelemetry logs of this service                                                                    |
+| `trace_id`   | The lines of one request from every source, the ID in any case; `trace_get` reads its spans                          |
+| `span_id`    | The lines of this span; Monolog records have none, so it leaves them out                                             |
+| `project`    | One project or a list                                                                                                |
 | `from`, `to` | The lines made in this span of time, in the forms of [the event filter](#filters); a line without a time is left out |
-| `search`     | Words that must all occur, in the message or in a string or number value of `attributes`, not in a key     |
-| `regex`      | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                |
+| `search`     | Words that must all occur, in the message or in a string or number value of `attributes`, not in a key               |
+| `regex`      | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                         |
 
 - `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped, so
   one of spaces only fails the call as empty. `trace_id` and `span_id` are matched as sent, spaces and all.
@@ -925,16 +924,16 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
 The event and trace tools took the names of the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator
 Server. The old names still work until Trap 2.0, which removes them:
 
-| Old name          | New name       | Arguments of the new one                                             |
-| ----------------- | -------------- | -------------------------------------------------------------------- |
-| `list_events`     | `events_list`  | the same                                                             |
-| `wait_for_events` | `events_wait`  | the same                                                             |
-| `get_event`       | `event_get`    | `uuid` for `id`; no `format`, the text only                          |
-| `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`                                   |
-| `clear_events`    | `events_clear` | the same                                                             |
-| `pin_event`       | `event_pin`    | `uuid` for `id`                                                      |
-| `list_traces`     | `traces_list`  | `has_errors` for `errors_only`, and more: see [Traces](#traces)      |
-| `get_trace`       | `trace_get`    | `trace_id` for `id`                                                  |
+| Old name          | New name       | Arguments of the new one                                        |
+| ----------------- | -------------- | --------------------------------------------------------------- |
+| `list_events`     | `events_list`  | the same                                                        |
+| `wait_for_events` | `events_wait`  | the same                                                        |
+| `get_event`       | `event_get`    | `uuid` for `id`; no `format`, the text only                     |
+| `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`                              |
+| `clear_events`    | `events_clear` | the same                                                        |
+| `pin_event`       | `event_pin`    | `uuid` for `id`                                                 |
+| `list_traces`     | `traces_list`  | `has_errors` for `errors_only`, and more: see [Traces](#traces) |
+| `get_trace`       | `trace_get`    | `trace_id` for `id`                                             |
 
 - `tools/list` lists the new names only, so an agent sees only them.
 - A call of an old name takes the old arguments and returns the old output: events with `id`, the ISO 8601 `time`,
