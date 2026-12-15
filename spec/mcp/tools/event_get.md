@@ -77,7 +77,8 @@ The event as an object in `structuredContent`, with the [event fields](../conven
 - Binary data that no protocol took has its metadata in `payload` (size, guessed format, entropy) and its bytes in
   `assets`.
 - `content` holds a `resource_link` for each asset, and the JSON copy of the object only when the server is asked to
-  send it; see [Structured output](../conventions.md#structured-output).
+  send it; see [Structured output](../conventions.md#structured-output). A client of protocol `2025-03-26` gets
+  no `resource_link`, which that version lacks: the JSON copy, with the URIs in `assets`, is all it gets.
 
 ### Large payloads
 
