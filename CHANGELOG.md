@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.30.0](https://github.com/buggregator/trap/compare/1.29.1...1.30.0) (2026-12-15)
+
+
+### Features
+
+* **mcp:** bring the MCP tools to a contract shared with Buggregator Server: renamed tools, cursors and waits for events, traces and logs, event payloads and assets ([e7c9bab](https://github.com/buggregator/trap/commit/e7c9baba1574e761a849bab77c99797520f6979e))
+
 ## [1.29.1](https://github.com/buggregator/trap/compare/1.29.0...1.29.1) (2026-12-14)
 
 
