@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Html\Binary;
 
+use Buggregator\Trap\Server\Event\AttachedFile;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventMapper;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Support\Uuid;
+use Nyholm\Psr7\UploadedFile;
 
 /**
  * Maps the traffic no protocol took to an `html` event: the UI has no type of its own for raw bytes,
@@ -30,12 +32,19 @@ final class Mapper implements EventMapper
         }
 
         $uuid = Uuid::generate();
+        $payload = new Payload($uuid, $frame->stream, $frame->time);
+        // The bytes as a file too, for the MCP tools, which give bytes as assets only
+        $asset = new AttachedFile(
+            Uuid::generate(),
+            new UploadedFile($frame->stream, $payload->size, \UPLOAD_ERR_OK, $payload->fileName(), 'application/octet-stream'),
+        );
 
         return new Event(
             uuid: $uuid,
             type: 'html',
-            payload: new Payload($uuid, $frame->stream, $frame->time),
+            payload: $payload,
             timestamp: (float) $frame->time->format('U.u'),
+            assets: new \ArrayObject([$asset->uuid => $asset]),
         );
     }
 }

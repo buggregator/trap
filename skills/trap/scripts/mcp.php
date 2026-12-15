@@ -192,6 +192,7 @@ function trap_mcp_usage(): string
           php mcp.php <tool> [key=value ...]        call a tool
           php mcp.php <tool> '<json object>'        the arguments as one JSON object
           php mcp.php <tool> -                      the JSON object from stdin
+          php mcp.php read <uri> <file>             write the bytes of an asset of event_get to a file
 
         key=value takes numbers, true, false, null as such and the rest as strings;
         key:=<json> takes raw JSON (lists, a string of digits: search:='"42"'); dots nest: where.level=error.
@@ -213,6 +214,17 @@ function trap_mcp_main(array $argv): int
     }
 
     try {
+        if ($tool === 'read') {
+            [$uri, $file] = [$argv[2] ?? '', $argv[3] ?? ''];
+            $uri !== '' && $file !== '' or throw new InvalidArgumentException('Usage: php mcp.php read <uri> <file>');
+            $content = trap_mcp_rpc('resources/read', ['uri' => $uri])['contents'][0] ?? [];
+            $bytes = \base64_decode((string) ($content['blob'] ?? ''), true);
+            \is_string($bytes) or throw new RuntimeException("$uri gave no base64 blob");
+            \file_put_contents($file, $bytes) === false and throw new RuntimeException("Can't write $file");
+            echo \strlen($bytes), ' bytes of ', $content['mimeType'] ?? 'unknown type', " written to $file\n";
+            return 0;
+        }
+
         if ($tool === 'tools') {
             $tools = trap_mcp_rpc('tools/list')['tools'] ?? [];
             $name = $argv[2] ?? null;

@@ -29,8 +29,6 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
-- `event_get` has no `format: payload` and no assets.
-
 ## Old routes
 
 The section "The old route" of a tool page says what Trap's old name of the tool takes and returns today. That

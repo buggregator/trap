@@ -15,8 +15,9 @@ use Internal\Container\Container;
 
 /**
  * The views of the modules, in the module list order, then {@see PayloadSummary} and {@see ConsoleText}.
- * The views that implement {@see EventFields} give the fields of the events, in the same order, and those that
- * implement {@see TraceErrors} the error events of traces.
+ * The views that implement {@see EventFields} give the fields of the events, in the same order, those that
+ * implement {@see TraceErrors} the error events of traces, and those that implement {@see EventPayload} the
+ * payloads of `event_get`.
  *
  * @internal
  */
@@ -117,6 +118,22 @@ final class EventViews
         } catch (\JsonException $e) {
             return 'The event has no text view: ' . $e->getMessage();
         }
+    }
+
+    /**
+     * @return array<array-key, mixed>|\JsonSerializable The payload of {@see EventPayload} views, else the whole
+     *         payload the web UI gets.
+     */
+    public function payload(Event $event): array|\JsonSerializable
+    {
+        foreach ($this->views as $view) {
+            $payload = $view instanceof EventPayload ? $view->payload($event) : null;
+            if ($payload !== null) {
+                return $payload;
+            }
+        }
+
+        return $event->payload;
     }
 
     /**

@@ -104,11 +104,11 @@ final class OldRoute
     }
 
     /**
-     * @param string|array<array-key, mixed> $result Of the tool.
+     * @param string|array<array-key, mixed>|ToolResult $result Of the tool.
      *
-     * @return string|array<array-key, mixed> As the old tool returned it.
+     * @return string|array<array-key, mixed>|ToolResult As the old tool returned it.
      */
-    public function result(string|array $result): string|array
+    public function result(string|array|ToolResult $result): string|array|ToolResult
     {
         return \is_array($result) && $this->result !== null ? ($this->result)($result) : $result;
     }

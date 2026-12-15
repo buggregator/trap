@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Html\Mcp;
 
 use Buggregator\Trap\Module\Html\Binary\Payload;
 use Buggregator\Trap\Module\Mcp\View\EventFields;
+use Buggregator\Trap\Module\Mcp\View\EventPayload;
 use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
@@ -19,7 +20,7 @@ use Buggregator\Trap\Support\Measure;
  *
  * @internal
  */
-final class BinaryView implements EventView, EventFields
+final class BinaryView implements EventView, EventFields, EventPayload
 {
     /** Bytes of the hexdump in the text. */
     public const TEXT_BYTES = 1024;
@@ -40,7 +41,7 @@ final class BinaryView implements EventView, EventFields
             return null;
         }
 
-        $head = $payload->bytes(\max(BinaryFormat::HEAD, self::TEXT_BYTES));
+        $head = self::head($payload);
         $entropy = BinaryFormat::entropy($head);
         $lines = [
             'Binary data: TCP traffic no protocol module recognised.',
@@ -66,6 +67,32 @@ final class BinaryView implements EventView, EventFields
     }
 
     /**
+     * The metadata of the data instead of the viewer the web UI gets, which carries the bytes: they are the asset
+     * the mapper adds.
+     *
+     * @return array{title: non-empty-string, size: int<0, max>, format: array{id: string, name: string, hint: string}|null, entropy: float|null, entropy_bytes: int<0, max>}|null
+     */
+    #[\Override]
+    public function payload(Event $event): ?array
+    {
+        $payload = $event->payload;
+        if (!$payload instanceof Payload) {
+            return null;
+        }
+
+        $head = self::head($payload);
+        $format = $payload->format;
+
+        return [
+            'title' => $payload->title,
+            'size' => $payload->size,
+            'format' => $format === null ? null : ['id' => $format->id, 'name' => $format->name, 'hint' => $format->hint],
+            'entropy' => $head === '' ? null : \round(BinaryFormat::entropy($head), 2),
+            'entropy_bytes' => \strlen($head),
+        ];
+    }
+
+    /**
      * The names of the `html` fields are given by {@see HtmlView}: the first view to name them for a type wins.
      */
     #[\Override]
@@ -82,5 +109,13 @@ final class BinaryView implements EventView, EventFields
         return $payload instanceof Payload
             ? ['title' => $payload->title, 'kind' => 'binary', 'format' => $payload->format->id ?? '']
             : null;
+    }
+
+    /**
+     * The bytes the format and the entropy are told by.
+     */
+    private static function head(Payload $payload): string
+    {
+        return $payload->bytes(\max(BinaryFormat::HEAD, self::TEXT_BYTES));
     }
 }

@@ -8,16 +8,19 @@ use Buggregator\Trap\Module\Mcp\Config\Mcp;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
+use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Proto\Frame\Binary;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\RenamedToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\WaitingToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\ToolsTest;
+use Nyholm\Psr7\Stream;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -28,6 +31,7 @@ use Testo\Test;
 #[Test]
 #[Covers(McpServer::class)]
 #[Covers(Arguments::class)]
+#[Covers(EventAssets::class)]
 final class McpServerTest
 {
     /**
@@ -358,7 +362,8 @@ final class McpServerTest
     }
 
     #[DataSet(['get_event', ['uuid' => 'abc'], 'Unknown argument `uuid`; `get_event` takes: `id`, `max_length`.'], 'new argument')]
-    #[DataSet(['delete_event', ['uuids' => ['abc']], 'Unknown argument `uuids`; `delete_event` takes: `id`, `ids`.'], 'new list')]
+    #[DataSet(['get_event', ['id' => 'abc', 'format' => 'payload'], 'Unknown argument `format`; `get_event` takes: `id`, `max_length`.'], 'format')]
+    #[DataSet(['delete_event', ['uuids' => ['abc']],'Unknown argument `uuids`; `delete_event` takes: `id`, `ids`.'], 'new list')]
     #[DataSet(['pin_event', ['uuid' => 'abc'], 'Unknown argument `uuid`; `pin_event` takes: `id`, `pinned`.'], 'pin')]
     public function testOldNameTakesOnlyTheOldArguments(string $tool, array $arguments, string $message): void
     {
@@ -461,6 +466,123 @@ final class McpServerTest
         Expect::exception(RpcError::class)->withCode(RpcError::METHOD_NOT_FOUND)->withMessage('Method not found: nope');
 
         self::server()->request('nope', []);
+    }
+
+    public function testResourcesCapabilityWithAssets(): void
+    {
+        $result = self::assetServer(new Trap())->request('initialize', ['protocolVersion' => '2025-11-25']);
+
+        Assert::same($result['capabilities'], [
+            'tools' => ['listChanged' => false],
+            'resources' => ['subscribe' => false, 'listChanged' => false],
+        ]);
+    }
+
+    public function testContainerGivesTheServerItsAssets(): void
+    {
+        $result = (new Trap())->get(McpServer::class)->request('initialize', []);
+
+        Assert::true(isset($result['capabilities']['resources']));
+    }
+
+    public function testResourceTemplateAndEmptyList(): void
+    {
+        $server = self::assetServer(new Trap());
+
+        $templates = $server->request('resources/templates/list', []);
+        $list = $server->request('resources/list', []);
+
+        Assert::same($templates['resourceTemplates'][0]['uriTemplate'], 'buggregator://events/{uuid}/assets/{asset}');
+        Assert::same($templates['resourceTemplates'][0]['name'], 'event-asset');
+        Assert::same($list, ['resources' => []]);
+    }
+
+    #[DataSet(['resources/list'], 'list')]
+    #[DataSet(['resources/templates/list'], 'templates')]
+    #[DataSet(['resources/read'], 'read')]
+    public function testNoResourcesWithoutAssets(string $method): never
+    {
+        Expect::exception(RpcError::class)->withCode(RpcError::METHOD_NOT_FOUND);
+
+        self::server()->request($method, ['uri' => 'buggregator://events/a/assets/b']);
+    }
+
+    public function testEventGetLinksAssetsAfterTheJsonCopy(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(new Binary(Stream::create("\x00\x01\x02")));
+        $server = self::assetServer($trap);
+        $arguments = ['uuid' => $record->event->uuid, 'format' => 'payload'];
+
+        $old = $server->request('tools/call', ['name' => 'event_get', 'arguments' => $arguments]);
+        $new = $server->request('tools/call', ['name' => 'event_get', 'arguments' => $arguments], protocol: '2025-11-25');
+
+        $uri = $new['structuredContent']['assets'][0]['uri'];
+        $link = ['type' => 'resource_link', 'uri' => $uri, 'name' => $new['structuredContent']['assets'][0]['name'], 'mimeType' => 'application/octet-stream', 'size' => 3];
+        Assert::same($new['content'], [$link]);
+        Assert::same($old['content'][1], $link);
+        Assert::same($old['content'][0]['type'], 'text');
+        Assert::same(\json_decode($old['content'][0]['text'], true)['assets'][0]['uri'], $uri);
+    }
+
+    public function testResourceReadGivesTheBytes(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(new Binary(Stream::create("\x00\x01\x02")));
+        $server = self::assetServer($trap);
+        $uri = $server->request('tools/call', ['name' => 'event_get', 'arguments' => [
+            'uuid' => $record->event->uuid,
+            'format' => 'payload',
+        ]])['structuredContent']['assets'][0]['uri'];
+
+        $result = $server->request('resources/read', ['uri' => $uri]);
+
+        Assert::same($result, ['contents' => [['uri' => $uri, 'mimeType' => 'application/octet-stream', 'blob' => 'AAEC']]]);
+        Assert::same($server->request('resources/read', ['uri' => $uri])['contents'][0]['blob'], 'AAEC', 'Read again from the start.');
+    }
+
+    public function testResourceOfADeletedEventIsNotFound(): never
+    {
+        $trap = new Trap();
+        $record = $trap->add(new Binary(Stream::create('abc')));
+        $id = \array_key_first(\iterator_to_array($record->event->assets ?? []));
+        $trap->store->delete($record->event->uuid);
+
+        Expect::exception(RpcError::class)->withCode(RpcError::RESOURCE_NOT_FOUND)->withMessageContaining('No event with UUID');
+
+        self::assetServer($trap)->request('resources/read', ['uri' => "buggregator://events/{$record->event->uuid}/assets/$id"]);
+    }
+
+    #[DataSet(['buggregator://events/x/files/y'], 'not an asset URI')]
+    #[DataSet(['file:///etc/passwd'], 'another scheme')]
+    #[DataSet(['buggregator://events/missing/assets/y'], 'no event')]
+    public function testUnknownResourceIsNotFound(string $uri): never
+    {
+        Expect::exception(RpcError::class)->withCode(RpcError::RESOURCE_NOT_FOUND);
+
+        self::assetServer(new Trap())->request('resources/read', ['uri' => $uri]);
+    }
+
+    public function testUnknownAssetOfAnEventIsNotFound(): never
+    {
+        $trap = new Trap();
+        $uuid = $trap->add(Trap::dump('hi'))->event->uuid;
+
+        Expect::exception(RpcError::class)->withCode(RpcError::RESOURCE_NOT_FOUND)->withMessageContaining('has no asset `y`');
+
+        self::assetServer($trap)->request('resources/read', ['uri' => "buggregator://events/$uuid/assets/y"]);
+    }
+
+    public function testResourceReadWithoutUriIsInvalid(): never
+    {
+        Expect::exception(RpcError::class)->withCode(RpcError::INVALID_PARAMS);
+
+        self::assetServer(new Trap())->request('resources/read', []);
+    }
+
+    private static function assetServer(Trap $trap): McpServer
+    {
+        return new McpServer($trap->get(Tools::class), assets: $trap->get(EventAssets::class));
     }
 
     private static function filledTrap(): Trap

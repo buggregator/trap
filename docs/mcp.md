@@ -31,7 +31,7 @@ the agent deletes is gone from the UI on its next load; a page already open keep
 | -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `events_list`  | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more`       |
 | `events_wait`  | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                         |
-| `event_get`    | `uuid`, `max_length`                                                               | The event as plain text: a header line, then the text of its module, as for a Sentry event, or the console one                           |
+| `event_get`    | `uuid`, `format`, `max_length`                                                     | The event as plain text; with `format: payload` as an object with the web UI payload and its [assets](#assets)                           |
 | `event_delete` | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                        |
 | `events_clear` | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                           |
 | `event_pin`    | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                        |
@@ -64,8 +64,15 @@ work for now, see [Renamed tools](#renamed-tools).
   at most: the call stops before the event that would exceed that, with `has_more: true`. With `order: oldest`
   the returned `cursor` goes on from that event; with `order: newest` it still points at the latest change, and
   the events left out are the older ones, as past `limit`.
-- `event_get` cuts a text longer than `max_length` characters, 50 000 by default, and says so. A Sentry event has
-  [a text of its own](#sentry-events).
+- `event_get` gives the event as plain text by default, `format: text`: a header line, then the text of its module,
+  as for a Sentry event, or the one the console prints. It cuts a text longer than `max_length` characters,
+  50 000 by default, and says so. A Sentry event has [a text of its own](#sentry-events).
+- `event_get` with `format: payload` gives the event as an object in `structuredContent`, for code: the fields of a
+  listed event (`uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `replace_key`,
+  `is_sticky`), `payload`, the whole payload the web UI gets for the event, not the preview of its list, and
+  `assets`, the [assets](#assets) of the event when it has any. A payload whose JSON passes 1 MiB is left out:
+  `payload_omitted: {"reason": "too_large", "size": <bytes>, "limit": 1048576}` stands in its place, and
+  `format: text` still reads the event. `max_length` with `format: payload` fails the call: it would cut nothing.
 - `event_delete` deletes the events of the given UUIDs. The store keeps no trace of a deleted event, so a UUID deleted
   before, pushed out by newer events or mistyped is the same: it is listed in `not_found`, and a call that finds none
   of its UUIDs fails. A repeated call deletes nothing more, so the tool is marked idempotent.
@@ -86,9 +93,32 @@ work for now, see [Renamed tools](#renamed-tools).
   protocol `2025-03-26`, which has no `structuredContent`, gets the copy as the only text item of `content`; Trap
   tells the version by the `MCP-Protocol-Version` header, and takes a request without it for `2025-03-26`.
   `TRAP_MCP_CONTENT_JSON=1` (`/trap/mcp/@contentJson` in `trap.xml`) sends the copy to every client, for clients
-  that read only `content`. `event_get` returns text and declares no `outputSchema`.
+  that read only `content`. `event_get` declares no `outputSchema`, as `format: text` returns text; its object of
+  `format: payload` follows the same rules.
 - The result of `initialize` carries the version of the contract the tools follow:
   `_meta: {"buggregator.dev/contract": "0"}`.
+
+### Assets
+
+The bytes of an event never come in a tool result: a mail attachment or embedded image, a file uploaded with a
+dumped request, the raw [binary data](#binary-data). `event_get` with `format: payload` lists each in `assets`:
+
+| Field       | Meaning                                                               |
+| ----------- | --------------------------------------------------------------------- |
+| `uri`       | `buggregator://events/{uuid}/assets/{asset}`, to read the bytes with  |
+| `name`      | The file name, as sent                                                |
+| `mime_type` | The media type, as sent; null when none was                           |
+| `size`      | The size in bytes                                                     |
+
+- `content` holds a `resource_link` item for each asset too, for the MCP clients that follow such links.
+- A link of the web UI to an asset in the payload, as the `/api/smtp/attachments/...` of an image in the HTML of a
+  mail or the `uri` of an uploaded file, is the asset URI.
+- The MCP server declares the `resources` capability. `resources/read` with the URI returns the bytes as one
+  base64 `blob` item with its `mimeType` (`application/octet-stream` for an asset sent without one).
+  `resources/templates/list` gives the URI template; `resources/list` is empty, as events come and go too often
+  for a list of them.
+- A URI of no asset, or of an event deleted or pushed out since, gets the JSON-RPC error `-32002`, resource not
+  found. The token and the `Origin` check of the endpoint hold for `resources/read` as for any request.
 
 ### Filters
 
@@ -682,8 +712,10 @@ through the markup, so it finds a page by its text and by its tags and attribute
 The [traffic no protocol takes](binary.md) is an `html` event too, as the web UI shows it: `kind` is `binary` for
 it and `page` for a page. The summary is the title with the guessed format and the size, as
 `Binary data: TLS ClientHello for api.example.com (517.00 B)`. `event_get` gives the size, the guessed format with
-a hint, the entropy and a hexdump of the first 1024 bytes, not the markup of the viewer. `format` is the ID of the
-guessed format, none when Trap has no guess.
+a hint, the entropy and a hexdump of the first 1024 bytes, not the markup of the viewer. The `format` field is the ID
+of the guessed format, none when Trap has no guess. `event_get` with `format: payload` gives in `payload` the `title`, the `size`, the
+guessed `format` with its `id`, `name` and `hint` (null without a guess), the `entropy` in bits per byte and the
+number of first bytes it is of, `entropy_bytes`; all the bytes are its one [asset](#assets).
 
 - What reached a port by mistake: `{"type": "html", "where": {"kind": "binary"}, "include": "text"}`.
 - TLS clients on a plain port: `{"type": "html", "where": {"format": "tls"}}`.
@@ -890,7 +922,7 @@ Server. The old names still work until Trap 2.0, which removes them:
 | ----------------- | -------------- | -------------------------------------------------------------------- |
 | `list_events`     | `events_list`  | the same                                                             |
 | `wait_for_events` | `events_wait`  | the same                                                             |
-| `get_event`       | `event_get`    | `uuid` for `id`                                                      |
+| `get_event`       | `event_get`    | `uuid` for `id`; no `format`, the text only                          |
 | `delete_event`    | `event_delete` | `uuid` for `id`, `uuids` for `ids`                                   |
 | `clear_events`    | `events_clear` | the same                                                             |
 | `pin_event`       | `event_pin`    | `uuid` for `id`                                                      |

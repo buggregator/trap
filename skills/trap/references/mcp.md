@@ -44,7 +44,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
 | `events_list`     | The events changed after `since`, oldest first; with `order: newest` the latest ones                  |
 | `events_wait`     | Waits until `count` events (1 by default) match, up to `timeout` seconds (30, at most 50)             |
-| `event_get`       | One event as plain text: the full dump, log record, exception, mail, request, CSP report, HTML page   |
+| `event_get`       | One event as plain text; `format: payload` the web UI payload and [assets](#assets) as an object      |
 | `event_delete`    | Deletes events by `uuid` or `uuids`                                                                   |
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
 | `event_pin`       | Pins an event the user is to keep, or unpins it; the UI shows it on its next list load                |
@@ -88,6 +88,19 @@ fields.
   cursor from `events_list` or `events_wait`, or leave `since` out to clear all the events.
 - A Sentry event comes from `event_get` as a compact text: the exception chain with code around the innermost and the
   application frames, vendor frames collapsed, then the request, contexts and breadcrumbs.
+- `event_get` with `format: payload` is for code reading the fields: the listed event fields, `payload` (the whole
+  payload the web UI gets) and `assets`. A payload past 1 MiB of JSON comes as
+  `payload_omitted: {"reason": "too_large", "size", "limit"}`; read that event as text. `max_length` is of
+  `format: text` only, and fails the call with `format: payload`.
+
+## Assets
+
+Bytes never come in a result: a mail attachment, a file uploaded with a request, raw binary data are assets.
+`event_get` with `format: payload` lists each in `assets` as `uri` (`buggregator://events/{uuid}/assets/{asset}`),
+`name`, `mime_type` (null when none was sent) and `size`, with a `resource_link` in `content`. Links of the web UI
+to them in `payload`, as an image in the HTML of a mail, are these URIs. Read the bytes with the JSON-RPC
+`resources/read` and `{"uri": "<uri>"}`: one base64 `blob` with its `mimeType`. A URI of no asset, or of an event
+deleted since, gets the JSON-RPC error `-32002`. `scripts/mcp.php read <uri> <file>` writes the bytes to a file.
 
 ## Filters
 

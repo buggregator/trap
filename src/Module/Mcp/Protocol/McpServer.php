@@ -6,8 +6,10 @@ namespace Buggregator\Trap\Module\Mcp\Protocol;
 
 use Buggregator\Trap\Module\Mcp\Config\Mcp as Config;
 use Buggregator\Trap\Module\Mcp\McpStatus;
+use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
+use Buggregator\Trap\Module\Mcp\ToolResult;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Server\Info;
@@ -15,7 +17,7 @@ use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Support\Json;
 
 /**
- * The MCP methods of a stateless server with tools.
+ * The MCP methods of a stateless server with tools, and with the assets of the events as resources.
  *
  * @internal
  */
@@ -49,6 +51,7 @@ final class McpServer
         private readonly McpStatus $status = new McpStatus(),
         private readonly ?Logger $logger = null,
         private readonly Config $config = new Config(),
+        private readonly ?EventAssets $assets = null,
     ) {}
 
     /**
@@ -71,6 +74,7 @@ final class McpServer
             'ping' => new \stdClass(),
             'tools/list' => ['tools' => \array_map(self::describe(...), $this->tools->all())],
             'tools/call' => $this->callTool($params, $batch, $protocol),
+            'resources/list', 'resources/templates/list', 'resources/read' => $this->resources($method, $params),
             default => throw RpcError::methodNotFound($method),
         };
     }
@@ -137,6 +141,30 @@ final class McpServer
      * @param array<array-key, mixed> $params
      *
      * @return array<non-empty-string, mixed>
+     *
+     * @throws RpcError
+     */
+    private function resources(string $method, array $params): array
+    {
+        $assets = $this->assets ?? throw RpcError::methodNotFound($method);
+        if ($method === 'resources/read') {
+            /** @var mixed $uri */
+            $uri = $params['uri'] ?? null;
+            \is_string($uri) or throw RpcError::invalidParams('Resource URI must be a string.');
+
+            return $assets->read($uri);
+        }
+
+        // Events come and go too often for a list of their assets: the template tells how to read one
+        return $method === 'resources/list'
+            ? ['resources' => []]
+            : ['resourceTemplates' => [EventAssets::template()]];
+    }
+
+    /**
+     * @param array<array-key, mixed> $params
+     *
+     * @return array<non-empty-string, mixed>
      */
     private function initialize(array $params): array
     {
@@ -150,7 +178,8 @@ final class McpServer
 
         return [
             'protocolVersion' => \in_array($version, self::VERSIONS, true) ? $version : self::VERSIONS[0],
-            'capabilities' => ['tools' => ['listChanged' => false]],
+            'capabilities' => ['tools' => ['listChanged' => false]]
+                + ($this->assets === null ? [] : ['resources' => ['subscribe' => false, 'listChanged' => false]]),
             'serverInfo' => ['name' => Info::NAME, 'version' => Info::version()],
             'instructions' => self::INSTRUCTIONS,
             '_meta' => [self::CONTRACT => '0'],
@@ -206,12 +235,13 @@ final class McpServer
                 return self::result($result) + $meta;
             }
 
-            $structured = self::object($result, $name);
+            $links = $result instanceof ToolResult ? $result->content : [];
+            $structured = self::object($result instanceof ToolResult ? $result->structured : $result, $name);
             // 2025-03-26 has no structured content; the copy would double the result for other clients
             $copy = $this->config->contentJson || $protocol === self::VERSION_WITHOUT_HEADER;
-            $content = $copy ? self::result(Json::encode($structured)) : ['content' => [], 'isError' => false];
+            $content = $copy ? [['type' => 'text', 'text' => Json::encode($structured)]] : [];
 
-            return $content + ['structuredContent' => $structured] + $meta;
+            return ['content' => [...$content, ...$links], 'isError' => false, 'structuredContent' => $structured] + $meta;
         } catch (\Throwable $e) {
             return self::result($e->getMessage(), isError: true) + $meta;
         }
