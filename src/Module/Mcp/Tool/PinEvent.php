@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
@@ -15,7 +16,7 @@ use Buggregator\Trap\Server\Event\EventStore;
  *
  * @internal
  */
-final class PinEvent implements Tool
+final class PinEvent implements RenamedTool
 {
     public function __construct(
         private readonly EventStore $store,
@@ -24,7 +25,17 @@ final class PinEvent implements Tool
     #[\Override]
     public function name(): string
     {
-        return 'pin_event';
+        return 'event_pin';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute(
+            'pin_event',
+            ['id' => 'uuid'],
+            static fn(array $result): array => ['id' => $result['uuid'] ?? null, 'pinned' => $result['is_pinned'] ?? null],
+        );
     }
 
     #[\Override]
@@ -36,10 +47,10 @@ final class PinEvent implements Tool
     #[\Override]
     public function description(): string
     {
-        return 'Pins a caught event by ID, or unpins it with `pinned: false`: `clear_events`, and a clear of the '
+        return 'Pins a caught event by UUID, or unpins it with `pinned: false`: `events_clear`, and a clear of the '
             . 'web UI that keeps the pinned events, keep it, and newer events push it out last. Pin an event the user is to '
             . 'keep, as the one a finding rests on; the web UI shows the pin when it loads the event list again. '
-            . 'Take the ID from `list_events`.';
+            . 'Take the UUID from `events_list`.';
     }
 
     #[\Override]
@@ -48,10 +59,14 @@ final class PinEvent implements Tool
         return [
             'type' => 'object',
             'properties' => [
-                'id' => ['type' => 'string', 'minLength' => 1, 'description' => 'The ID of the event, from `list_events`.'],
+                'uuid' => [
+                    'type' => 'string',
+                    'minLength' => 1,
+                    'description' => 'The UUID of the event, from `events_list`.',
+                ],
                 'pinned' => ['type' => 'boolean', 'default' => true, 'description' => '`false` unpins the event.'],
             ],
-            'required' => ['id'],
+            'required' => ['uuid'],
             'additionalProperties' => false,
         ];
     }
@@ -62,10 +77,10 @@ final class PinEvent implements Tool
         return [
             'type' => 'object',
             'properties' => [
-                'id' => ['type' => 'string', 'description' => 'The ID of the event: the one it is stored under.'],
-                'pinned' => ['type' => 'boolean', 'description' => 'Whether the event is pinned now.'],
+                'uuid' => ['type' => 'string', 'description' => 'The UUID of the event: the one it is stored under.'],
+                'is_pinned' => ['type' => 'boolean', 'description' => 'Whether the event is pinned now.'],
             ],
-            'required' => ['id', 'pinned'],
+            'required' => ['uuid', 'is_pinned'],
             'additionalProperties' => false,
         ];
     }
@@ -82,24 +97,24 @@ final class PinEvent implements Tool
     }
 
     /**
-     * @return array{id: non-empty-string, pinned: bool}
+     * @return array{uuid: non-empty-string, is_pinned: bool}
      */
     #[\Override]
     public function call(array $arguments): array
     {
-        /** @var mixed $id */
-        $id = $arguments['id'] ?? null;
-        \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`id` must be a non-empty string.');
+        /** @var mixed $uuid */
+        $uuid = $arguments['uuid'] ?? null;
+        \is_string($uuid) && $uuid !== '' or throw new \InvalidArgumentException('`uuid` must be a non-empty string.');
         // A client may send `null` for an argument left unset, as the other tools take it
         /** @var mixed $pinned */
         $pinned = $arguments['pinned'] ?? true;
         \is_bool($pinned) or throw new \InvalidArgumentException('`pinned` must be a boolean.');
 
-        $record = $this->store->record($id) ?? throw new \InvalidArgumentException(
-            "No event with ID `$id`: it may have been deleted. Call `list_events` for the current IDs.",
+        $record = $this->store->record($uuid) ?? throw new \InvalidArgumentException(
+            "No event with UUID `$uuid`: it may have been deleted. Call `events_list` for the current UUIDs.",
         );
-        $this->store->pin($id, $pinned);
+        $this->store->pin($uuid, $pinned);
 
-        return ['id' => $record->event->uuid, 'pinned' => $pinned];
+        return ['uuid' => $record->event->uuid, 'is_pinned' => $pinned];
     }
 }

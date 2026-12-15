@@ -71,7 +71,7 @@ final class LockEventsTest
                 ++$this->count;
             }
 
-            public function deleted(Record $record): void {}
+            public function deleted(Record $record, bool $bulk = false): void {}
 
             public function cleared(): void {}
         };
@@ -97,7 +97,7 @@ final class LockEventsTest
     }
 
     /**
-     * AI agents read the state from the summary `list_events` and `get_event` show.
+     * AI agents read the state from the summary `events_list` and `event_get` show.
      */
     public function testMcpSummaryShowsTheState(): void
     {

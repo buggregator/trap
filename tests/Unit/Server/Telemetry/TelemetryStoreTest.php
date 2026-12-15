@@ -214,6 +214,29 @@ final class TelemetryStoreTest
         Assert::same($store->trace('t1')?->updatedAt, 105.0);
     }
 
+    public function testErrorLinePushedOutOrClearedChangesTheCountsNotTheTrace(): void
+    {
+        $now = 100.0;
+        $store = new TelemetryStore(self::config(maxLogs: 3), static function () use (&$now): float {
+            return $now;
+        });
+        $error = static fn(string $id, string $project): Log => new Log($id, $project, 'error', 'x', 1.0, Source::Sentry, 'tr');
+        $store->add(self::batch('default', spans: [self::span('tr', 's1')]));
+        $store->add(self::batch('shop', logs: [$error('e1', 'shop')]));
+        $store->add(self::batch('billing', logs: [$error('e2', 'billing')]));
+        $seq = $store->trace('tr')?->seq;
+        $now = 200.0;
+
+        $store->add(self::batch('default', logs: [self::log(1), self::log(2)]));
+        $pushedOut = $store->traceLogs('tr');
+        $store->clear('billing');
+
+        Assert::same($pushedOut, ['billing' => [1, 1]]);
+        Assert::same($store->traceLogs('tr'), []);
+        Assert::same($store->trace('tr')?->seq, $seq);
+        Assert::same($store->trace('tr')?->updatedAt, 100.0);
+    }
+
     public function testStoresHaveDifferentIds(): void
     {
         Assert::notSame((new TelemetryStore())->id, (new TelemetryStore())->id);

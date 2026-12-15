@@ -51,6 +51,20 @@ final class EndpointTest
         Assert::same($body['result']['serverInfo']['name'], 'Buggregator Trap');
     }
 
+    #[DataSet([[], true], 'no header: 2025-03-26')]
+    #[DataSet([['MCP-Protocol-Version' => '2025-03-26'], true], '2025-03-26')]
+    #[DataSet([['MCP-Protocol-Version' => '2025-06-18'], false], '2025-06-18')]
+    #[DataSet([['MCP-Protocol-Version' => '2025-11-25'], false], '2025-11-25')]
+    public function testJsonCopyFollowsProtocolVersion(array $headers, bool $copy): void
+    {
+        $call = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"id":7}}}';
+
+        $result = self::body(self::handle(self::post($call, $headers)))['result'];
+
+        Assert::same($result['structuredContent'], ['id' => 7]);
+        Assert::same($result['content'], $copy ? [['type' => 'text', 'text' => '{"id":7}']] : []);
+    }
+
     public function testTrailingSlashIsTheSamePath(): void
     {
         $response = self::handle(new ServerRequest('POST', '/mcp/', self::JSON, self::INITIALIZE));
@@ -325,7 +339,7 @@ final class EndpointTest
     {
         $trap = new Trap();
         $gone = false;
-        $request = self::post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait_for_events"}}')
+        $request = self::post('{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"events_wait"}}')
             ->withAttribute(Middleware::DISCONNECTED, static function () use (&$gone): bool {
                 return $gone;
             });

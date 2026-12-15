@@ -180,7 +180,7 @@ final class TextCache implements StoreListener
     }
 
     #[\Override]
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
         $this->forget($record->event->uuid);
         unset($this->cold[$record->event->uuid]);

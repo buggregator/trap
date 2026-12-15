@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/traces_list.input.json",
+    "title": "traces_list input",
+    "type": "object",
+    "allOf": [{"$ref": "trace_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The opaque `cursor` of a previous call: only the traces changed after it. All the traces when omitted or empty, and for a cursor of another store, as of an earlier run of Trap; a cursor of another stream fails."
+        },
+        "trace_id": {},
+        "project": {},
+        "source": {},
+        "has_errors": {},
+        "n_plus_one": {},
+        "service": {},
+        "name": {},
+        "min_duration_ms": {},
+        "spans": {},
+        "min_spans": {},
+        "has_root": {},
+        "from": {},
+        "to": {},
+        "search": {},
+        "regex": {},
+        "order": {
+            "type": "string",
+            "enum": ["oldest", "newest"],
+            "default": "oldest",
+            "description": "`oldest`: the oldest change first, to page with `cursor`. `newest`: the latest `limit` traces, newest first."
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 20,
+            "description": "The most traces to return. `0` returns only the cursor of the latest change."
+        }
+    },
+    "unevaluatedProperties": false
+}

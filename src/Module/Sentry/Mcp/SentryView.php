@@ -7,7 +7,10 @@ namespace Buggregator\Trap\Module\Sentry\Mcp;
 use Buggregator\Trap\Module\Mcp\View\EventFields;
 use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
+use Buggregator\Trap\Module\Mcp\View\TraceError;
+use Buggregator\Trap\Module\Mcp\View\TraceErrors;
 use Buggregator\Trap\Module\Sentry\EventMessage;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
 
@@ -17,7 +20,7 @@ use Buggregator\Trap\Server\Event\Record;
  *
  * @internal
  */
-final class SentryView implements EventView, EventFields
+final class SentryView implements EventView, EventFields, TraceErrors
 {
     public const TYPE = 'sentry';
 
@@ -82,6 +85,8 @@ final class SentryView implements EventView, EventFields
         $response = $payload['contexts']['response'] ?? null;
         /** @var mixed $status */
         $status = \is_array($response) ? $response['status_code'] ?? null : null;
+        /** @var mixed $trace */
+        $trace = $payload['contexts']['trace'] ?? null;
 
         return [
             'level' => PayloadSummary::plain($payload['level'] ?? null),
@@ -91,7 +96,43 @@ final class SentryView implements EventView, EventFields
             'transaction' => PayloadSummary::plain($payload['transaction'] ?? null),
             'server_name' => PayloadSummary::plain($payload['server_name'] ?? null),
             'status' => \is_int($status) ? $status : '',
+            // The web UI has no trace facet of a Sentry event: its trace ID is in the `trace` context
+            'trace_id' => self::traceId(\is_array($trace) ? $trace['trace_id'] ?? null : null),
         ];
+    }
+
+    /**
+     * A Sentry error or message with a trace ID, as the trace page of the web UI lists it.
+     */
+    #[\Override]
+    public function traceError(Event $event): ?TraceError
+    {
+        $error = ErrorEvent::fromEvent($event);
+        $traceId = self::traceId($error?->traceId);
+        if ($error === null || $traceId === '') {
+            return null;
+        }
+
+        return new TraceError(
+            uuid: $error->uuid,
+            project: $error->project,
+            traceId: $traceId,
+            spanId: $error->spanId,
+            type: $error->type === '' ? null : $error->type,
+            value: $error->value === '' ? null : $error->value,
+            frame: $error->frame(),
+            timestamp: $error->time,
+        );
+    }
+
+    /**
+     * 32 hex digits, not all zero, in lower case; an empty string otherwise.
+     */
+    private static function traceId(mixed $id): string
+    {
+        return \is_string($id) && \preg_match('/^[0-9a-f]{32}$/i', $id) === 1 && \trim($id, '0') !== ''
+            ? \strtolower($id)
+            : '';
     }
 
     private static function payload(Event $event): ?array

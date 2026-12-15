@@ -82,14 +82,23 @@ final class EventFilterArgumentsTest
         Assert::false((new Trap())->get(EventFilterArguments::class)->parse($arguments)->isEmpty());
     }
 
-    public function testEmptyProjectIsTheDefaultOne(): void
+    #[DataSet([['project' => ''], '`project` has an empty string, which takes nothing'], 'project')]
+    #[DataSet([['project' => ['', 'default']], '`project` has an empty string, which takes nothing'], 'project in a list')]
+    #[DataSet([['type' => ''], '`type` has an empty string, which takes nothing'], 'type')]
+    #[DataSet([['search' => ''], '`search` must be a non-empty string.'], 'search')]
+    #[DataSet([['search' => ' "" '], '`search` holds no words'], 'search of no words')]
+    #[DataSet([['where' => ['level' => '']], '`where.level` has an empty string, which takes nothing'], 'where value')]
+    #[DataSet([['where' => ['level' => ['error', '']]], '`where.level` has an empty string'], 'where value in a list')]
+    #[DataSet([['from' => ''], '`from` must be'], 'from')]
+    #[DataSet([['to' => ''], '`to` must be'], 'to')]
+    public function testEmptyStringTakesNothingAndFails(array $arguments, string $message): never
     {
-        $filter = (new Trap())->get(EventFilterArguments::class)->parse(['project' => ['', 'default']]);
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining($message);
 
-        Assert::same($filter->projects, ['default']);
+        (new Trap())->get(EventFilterArguments::class)->parse($arguments);
     }
 
-    #[DataSet([['where' => ['a', 'b']], 'Unknown field `0` in `where`: its keys must be field names, such as `{"level": "error"}`. Known fields: level, exception, environment, release, transaction, server_name, status, name, format, '], 'list')]
+    #[DataSet([['where' => ['a', 'b']], 'Unknown field `0` in `where`: its keys must be field names, such as `{"level": "error"}`. Known fields: level, exception, environment, release, transaction, server_name, status, trace_id, name, format, '], 'list')]
     #[DataSet([['where' => [1 => 'x']], 'Unknown field `1` in `where`: its keys must be field names'], 'number key')]
     #[DataSet([['where' => ['nope' => 'x']], 'Unknown field `nope` in `where`'], 'unknown field')]
     #[DataSet([['where' => ['level' => true]], '`where.level` must be a string, a number or a non-empty list of them: no field holds a boolean.'], 'boolean')]
@@ -107,7 +116,7 @@ final class EventFilterArgumentsTest
     #[DataSet([['type' => [1]], '`type` must be a string or a non-empty list of strings.'], 'type not a string')]
     #[DataSet([['type' => ['monolog', 'nope']], 'Unknown event type `nope`; known types: '], 'unknown type')]
     #[DataSet([['regex' => true], '`regex` needs `search`, the pattern to match.'], 'regex without search')]
-    #[DataSet([['from' => 'yesterday'], '`from` must be ISO 8601'], 'time')]
+    #[DataSet([['from' => 'yesterday'], '`from` must be a timestamp in Unix seconds as a number, ISO 8601'], 'time')]
     #[DataSet([['from' => '1m', 'to' => '1h'], '`from` is later than `to`.'], 'range')]
     #[DataSet([['search' => '(', 'regex' => true], '`search` is not a valid regular expression'], 'regex')]
     public function testInvalidArguments(array $arguments, string $message): never
@@ -125,9 +134,9 @@ final class EventFilterArgumentsTest
 
         Assert::same(\array_keys($schema), ['type', 'project', 'from', 'to', 'search', 'regex', 'where']);
         Assert::string($filters->fieldsHelp())
-            ->startsWith('sentry: level, exception, environment, release, transaction, server_name, status; profiler: name, format; html: title, kind, format; csp: report_type, directive, blocked, disposition, page, source_file; var-dump: label, value_type, language, file; monolog: level, channel; ')
-            ->contains('smtp: subject, from, to, cc, bcc')
-            ->contains('http-dump: method, path, host');
+            ->startsWith('sentry: level, exception, environment, release, transaction, server_name, status, trace_id; profiler: name, format, trace_id; html: title, kind, format; csp: report_type, directive, blocked, disposition, page, source_file; var-dump: label, value_type, language, file; monolog: level, channel, trace_id; ')
+            ->contains('smtp: subject, from, to, cc, bcc, trace_id')
+            ->contains('http-dump: method, path, host, trace_id');
         Assert::string($schema['where']['description'])->contains($filters->fieldsHelp());
     }
 

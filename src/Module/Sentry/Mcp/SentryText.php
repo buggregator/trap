@@ -772,12 +772,12 @@ final class SentryText
         $parts = \array_filter([
             self::inline($payload['transaction'] ?? ''),
             self::duration($payload),
-            // With the transaction itself, as `list_traces` counts.
+            // With the transaction itself, as `traces_list` counts.
             (\count($batch->spans) + 1) . ' spans',
         ], static fn(string $part): bool => $part !== '');
 
         return 'Transaction: ' . \implode(', ', $parts) . "\n"
-            . 'Read it as trace ' . self::traceId($payload) . " with `get_trace`.\n";
+            . 'Read it as trace ' . self::traceId($payload) . " with `trace_get`.\n";
     }
 
     /**

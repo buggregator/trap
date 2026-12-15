@@ -35,7 +35,7 @@ final class SentryViewTest
         $trap = new Trap();
         $record = $trap->add(new SentryStore(self::fixture('sentry-store-2.http')));
 
-        $text = $trap->get(GetEvent::class)->call(['id' => $record->event->uuid]);
+        $text = $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
 
         Assert::string($text)
             ->startsWith("sentry event {$record->event->uuid} at ")
@@ -101,7 +101,7 @@ final class SentryViewTest
         Assert::same(
             $text,
             "Transaction: CallAction, 4065.4 ms, 3 spans\n"
-            . "Read it as trace 93c66872a715428ba1934889bf60dc07 with `get_trace`.\n",
+            . "Read it as trace 93c66872a715428ba1934889bf60dc07 with `trace_get`.\n",
         );
     }
 
@@ -373,7 +373,10 @@ final class SentryViewTest
             'release' => '1.2.0',
             'transaction' => 'POST /orders',
             'server_name' => 'web-1',
-            'contexts' => ['response' => ['status_code' => 500]],
+            'contexts' => [
+                'response' => ['status_code' => 500],
+                'trace' => ['trace_id' => '5B8EFFF798038103D269B633813FC60C'],
+            ],
         ]));
 
         Assert::same($fields, [
@@ -384,6 +387,7 @@ final class SentryViewTest
             'transaction' => 'POST /orders',
             'server_name' => 'web-1',
             'status' => 500,
+            'trace_id' => '5b8efff798038103d269b633813fc60c',
         ]);
         Assert::same(
             (new SentryView())->fieldNames(),
@@ -775,7 +779,7 @@ final class SentryViewTest
         $text = (string) (new SentryView())->text(new Record(self::event([]), 1, [new SentryEnvelope([], $items)]));
 
         Assert::string($text)
-            ->contains("--- Item 2 of 3: transaction ---\nTransaction: GET /, 2 spans\nRead it as trace abc with `get_trace`.\n")
+            ->contains("--- Item 2 of 3: transaction ---\nTransaction: GET /, 2 spans\nRead it as trace abc with `trace_get`.\n")
             ->contains("--- Item 3 of 3: transaction ---\nType: transaction\nTransaction: POST /\n")
             ->notContains('def');
     }

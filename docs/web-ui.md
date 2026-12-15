@@ -67,7 +67,7 @@ hexdump on the feed card and a viewer of the bytes on the page of the event.
 
 The UI keeps the last 200 events; `/trap/events/@maxEvents` in [`trap.xml`](configuration.md#trapxml) changes it.
 A pinned event is pushed out last: only when all the kept events are pinned. A clear keeps the pinned events when
-the UI asks so; [`clear_events`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
+the UI asks so; [`events_clear`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
 tab shows a pin made in this one when it loads the event list again, e.g. on a reload.
 The «Keep on top of the list» button of a card, or the `t` key, keeps the event in a block above the feed while new
 events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events the button
@@ -192,7 +192,7 @@ The Sentry section has a page for each kind of data:
 
 Traces, logs, metrics, feedback and cron runs make no events in the feed: a Sentry transaction is a trace, and the
 feed holds the errors. Trap keeps them in memory while the UI or the [MCP server](mcp.md) runs, and the UI asks for
-them by project and period. The MCP tools [`list_traces` and `get_trace`](mcp.md#traces) read the same traces,
+them by project and period. The MCP tools [`traces_list` and `trace_get`](mcp.md#traces) read the same traces,
 [`list_queue_jobs`](mcp.md#queue-jobs) the same jobs, [`list_feedback`](mcp.md#user-feedback) the same feedback
 and [`list_crons`](mcp.md#cron-jobs) the same cron jobs. "Clear all" in the Sentry section deletes them with the
 Sentry events; with the pinned events kept, the feedback on a pinned error stays too. The cron jobs stay, without
@@ -214,7 +214,7 @@ These limits are apart from the [OpenTelemetry limits](opentelemetry.md#memory-l
 ### Repeated queries (N+1)
 
 A trace reports an SQL query that one transaction runs 5 times or more, up to its values: the N+1 pattern of a loop
-that loads a relation row by row. The trace page and the MCP tool [`get_trace`](mcp.md#traces) show the same
+that loads a relation row by row. The trace page and the MCP tool [`trace_get`](mcp.md#traces) show the same
 findings:
 
 - Only SQL spans count: a Sentry span of op `db` or `db.*`, an OpenTelemetry span with `db.system` or

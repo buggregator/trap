@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
+use Buggregator\Trap\Support\SearchWords;
+
 /**
- * The `search` and `regex` arguments: a case-insensitive substring, or a PCRE pattern without delimiters.
+ * The `search` and `regex` arguments: words that must all occur, in any order, as parts of words too, and in any
+ * case of the Latin letters, with `"quoted text"` one phrase; or a PCRE pattern without delimiters.
  *
  * @internal
  */
@@ -14,17 +17,14 @@ final class TextSearch
     /** The delimiter of the pattern: a control character, so that `/` or `~` need no escaping. */
     private const DELIMITER = "\x01";
 
-    private readonly bool $ascii;
-
     /**
-     * @param non-empty-string|null $regex The pattern with delimiters and flags; null for a substring search.
+     * @param list<non-empty-string> $words Words and phrases, for a search by words.
+     * @param non-empty-string|null $regex The pattern with delimiters and flags; null for a search by words.
      */
     private function __construct(
-        private readonly string $needle,
+        private readonly array $words,
         private readonly ?string $regex,
-    ) {
-        $this->ascii = \mb_check_encoding($needle, 'ASCII');
-    }
+    ) {}
 
     /**
      * @return array<non-empty-string, array<non-empty-string, mixed>> Properties of the input schema.
@@ -35,7 +35,8 @@ final class TextSearch
             'search' => [
                 'type' => 'string',
                 'minLength' => 1,
-                'description' => "Only the $subject that contain this text, in any case.",
+                'description' => "Only the $subject that hold all these words, in any order, as parts of words "
+                    . 'too, and in any case of the Latin letters; `"quoted text"` is one phrase.',
             ],
             'regex' => [
                 'type' => 'boolean',
@@ -65,7 +66,13 @@ final class TextSearch
 
         \is_string($search) && $search !== '' or throw new \InvalidArgumentException('`search` must be a non-empty string.');
         if (!$regex) {
-            return new self($search, null);
+            $words = SearchWords::parse($search);
+            // Left out, a search of only spaces or quotes would widen the call
+            $words === [] and throw new \InvalidArgumentException(
+                '`search` holds no words: leave it out to take any text.',
+            );
+
+            return new self($words, null);
         }
 
         $pattern = self::DELIMITER . self::escapeDelimiter($search) . self::DELIMITER . 'i'
@@ -86,33 +93,38 @@ final class TextSearch
             $error ?? \preg_last_error_msg(),
         ));
 
-        return new self($search, $pattern);
+        return new self([], $pattern);
     }
 
     /**
+     * Whether the texts together match: each word occurs in any of them, or the pattern matches one.
+     *
+     * @param string|\Closure(): string ...$texts A closure for a text that costs to get: it is called only when
+     *        the texts before it do not match.
+     *
      * @throws \InvalidArgumentException When the regular expression hits a PCRE limit, as with nested quantifiers.
      */
-    public function matches(string $text): bool
+    public function matches(string|\Closure ...$texts): bool
     {
-        if ($this->regex === null) {
-            // Byte-wise for an ASCII needle: many times faster on a long text, and the same but for the few
-            // non-ASCII letters that fold to ASCII ones, such as the Kelvin sign
-            return $this->ascii
-                ? \stripos($text, $this->needle) !== false
-                : \mb_stripos($text, $this->needle, 0, 'UTF-8') !== false;
+        $words = $this->words;
+        foreach ($texts as $text) {
+            \is_string($text) or $text = $text();
+            if ($this->regex !== null) {
+                if ($this->matchesRegex($this->regex, $text)) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            // Byte-wise: `stripos()` ignores the case of the ASCII letters only, as the words are lowered
+            $words = \array_filter($words, static fn(string $word): bool => \stripos($text, $word) === false);
+            if ($words === []) {
+                return true;
+            }
         }
 
-        $result = \preg_match($this->regex, $text);
-        // A UTF-8 pattern fails on a text that is not UTF-8; its valid parts are searched, as a substring is
-        $result === false && \preg_last_error() === \PREG_BAD_UTF8_ERROR
-            and $result = \preg_match($this->regex, \mb_scrub($text, 'UTF-8'));
-
-        $result !== false or throw new \InvalidArgumentException(\sprintf(
-            'The regular expression in `search` failed: %s. Simplify it, as by avoiding nested quantifiers.',
-            \preg_last_error_msg(),
-        ));
-
-        return $result === 1;
+        return false;
     }
 
     /**
@@ -134,5 +146,25 @@ final class TextSearch
             static fn(array $match): string => $match[0] === self::DELIMITER ? '\\' . self::DELIMITER : $match[0],
             $search,
         );
+    }
+
+    /**
+     * @param non-empty-string $regex
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function matchesRegex(string $regex, string $text): bool
+    {
+        $result = \preg_match($regex, $text);
+        // A UTF-8 pattern fails on a text that is not UTF-8; its valid parts are searched, as for words
+        $result === false && \preg_last_error() === \PREG_BAD_UTF8_ERROR
+            and $result = \preg_match($regex, \mb_scrub($text, 'UTF-8'));
+
+        $result !== false or throw new \InvalidArgumentException(\sprintf(
+            'The regular expression in `search` failed: %s. Simplify it, as by avoiding nested quantifiers.',
+            \preg_last_error_msg(),
+        ));
+
+        return $result === 1;
     }
 }

@@ -147,7 +147,7 @@ final class EventStore implements \IteratorAggregate, \Countable
                 return $record;
             }
 
-            $this->delete($oldest);
+            $this->delete($oldest, bulk: true);
         }
 
         if ($event->replaceKey !== null) {
@@ -209,7 +209,11 @@ final class EventStore implements \IteratorAggregate, \Countable
         return $this->pinned !== [];
     }
 
-    public function delete(string $uuid): void
+    /**
+     * @param bool $bulk The event is pushed out by a limit or removed by a clear, not deleted on its own; see
+     *        {@see StoreListener::deleted()}.
+     */
+    public function delete(string $uuid, bool $bulk = false): void
     {
         $uuid = $this->resolve($uuid);
         $record = $this->records[$uuid] ?? null;
@@ -227,7 +231,7 @@ final class EventStore implements \IteratorAggregate, \Countable
         }
         unset($this->aliasesOf[$uuid], $this->lastAlias[$uuid]);
 
-        $this->notify(static fn(StoreListener $listener) => $listener->deleted($record));
+        $this->notify(static fn(StoreListener $listener) => $listener->deleted($record, $bulk));
     }
 
     /**

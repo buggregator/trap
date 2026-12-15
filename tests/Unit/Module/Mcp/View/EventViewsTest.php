@@ -6,11 +6,14 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
 
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Server\Application\Module\Modules;
+use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ViewModule;
 use Internal\Container\ObjectContainer;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Test]
@@ -62,6 +65,32 @@ final class EventViewsTest
         Assert::same(self::views()->fields($event), ['level' => 'INFO', 'channel' => 'app']);
     }
 
+    #[DataSet(['monolog'])]
+    #[DataSet(['sentry'])]
+    #[DataSet(['smtp'])]
+    #[DataSet(['http-dump'])]
+    #[DataSet(['profiler'])]
+    public function testTraceIdComesFromTheTraceFacet(string $type): void
+    {
+        $event = new Event('5a4f8e1c-0000-4000-8000-000000000001', $type, [], 1.0, facets: [Facets::TRACE => ['4bf92f3577b34da6a3ce929d0e0e4736']]);
+
+        Assert::same(self::views()->fields($event)['trace_id'] ?? null, '4bf92f3577b34da6a3ce929d0e0e4736');
+    }
+
+    public function testTraceIdOfOtherTypesIsNoField(): void
+    {
+        $event = new Event('5a4f8e1c-0000-4000-8000-000000000001', 'fixed', [], 1.0, facets: [Facets::TRACE => ['4bf92f3577b34da6a3ce929d0e0e4736']]);
+
+        Assert::same(self::views()->fields($event), ['answer' => 42]);
+    }
+
+    public function testEventWithoutTraceHasNoTraceId(): void
+    {
+        $event = PayloadSummaryTest::event('monolog', ['level_name' => 'INFO']);
+
+        Assert::false(\array_key_exists('trace_id', self::views()->fields($event)));
+    }
+
     public function testFailedOrUnknownEventHasNoFields(): void
     {
         Assert::same(self::views()->fields(PayloadSummaryTest::event('broken', [])), []);
@@ -73,8 +102,8 @@ final class EventViewsTest
         $names = self::views()->fieldNames();
 
         Assert::same($names['fixed'], ['answer', 'empty']);
-        Assert::same($names['monolog'], ['ignored']);
-        Assert::same($names['smtp'], ['subject', 'from', 'to', 'cc', 'bcc']);
+        Assert::same($names['monolog'], ['ignored', 'trace_id']);
+        Assert::same($names['smtp'], ['subject', 'from', 'to', 'cc', 'bcc', 'trace_id']);
     }
 
     public function testTextFallsBackToPayloadJson(): void

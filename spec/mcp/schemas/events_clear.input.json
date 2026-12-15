@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_clear.input.json",
+    "title": "events_clear input",
+    "description": "Any argument sent as null fails the call and deletes nothing: leave an argument out instead. Without arguments, the call deletes every unpinned event.",
+    "type": "object",
+    "allOf": [{"$ref": "event_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A `cursor` of `events_list`, `events_wait` or an incomplete `events_clear`: only the events changed after it. An empty or null one, a malformed one, one of another store (as of an earlier run of Trap), and one of another stream fail the call, and nothing is deleted. Leave it out to clear all."
+        },
+        "type": {},
+        "project": {},
+        "from": {},
+        "to": {},
+        "search": {},
+        "regex": {},
+        "where": {},
+        "include_pinned": {
+            "type": "boolean",
+            "default": false,
+            "description": "Delete the matching pinned events too."
+        }
+    },
+    "unevaluatedProperties": false
+}

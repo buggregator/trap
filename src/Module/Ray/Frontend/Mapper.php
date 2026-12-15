@@ -127,7 +127,7 @@ final class Mapper implements EventMapper
     private function clear(): void
     {
         foreach (\iterator_to_array($this->events) as $event) {
-            $event->type === self::EVENT_TYPE and $this->events->delete($event->uuid);
+            $event->type === self::EVENT_TYPE and $this->events->delete($event->uuid, bulk: true);
         }
     }
 }

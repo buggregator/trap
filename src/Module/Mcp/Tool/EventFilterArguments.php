@@ -34,6 +34,28 @@ final class EventFilterArguments
     }
 
     /**
+     * A check of a value as `where` matches it: a string the whole value in any case, with `*` for any characters,
+     * a number an equal number.
+     *
+     * @return \Closure(scalar): bool
+     */
+    public static function check(int|float|string $expected): \Closure
+    {
+        if (!\is_string($expected)) {
+            return static fn(bool|int|float|string $value): bool => !\is_bool($value)
+                && \is_numeric($value)
+                && (float) $value === (float) $expected;
+        }
+
+        $pattern = Wildcard::compile($expected);
+
+        return static fn(bool|int|float|string $value): bool => $pattern->matches(match (true) {
+            \is_bool($value) => $value ? 'true' : 'false',
+            default => (string) $value,
+        });
+    }
+
+    /**
      * @return array<non-empty-string, array<non-empty-string, mixed>> Properties of the input schema.
      */
     public function schema(): array
@@ -61,7 +83,7 @@ final class EventFilterArguments
             'from' => Time::schema('Only the events caught at this time or later.'),
             'to' => Time::schema('Only the events caught at this time or earlier.'),
             ...TextSearch::schema(\sprintf(
-                'events whose summary or text, as `get_event` shows it without its header line and only the '
+                'events whose summary or text, as `event_get` shows it without its header line and only the '
                 . 'first %d KB of the text,',
                 TextCache::MAX_SEARCHED_BYTES / 1024,
             )),
@@ -105,10 +127,8 @@ final class EventFilterArguments
     public function parse(array $arguments, ?float $now = null): EventFilter
     {
         $time = Time::range($arguments, $now ?? \microtime(true));
-        $projects = \array_map(
-            static fn(string $project): string => $project === '' ? Event::DEFAULT_PROJECT : $project,
-            Arguments::strings($arguments, 'project'),
-        );
+        /** @var list<non-empty-string> $projects */
+        $projects = Arguments::strings($arguments, 'project', nonEmpty: true);
 
         return new EventFilter(
             views: $this->views,
@@ -119,25 +139,6 @@ final class EventFilterArguments
             search: TextSearch::fromArguments($arguments),
             where: $this->where($arguments),
         );
-    }
-
-    /**
-     * @return \Closure(scalar): bool
-     */
-    private static function check(int|float|string $expected): \Closure
-    {
-        if (!\is_string($expected)) {
-            return static fn(bool|int|float|string $value): bool => !\is_bool($value)
-                && \is_numeric($value)
-                && (float) $value === (float) $expected;
-        }
-
-        $pattern = Wildcard::compile($expected);
-
-        return static fn(bool|int|float|string $value): bool => $pattern->matches(match (true) {
-            \is_bool($value) => $value ? 'true' : 'false',
-            default => (string) $value,
-        });
     }
 
     /**
@@ -156,7 +157,7 @@ final class EventFilterArguments
         }
 
         // An empty JSON object is decoded as an empty array; it is rejected, as with no condition at all
-        // `clear_events` would delete every event
+        // `events_clear` would delete every event
         \is_array($where) && $where !== [] or throw new \InvalidArgumentException(
             '`where` must be an object of at least one field name and value, such as `{"level": "error"}`.',
         );
@@ -185,6 +186,10 @@ final class EventFilterArguments
                 $name,
             ));
             /** @var non-empty-list<string|int|float> $values */
+            \in_array('', $values, true) and throw new \InvalidArgumentException(\sprintf(
+                '`where.%s` has an empty string, which takes nothing: match any value with `*`.',
+                $name,
+            ));
 
             $result[$name] = \array_map(self::check(...), $values);
         }
@@ -201,7 +206,7 @@ final class EventFilterArguments
      */
     private function eventTypes(array $arguments): array
     {
-        $types = Arguments::strings($arguments, 'type');
+        $types = Arguments::strings($arguments, 'type', nonEmpty: true);
         foreach ($types as $type) {
             \in_array($type, $this->types, true) or throw new \InvalidArgumentException(\sprintf(
                 'Unknown event type `%s`; known types: %s.',

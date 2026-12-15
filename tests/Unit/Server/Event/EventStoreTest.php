@@ -399,7 +399,7 @@ final class EventStoreTest
         $store->add($this->createEvent('b', timestamp: 2.0));
 
         // The store is within the limit by the time the listeners learn of the new event
-        Assert::same($listener->calls, ['added:a', 'deleted:a', 'added:b']);
+        Assert::same($listener->calls, ['added:a', 'removed:a', 'added:b']);
     }
 
     public function testEventOlderThanAllKeptOnesIsNotKeptAtTheLimit(): void
@@ -472,7 +472,7 @@ final class EventStoreTest
 
             public function updated(Record $record, Record $previous): void {}
 
-            public function deleted(Record $record): void {}
+            public function deleted(Record $record, bool $bulk = false): void {}
 
             public function cleared(): void {}
         });

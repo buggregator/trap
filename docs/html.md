@@ -71,7 +71,7 @@ visible text, and the markup only of a page up to 32 KiB: the card of a larger p
 the event loads the markup from `/api/event/{uuid}`.
 
 The UI search finds a page by its title and the first 65536 characters of its visible text. In the [MCP tools](mcp.md#html-pages) the summary
-is the title and size, and `get_event` gives the title, the size and the markup.
+is the title and size, and `event_get` gives the title, the size and the markup.
 
 [Binary data](binary.md) shows as `html` events too: a page has the `kind` field `page` in the MCP tools, binary data
 `binary`.

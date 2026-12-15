@@ -13,8 +13,8 @@ use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Support\Json;
 
 /**
- * Which traces {@see ListTraces} takes: `project`, `source`, `errors_only`, `from`, `to`, `service`, `name`,
- * `min_duration_ms`, `search` and `regex`.
+ * Which traces `traces_list` and `traces_wait` take: the trace filter of the MCP contract. The cheap conditions
+ * are checked first, the spans and the search last.
  *
  * @internal
  */
@@ -22,20 +22,35 @@ final class TraceFilter
 {
     public const SOURCES = ['sentry', 'otel'];
 
+    /** The arguments of the filter, in the order of the input schema. */
+    public const ARGUMENTS = [
+        'trace_id', 'project', 'source', 'has_errors', 'n_plus_one', 'service', 'name', 'min_duration_ms', 'spans',
+        'min_spans', 'has_root', 'from', 'to', 'search', 'regex',
+    ];
+
     /**
      * @param list<non-empty-string> $projects The parts of a trace sent to these projects are listed;
      *        every part when empty.
+     * @param list<non-empty-string> $traceIds In lower case; any trace when empty.
      * @param list<Wildcard> $services Any service when empty.
+     * @param list<SpanCondition> $spans
+     * @param bool $failedOnly Only the traces with a failed span or transaction: `errors_only` of `list_traces`.
      */
     private function __construct(
         public readonly array $projects,
+        private readonly array $traceIds,
         private readonly ?string $source,
-        private readonly bool $errorsOnly,
+        private readonly bool $hasErrors,
+        private readonly bool $nPlusOne,
         private readonly TimeRange $time,
         private readonly array $services,
         private readonly ?Wildcard $name,
         private readonly ?float $minDuration,
+        private readonly array $spans,
+        private readonly ?int $minSpans,
+        private readonly ?bool $hasRoot,
         private readonly ?TextSearch $search,
+        private readonly bool $failedOnly,
     ) {}
 
     /**
@@ -43,51 +58,69 @@ final class TraceFilter
      */
     public static function schema(): array
     {
-        return [
-            'project' => [
-                'description' => \sprintf(
-                    'Only the part of every trace sent to this project or to any of these projects; data sent '
-                    . 'without a project belongs to `%s`. All projects when omitted.',
-                    Event::DEFAULT_PROJECT,
-                ),
-                'anyOf' => [
-                    ['type' => 'string'],
-                    ['type' => 'array', 'items' => ['type' => 'string'], 'minItems' => 1],
-                ],
+        $strings = static fn(string $description): array => [
+            'description' => $description,
+            'anyOf' => [
+                ['type' => 'string', 'minLength' => 1],
+                ['type' => 'array', 'items' => ['type' => 'string', 'minLength' => 1], 'minItems' => 1],
             ],
+        ];
+
+        return [
+            'trace_id' => $strings('Only these traces, by their ID in any case.'),
+            'project' => $strings(\sprintf(
+                'Only the part of every trace sent to this project or to any of these projects; data sent without '
+                . 'a project belongs to `%s`. A row sums up only that part.',
+                Event::DEFAULT_PROJECT,
+            )),
             'source' => [
                 'type' => 'string',
                 'enum' => self::SOURCES,
                 'description' => 'Only the traces with a part sent by a Sentry SDK (`sentry`) or over OTLP (`otel`).',
             ],
-            'errors_only' => [
+            'has_errors' => [
                 'type' => 'boolean',
                 'default' => false,
-                'description' => 'Only the traces with a failed span or transaction.',
+                'description' => 'Only the traces whose `error_count` is above 0: a failed span or transaction, a '
+                    . 'Sentry error of the trace, or a log line of it of the level `error` or `fatal`.',
             ],
-            'from' => Time::schema('Only the traces last updated at this time or later.'),
-            'to' => Time::schema('Only the traces last updated at this time or earlier.'),
-            'service' => [
-                'description' => 'Only the traces with a part of this service or of any of these services; in any '
-                    . 'case, with `*` for any characters. `*` also takes a trace without services.',
-                'anyOf' => [
-                    ['type' => 'string'],
-                    ['type' => 'array', 'items' => ['type' => 'string'], 'minItems' => 1],
-                ],
+            'n_plus_one' => [
+                'type' => 'boolean',
+                'default' => false,
+                'description' => 'Only the traces with a group of repeated queries (N+1).',
             ],
+            'service' => $strings(
+                'Only the traces with a part of this service or of any of these services; in any case, with `*` '
+                . 'for any characters. `*` also takes a trace without services.',
+            ),
             'name' => [
                 'type' => 'string',
-                'description' => 'Only the traces whose name matches this, in any case, with `*` for any '
-                    . 'characters, such as `GET /api/*`.',
+                'minLength' => 1,
+                'description' => 'Only the traces whose `transaction_name` matches this, in any case, with `*` for '
+                    . 'any characters, such as `GET /api/*`.',
             ],
             'min_duration_ms' => [
                 'type' => 'number',
                 'minimum' => 0,
-                'description' => 'Only the traces that last this many milliseconds or longer.',
+                'description' => 'Only the traces that last this many milliseconds or longer, the whole trace; a '
+                    . 'trace of unknown duration does not match.',
             ],
+            'spans' => SpanCondition::schema(),
+            'min_spans' => [
+                'type' => 'integer',
+                'minimum' => 1,
+                'description' => 'Only the traces of at least this many spans and transactions (`span_count`).',
+            ],
+            'has_root' => [
+                'type' => 'boolean',
+                'description' => '`true`: only the traces whose root transaction has arrived, a sign that the '
+                    . 'service is done with the request; `false`: only those still without it.',
+            ],
+            'from' => Time::schema('Only the traces last changed at this time or later.'),
+            'to' => Time::schema('Only the traces last changed at this time or earlier.'),
             ...TextSearch::schema(
-                'traces with a span whose name, status message, attribute, event (such as an exception) or '
-                . 'resource attribute',
+                'traces with spans whose names (a Sentry span is named `op: description`), status messages, '
+                . 'attributes, events (such as an exception) or resource attributes',
             ),
         ];
     }
@@ -103,36 +136,62 @@ final class TraceFilter
         $time = Time::range($arguments, $now);
         /** @var mixed $name */
         $name = $arguments['name'] ?? null;
-        $name === null || \is_string($name) or throw new \InvalidArgumentException('`name` must be a string.');
+        $name === null || \is_string($name) && $name !== ''
+            or throw new \InvalidArgumentException('`name` must be a non-empty string.');
         $source = isset($arguments['source']) ? Arguments::choice($arguments, 'source', self::SOURCES) : null;
-        $projects = \array_map(
-            static fn(string $project): string => $project === '' ? Event::DEFAULT_PROJECT : $project,
-            Arguments::strings($arguments, 'project'),
-        );
+        /** @var mixed $hasRoot */
+        $hasRoot = $arguments['has_root'] ?? null;
+        $hasRoot === null || \is_bool($hasRoot) or throw new \InvalidArgumentException('`has_root` must be a boolean.');
+        /** @var list<non-empty-string> $projects */
+        $projects = Arguments::strings($arguments, 'project', nonEmpty: true);
+        /** @var list<non-empty-string> $traceIds */
+        $traceIds = \array_map(\strtolower(...), Arguments::strings($arguments, 'trace_id', nonEmpty: true));
 
         return new self(
             projects: \array_values(\array_unique($projects)),
+            traceIds: $traceIds,
             source: $source,
-            errorsOnly: Arguments::boolean($arguments, 'errors_only'),
+            hasErrors: Arguments::boolean($arguments, 'has_errors'),
+            nPlusOne: Arguments::boolean($arguments, 'n_plus_one'),
             time: $time,
-            services: \array_map(Wildcard::compile(...), Arguments::strings($arguments, 'service')),
+            services: \array_map(Wildcard::compile(...), Arguments::strings($arguments, 'service', nonEmpty: true)),
             name: $name === null ? null : Wildcard::compile($name),
             minDuration: Arguments::number($arguments, 'min_duration_ms'),
+            spans: SpanCondition::fromArguments($arguments),
+            minSpans: Arguments::integer($arguments, 'min_spans', 1),
+            hasRoot: $hasRoot,
             search: TextSearch::fromArguments($arguments),
+            failedOnly: Arguments::boolean($arguments, 'errors_only'),
         );
     }
 
     /**
+     * Whether the trace ID is taken, before a summary of the trace is made.
+     */
+    public function takesId(string $traceId): bool
+    {
+        return $this->traceIds === [] || \in_array(\strtolower($traceId), $this->traceIds, true);
+    }
+
+    /**
+     * @param \Closure(): int $nPlusOne The groups of repeated queries of the trace, asked only when needed.
+     *
      * @throws \InvalidArgumentException When the regular expression of the search fails on the trace.
      */
-    public function matches(TraceSummary $trace): bool
+    public function matches(TraceSummary $trace, TraceCounts $counts, \Closure $nPlusOne): bool
     {
-        return (!$this->errorsOnly || $trace->error)
+        return $this->takesId($trace->trace->id)
+            && (!$this->hasErrors || $trace->failedSpans + $counts->exceptions + $counts->errorLogs > 0)
+            && (!$this->failedOnly || $trace->failedSpans > 0)
             && ($this->source === null || \in_array($this->source, $trace->sources, true))
             && $this->time->contains($trace->trace->updatedAt)
+            && ($this->hasRoot === null || ($trace->rootTransaction() !== null) === $this->hasRoot)
+            && ($this->minSpans === null || $trace->spanCount() >= $this->minSpans)
             && ($this->services === [] || $this->matchesService($trace->services))
-            && ($this->name === null || $this->name->matches($trace->name ?? ''))
-            && ($this->minDuration === null || $trace->durationMs() >= $this->minDuration)
+            && ($this->name === null || $this->name->matches($trace->name() ?? ''))
+            && ($this->minDuration === null || ($trace->durationMs() ?? -1.0) >= $this->minDuration)
+            && (!$this->nPlusOne || $nPlusOne() > 0)
+            && $this->matchesSpans($trace)
             && ($this->search === null || $this->search->matches(self::text($trace)));
     }
 
@@ -179,6 +238,33 @@ final class TraceFilter
         } catch (\JsonException) {
             return '';
         }
+    }
+
+    /**
+     * Each condition is met by a node of the trace, the root transaction included.
+     */
+    private function matchesSpans(TraceSummary $trace): bool
+    {
+        if ($this->spans === []) {
+            return true;
+        }
+
+        $spans = \array_map(static fn($node): array => SpanObject::of($node, null), $trace->nodes);
+        foreach ($this->spans as $condition) {
+            $met = false;
+            foreach ($spans as $span) {
+                if ($condition->matches($span)) {
+                    $met = true;
+                    break;
+                }
+            }
+
+            if (!$met) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

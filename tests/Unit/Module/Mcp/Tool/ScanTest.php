@@ -105,7 +105,7 @@ final class ScanTest
 
         Assert::same(self::ids($result), [$third->event->uuid]);
         Assert::false($result['has_more']);
-        Assert::same($result['cursor'], $trap->store->id . ':3');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':3');
         Assert::same(self::ids($tool->call(['since' => $result['cursor']])), [$first->event->uuid]);
     }
 
@@ -145,7 +145,7 @@ final class ScanTest
         Assert::int(\count($first['events']))->greaterThanOrEqual(1)->lessThan(6);
         Assert::int($calls)->greaterThan(1);
         Assert::same($listed, self::uuids($records));
-        Assert::same($result['cursor'], $trap->store->id . ':6');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':6');
     }
 
     public function testNewestOutOfTimeKeepsTheCursorAtTheLatestChange(): void
@@ -156,7 +156,7 @@ final class ScanTest
 
         Assert::true($result['has_more']);
         Assert::int(\count($result['events']))->lessThan(6);
-        Assert::same($result['cursor'], $trap->store->id . ':6');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':6');
     }
 
     public function testClearOutOfTimeDeletesWhatItFound(): void
@@ -173,7 +173,7 @@ final class ScanTest
         }
 
         Assert::true($first['incomplete'] ?? false);
-        Assert::same($first['cursor'] ?? null, $trap->store->id . ':' . $first['removed']);
+        Assert::same($first['cursor'] ?? null, 'e.' . $trap->store->id . ':' . $first['removed']);
         Assert::int($first['removed'])->greaterThanOrEqual(1)->lessThan(6);
         Assert::same($removed, 6);
         Assert::count($trap->store, 0);
@@ -251,7 +251,7 @@ final class ScanTest
      */
     private static function ids(array $result): array
     {
-        return \array_column($result['events'], 'id');
+        return \array_column($result['events'], 'uuid');
     }
 
     /**

@@ -42,17 +42,18 @@ final class TraceSpans
     public static function of(TraceSummary $trace): array
     {
         $spans = [];
-        foreach ($trace->transactions as $transaction) {
-            $spanId = $transaction->spanId;
-            $spanId === null || $spanId === '' and $spanId = $transaction->id;
-            $spans[] = self::span(
-                $transaction,
-                $spanId,
-                $transaction->name === '' ? $transaction->op : $transaction->name,
-            );
-        }
+        // The nodes of the trace page: a span wins over the transaction of its ID
+        foreach ($trace->nodes as $node) {
+            if ($node instanceof Transaction) {
+                $spans[] = self::span(
+                    $node,
+                    SpanObject::spanId($node),
+                    $node->name === '' ? $node->op : $node->name,
+                );
+                continue;
+            }
 
-        foreach ($trace->spans as $span) {
+            $span = $node;
             $name = match (true) {
                 $span->source === Source::Otel, $span->op === '' => $span->description,
                 $span->description === '' => $span->op,

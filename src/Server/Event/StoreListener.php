@@ -23,8 +23,10 @@ interface StoreListener
 
     /**
      * Also called for the oldest event pushed out by a new one.
+     *
+     * @param bool $bulk The event is pushed out by a limit or removed by a clear, not deleted on its own.
      */
-    public function deleted(Record $record): void;
+    public function deleted(Record $record, bool $bulk = false): void;
 
     /**
      * All the events are deleted at once; {@see deleted()} is not called for them.

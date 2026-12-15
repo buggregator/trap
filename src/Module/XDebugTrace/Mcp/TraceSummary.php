@@ -33,7 +33,7 @@ final class TraceSummary implements Tool
         return 'Overview of one Xdebug function trace: totals, the 20 functions with the most self time (time in '
             . 'the function itself), and the 20 slowest single calls by inclusive time, each with its `offset` for '
             . '`xdebug_trace_call`. Times are seconds, memory bytes. `truncated` means the trace was cut at the size '
-            . 'limit or has no end. Find traces with `list_events` and the type `xdebug-trace`.';
+            . 'limit or has no end. Find traces with `events_list` and the type `xdebug-trace`.';
     }
 
     #[\Override]

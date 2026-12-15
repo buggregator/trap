@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\OldRoute;
+use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
@@ -12,7 +13,7 @@ use Buggregator\Trap\Server\Event\EventStore;
  *
  * @internal
  */
-final class ClearEvents implements Tool
+final class ClearEvents implements RenamedTool
 {
     public function __construct(
         private readonly EventStore $store,
@@ -23,7 +24,13 @@ final class ClearEvents implements Tool
     #[\Override]
     public function name(): string
     {
-        return 'clear_events';
+        return 'events_clear';
+    }
+
+    #[\Override]
+    public function oldRoute(): OldRoute
+    {
+        return new OldRoute('clear_events');
     }
 
     #[\Override]
@@ -36,10 +43,10 @@ final class ClearEvents implements Tool
     public function description(): string
     {
         return 'Deletes the caught events, all of them or those that match the filter: the same filter as '
-            . '`list_events` takes, by type, project, time, text and fields. The Trap web UI drops them on its '
+            . '`events_list` takes, by type, project, time, text and fields. The Trap web UI drops them on its '
             . 'next load: a page already open keeps showing them. Returns the number of deleted events. The '
-            . 'matching pinned events, pinned in the web UI or with `pin_event`, stay, counted in `kept_pinned`, '
-            . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `list_events` '
+            . 'matching pinned events, pinned in the web UI or with `event_pin`, stay, counted in `kept_pinned`, '
+            . 'unless `include_pinned` is true. Not needed to see only new events: pass a cursor to `events_list` '
             . 'instead. An argument sent as `null` fails the call: leave it out instead. '
             . \sprintf(
                 'A call stops checking events after %s seconds, as a text search over many large events may take '
@@ -57,10 +64,10 @@ final class ClearEvents implements Tool
             'properties' => [
                 'since' => [
                     'type' => 'string',
-                    'description' => 'The `cursor` of an incomplete call, or of `list_events` or `wait_for_events`: '
+                    'description' => 'The `cursor` of an incomplete call, or of `events_list` or `events_wait`: '
                         . 'only the events changed after it. All the events when omitted. Any other value fails the '
                         . 'call and deletes nothing: an empty or malformed cursor, one of another tool such as '
-                        . '`list_traces`, of an earlier run of Trap, or ahead of the events.',
+                        . '`traces_list`, of an earlier run of Trap, or ahead of the events.',
                 ],
                 ...$this->filters->schema(),
                 'include_pinned' => [
@@ -132,10 +139,10 @@ final class ClearEvents implements Tool
 
         // Unlike a listing, a cursor read as "everything" would delete every event
         $since = \array_key_exists('since', $arguments)
-            ? Cursor::exact($arguments['since'], $this->store->id, $this->store->cursor())
+            ? Cursor::exact($arguments['since'], Cursor::EVENTS, $this->store->id, $this->store->cursor())
                 ?? throw new \InvalidArgumentException(
-                    '`since` must be a `cursor` of this run of Trap, returned by `list_events`, `wait_for_events` or '
-                    . '`clear_events`: take a fresh one from `list_events` or `wait_for_events`, or leave `since` out '
+                    '`since` must be a `cursor` of this run of Trap, returned by `events_list`, `events_wait` or '
+                    . '`events_clear`: take a fresh one from `events_list` or `events_wait`, or leave `since` out '
                     . 'to clear all the events.',
                 )
             : 0;
@@ -169,7 +176,7 @@ final class ClearEvents implements Tool
                 continue;
             }
 
-            $this->store->delete($uuid);
+            $this->store->delete($uuid, bulk: true);
             ++$removed;
         }
 
@@ -180,7 +187,7 @@ final class ClearEvents implements Tool
             ...$result,
             'incomplete' => true,
             // The records of the snapshot before the unchecked one are all checked
-            'cursor' => Cursor::encode($this->store->id, $unchecked->seq - 1),
+            'cursor' => Cursor::encode(Cursor::EVENTS, $this->store->id, $unchecked->seq - 1),
         ];
     }
 }

@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Protocol;
 
+use Buggregator\Trap\Module\Mcp\Config\Mcp as Config;
 use Buggregator\Trap\Module\Mcp\McpStatus;
+use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
+use Buggregator\Trap\Module\Mcp\ToolResult;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Support\Json;
 
 /**
- * The MCP methods of a stateless server with tools.
+ * The MCP methods of a stateless server with tools, and with the assets of the events as resources.
  *
  * @internal
  */
@@ -22,34 +26,55 @@ final class McpServer
     /** Supported protocol versions, the latest first. */
     public const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
+    /** The version of a request without `MCP-Protocol-Version`, as MCP has it; it has no structured content. */
+    public const VERSION_WITHOUT_HEADER = '2025-03-26';
+
+    /** The `_meta` key of the result of `initialize` with the version of the contract the tools follow. */
+    public const CONTRACT = 'buggregator.dev/contract';
+
     private const INSTRUCTIONS = "Buggregator Trap is a local debug server. It catches what the developer's "
         . 'application sends while running: dumps, logs, exceptions, mails, HTTP requests and profiles as events, '
         . 'and OpenTelemetry traces, Sentry and OpenTelemetry logs, Sentry user feedback and cron check-ins. Use its tools to read them: the '
-        . '`*_events` tools for events, `list_traces` and `get_trace` for traces, `logs_list` for the logs of every '
-        . 'source in one stream, `list_feedback` for user feedback, '
+        . '`events_*` and `event_*` tools for events, `traces_list`, `traces_wait` and `trace_get` for traces, `logs_list` and `logs_wait` for the logs '
+        . 'of every source in one stream, `list_feedback` for user feedback, '
         . '`list_crons` for cron jobs and their runs. With the `--xdebug` option on, the `xdebug_*` tools step through '
         . 'PHP code with Xdebug: breakpoints, stack, variables, eval; start with `xdebug_sessions`.';
+
+    /** The `_meta` key of the result of a tool called by its old name. */
+    public const DEPRECATED = 'buggregator.dev/deprecated';
+
+    /** @var array<non-empty-string, true> The old names called in this run. */
+    private array $calledOldNames = [];
 
     public function __construct(
         private readonly Tools $tools,
         private readonly McpStatus $status = new McpStatus(),
+        private readonly ?Logger $logger = null,
+        private readonly Config $config = new Config(),
+        private readonly ?EventAssets $assets = null,
     ) {}
 
     /**
      * @param array<array-key, mixed> $params
      * @param bool $batch Whether the request comes in a JSON-RPC batch: a wait for events fails there.
+     * @param string $protocol The protocol version of the request, by its `MCP-Protocol-Version` header.
      *
      * @return array<non-empty-string, mixed>|\stdClass The result; a `\stdClass` for an empty JSON object.
      *
      * @throws RpcError
      */
-    public function request(string $method, array $params, bool $batch = false): array|\stdClass
-    {
+    public function request(
+        string $method,
+        array $params,
+        bool $batch = false,
+        string $protocol = self::VERSION_WITHOUT_HEADER,
+    ): array|\stdClass {
         return match ($method) {
             'initialize' => $this->initialize($params),
             'ping' => new \stdClass(),
             'tools/list' => ['tools' => \array_map(self::describe(...), $this->tools->all())],
-            'tools/call' => $this->callTool($params, $batch),
+            'tools/call' => $this->callTool($params, $batch, $protocol),
+            'resources/list', 'resources/templates/list', 'resources/read' => $this->resources($method, $params),
             default => throw RpcError::methodNotFound($method),
         };
     }
@@ -116,6 +141,30 @@ final class McpServer
      * @param array<array-key, mixed> $params
      *
      * @return array<non-empty-string, mixed>
+     *
+     * @throws RpcError
+     */
+    private function resources(string $method, array $params): array
+    {
+        $assets = $this->assets ?? throw RpcError::methodNotFound($method);
+        if ($method === 'resources/read') {
+            /** @var mixed $uri */
+            $uri = $params['uri'] ?? null;
+            \is_string($uri) or throw RpcError::invalidParams('Resource URI must be a string.');
+
+            return $assets->read($uri);
+        }
+
+        // Events come and go too often for a list of their assets: the template tells how to read one
+        return $method === 'resources/list'
+            ? ['resources' => []]
+            : ['resourceTemplates' => [EventAssets::template()]];
+    }
+
+    /**
+     * @param array<array-key, mixed> $params
+     *
+     * @return array<non-empty-string, mixed>
      */
     private function initialize(array $params): array
     {
@@ -129,9 +178,11 @@ final class McpServer
 
         return [
             'protocolVersion' => \in_array($version, self::VERSIONS, true) ? $version : self::VERSIONS[0],
-            'capabilities' => ['tools' => ['listChanged' => false]],
+            'capabilities' => ['tools' => ['listChanged' => false]]
+                + ($this->assets === null ? [] : ['resources' => ['subscribe' => false, 'listChanged' => false]]),
             'serverInfo' => ['name' => Info::NAME, 'version' => Info::version()],
             'instructions' => self::INSTRUCTIONS,
+            '_meta' => [self::CONTRACT => '0'],
         ];
     }
 
@@ -144,35 +195,75 @@ final class McpServer
      *
      * @return array<non-empty-string, mixed>
      */
-    private function callTool(array $params, bool $batch): array
+    private function callTool(array $params, bool $batch, string $protocol): array
     {
         $name = $params['name'] ?? null;
         \is_string($name) or throw RpcError::invalidParams('Tool name must be a string.');
-        $tool = $this->tools->get($name) ?? throw RpcError::invalidParams("Unknown tool: $name");
+        $tool = $this->tools->get($name);
+        $old = $tool === null ? $this->tools->renamed($name) : null;
+        $route = $old?->oldRoute();
+        $tool ??= $old ?? throw RpcError::invalidParams("Unknown tool: $name");
+        $meta = $route === null ? [] : ['_meta' => [self::DEPRECATED => "renamed to {$tool->name()}"]];
         if ($batch && $tool instanceof WaitingTool) {
             return self::result(
                 "`$name` can't run in a JSON-RPC batch: the batch is answered once all its calls are done, "
                 . 'so the wait would hold up the rest. Send it as a request of its own.',
                 isError: true,
-            );
+            ) + $meta;
         }
 
         $arguments = $params['arguments'] ?? [];
         \is_array($arguments) && ($arguments === [] || !\array_is_list($arguments)) or throw RpcError::invalidParams('Tool arguments must be an object.');
 
         $this->status->toolCalled();
+        $route === null or $this->deprecated($route->name, $tool->name());
         try {
-            Arguments::declared($arguments, $tool->inputSchema(), $name);
-            $result = $tool->call($arguments);
-            if (\is_string($result)) {
-                return self::result($result);
+            if ($route === null) {
+                Arguments::declared($arguments, $tool->inputSchema(), $name);
+                $result = $tool->call($arguments);
+            } else {
+                Arguments::declared($arguments, $route->inputSchema($tool->inputSchema()), $name);
+                try {
+                    $result = $route->result($tool->call($route->arguments($arguments)));
+                } catch (\Throwable $e) {
+                    // The tool names its new arguments, which the old route refuses
+                    return self::result($route->message($e->getMessage()), isError: true) + $meta;
+                }
             }
 
-            $structured = self::object($result, $name);
-            // The same JSON as text too: clients of 2025-03-26 and the ones that give the model only `content`
-            return self::result(Json::encode($structured)) + ['structuredContent' => $structured];
+            if (\is_string($result)) {
+                return self::result($result) + $meta;
+            }
+
+            // 2025-03-26 has no `resource_link`: the URIs in the JSON copy are all such a client gets
+            $links = $result instanceof ToolResult && $protocol !== self::VERSION_WITHOUT_HEADER ? $result->content : [];
+            $structured = self::object($result instanceof ToolResult ? $result->structured : $result, $name);
+            // 2025-03-26 has no structured content; the copy would double the result for other clients
+            $copy = $this->config->contentJson || $protocol === self::VERSION_WITHOUT_HEADER;
+            $content = $copy ? [['type' => 'text', 'text' => Json::encode($structured)]] : [];
+
+            return ['content' => [...$content, ...$links], 'isError' => false, 'structuredContent' => $structured] + $meta;
         } catch (\Throwable $e) {
-            return self::result($e->getMessage(), isError: true);
+            return self::result($e->getMessage(), isError: true) + $meta;
         }
+    }
+
+    /**
+     * Logs the first call of each old name in a run, so the user learns what to update.
+     *
+     * @param non-empty-string $old
+     */
+    private function deprecated(string $old, string $new): void
+    {
+        if (isset($this->calledOldNames[$old])) {
+            return;
+        }
+
+        $this->calledOldNames[$old] = true;
+        $this->logger?->warning(
+            'MCP tool `%s` is called by its old name: it is renamed to `%s`, and a release may remove the old name.',
+            $old,
+            $new,
+        );
     }
 }

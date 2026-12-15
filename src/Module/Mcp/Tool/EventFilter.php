@@ -10,7 +10,7 @@ use Buggregator\Trap\Server\Event\Record;
 
 /**
  * Which events a tool takes, read by {@see EventFilterArguments} from the arguments. The cheap conditions are
- * checked first, and the text view is searched only for an event whose summary does not contain the searched text.
+ * checked first, and the text view is searched only for an event whose summary does not hold all the searched words.
  *
  * @internal
  */
@@ -84,8 +84,9 @@ final class EventFilter
 
     private function matchesText(Record $record): bool
     {
-        return $this->search === null
-            || $this->search->matches($this->texts->summary($record))
-            || $this->search->matches($this->texts->searchable($record));
+        return $this->search === null || $this->search->matches(
+            $this->texts->summary($record),
+            fn(): string => $this->texts->searchable($record),
+        );
     }
 }

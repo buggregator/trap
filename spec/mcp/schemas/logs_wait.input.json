@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/logs_wait.input.json",
+    "title": "logs_wait input",
+    "type": "object",
+    "allOf": [{"$ref": "log_filter.json"}],
+    "properties": {
+        "since": {
+            "type": "string",
+            "description": "The `cursor` to wait from: the lines added after it count, the ones before the call too. Only the lines added after the call starts when omitted or empty."
+        },
+        "source": {},
+        "level": {},
+        "channel": {},
+        "service": {},
+        "trace_id": {},
+        "span_id": {},
+        "project": {},
+        "from": {},
+        "to": {},
+        "search": {},
+        "regex": {},
+        "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 1,
+            "description": "The number of matching lines to wait for; the most lines to return."
+        },
+        "timeout": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 30,
+            "description": "Seconds to wait at most."
+        }
+    },
+    "unevaluatedProperties": false
+}

@@ -15,6 +15,7 @@ use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Http\OtlpTrap;
 use Buggregator\Trap\Module\Tracing\Mcp\GetTrace;
 use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
+use Buggregator\Trap\Module\Tracing\Mcp\WaitForTraces;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
@@ -72,6 +73,6 @@ final class Module implements
     #[\Override]
     public function mcpTools(): array
     {
-        return [ListTraces::class, GetTrace::class];
+        return [ListTraces::class, WaitForTraces::class, GetTrace::class];
     }
 }

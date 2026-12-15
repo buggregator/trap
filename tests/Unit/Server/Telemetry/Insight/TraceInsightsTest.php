@@ -65,6 +65,25 @@ final class TraceInsightsTest
         Assert::same($calls, 4);
     }
 
+    public function testKeepsFindingsOnACountsOnlyChangeAndFindsAgainOnASpan(): void
+    {
+        $store = new TelemetryStore();
+        $store->add(self::batch('shop', 'a'));
+        $trace = $store->trace(Traces::ID);
+        $calls = 0;
+        $insights = new TraceInsights([self::rule([], $calls)]);
+        $insights->of($trace);
+
+        $store->countsChanged(Traces::ID);
+        $insights->of($trace);
+        $afterCounts = $calls;
+        $store->add(self::batch('shop', 'b'));
+        $insights->of($trace);
+
+        Assert::same($afterCounts, 1);
+        Assert::same($calls, 2);
+    }
+
     public function testAnotherPipelineDoesNotTakeTheCache(): void
     {
         $trace = new Trace(Traces::ID);

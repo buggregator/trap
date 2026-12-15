@@ -56,7 +56,7 @@ final class ClearController
             $event->type === 'sentry'
             && ($project === null || $event->projectKey() === $project)
             && !($keepPinned && $this->events->isPinned($event->uuid))
-                and $this->events->delete($event->uuid);
+                and $this->events->delete($event->uuid, bulk: true);
         }
 
         return new Success();

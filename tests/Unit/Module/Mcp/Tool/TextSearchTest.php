@@ -22,7 +22,7 @@ final class TextSearchTest
         Assert::same(\array_keys($schema), ['search', 'regex']);
         Assert::same($schema['search']['type'], 'string');
         Assert::same($schema['search']['minLength'], 1);
-        Assert::same($schema['search']['description'], 'Only the events that contain this text, in any case.');
+        Assert::same($schema['search']['description'], 'Only the events that hold all these words, in any order, as parts of words too, and in any case of the Latin letters; `"quoted text"` is one phrase.');
         Assert::same($schema['regex']['type'], 'boolean');
         Assert::false($schema['regex']['default']);
     }
@@ -34,12 +34,50 @@ final class TextSearchTest
     }
 
     #[DataSet(['order_id', '"ORDER_ID" => 42', true], 'any case')]
-    #[DataSet(['Заказ', 'новый заказ', true], 'Unicode case')]
+    #[DataSet(['pay decl', 'Payment declined', true], 'parts of words')]
+    #[DataSet(['declined payment', 'Payment declined', true], 'any order')]
+    #[DataSet(['payment refunded', 'Payment declined', false], 'every word')]
+    #[DataSet(['"payment declined"', 'PAYMENT DECLINED', true], 'phrase')]
+    #[DataSet(['"declined payment"', 'Payment declined', false], 'phrase in its order')]
+    #[DataSet(['"payment  decl', 'payment  declined', true], 'unclosed quote runs to the end')]
+    #[DataSet(['заказ', 'новый заказ', true], 'other letters as written')]
+    #[DataSet(['Заказ', 'новый заказ', false], 'case of other letters counts')]
     #[DataSet(['order_id', 'order-id', false], 'absent')]
     #[DataSet(['a.c', 'abc', false], 'regex characters are literal')]
-    public function testSubstring(string $search, string $text, bool $expected): void
+    public function testWords(string $search, string $text, bool $expected): void
     {
         Assert::same(TextSearch::fromArguments(['search' => $search])?->matches($text), $expected);
+    }
+
+    public function testWordsMayBeInDifferentTexts(): void
+    {
+        $search = TextSearch::fromArguments(['search' => 'payment card']);
+
+        Assert::true($search?->matches('Payment declined', 'card 4242'));
+        Assert::false($search?->matches('Payment declined', 'no such word'));
+    }
+
+    public function testLaterTextIsReadOnlyWhenNeeded(): void
+    {
+        $search = TextSearch::fromArguments(['search' => 'payment']);
+        $read = false;
+
+        $matched = $search?->matches('Payment declined', static function () use (&$read): string {
+            $read = true;
+            return '';
+        });
+
+        Assert::true($matched);
+        Assert::false($read);
+    }
+
+    #[DataSet([' '], 'spaces')]
+    #[DataSet(['""'], 'empty phrase')]
+    public function testSearchOfNoWordsFails(string $search): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessage('`search` holds no words: leave it out to take any text.');
+
+        TextSearch::fromArguments(['search' => $search]);
     }
 
     #[DataSet(['order_id\W+\d+', '"ORDER_ID" => 42', true], 'pattern in any case')]
@@ -52,9 +90,9 @@ final class TextSearchTest
     }
 
     #[DataSet(['x', "x\xFF", true], 'ASCII')]
-    #[DataSet(['заказ', "\xFFНовый ЗАКАЗ", true], 'Unicode case')]
+    #[DataSet(['заказ', "\xFFНовый заказ", true], 'other letters')]
     #[DataSet(['y', "x\xFF", false], 'absent')]
-    public function testTextNotInUtf8IsSearchedAsBySubstring(string $search, string $text, bool $expected): void
+    public function testTextNotInUtf8IsSearchedAsByWords(string $search, string $text, bool $expected): void
     {
         $regex = TextSearch::fromArguments(['search' => $search, 'regex' => true]);
         $substring = TextSearch::fromArguments(['search' => $search]);

@@ -67,7 +67,7 @@ final class ClearEventsTest
         $trap->get(ClearEvents::class)->call(['type' => 'monolog']);
 
         Assert::count($listener->calls, 1);
-        Assert::string((string) $listener->calls[0])->startsWith('deleted');
+        Assert::string((string) $listener->calls[0])->startsWith('removed:');
     }
 
     public function testKeepsPinnedEvents(): void
@@ -100,7 +100,7 @@ final class ClearEventsTest
     }
 
     #[DataSet([[], ['cleared']], 'all')]
-    #[DataSet([['type' => 'monolog'], ['deleted']], 'filtered')]
+    #[DataSet([['type' => 'monolog'], ['removed']], 'filtered')]
     public function testIncludePinnedDeletesPinnedEvents(array $arguments, array $calls): void
     {
         $trap = self::trap();
@@ -204,7 +204,7 @@ final class ClearEventsTest
         $trap = self::trap();
         self::pin($trap, 'monolog');
 
-        $result = $trap->get(ClearEvents::class)->call(['since' => Cursor::encode($trap->store->id, 0)]);
+        $result = $trap->get(ClearEvents::class)->call(['since' => Cursor::encode(Cursor::EVENTS, $trap->store->id, 0)]);
 
         Assert::same($result, ['removed' => 2, 'kept_pinned' => 1]);
         Assert::same(self::types($trap), ['monolog@default']);
@@ -214,13 +214,13 @@ final class ClearEventsTest
     {
         $trap = self::trap();
 
-        self::assertFailsOnCursor($trap, ' ' . $trap->store->id . ':1');
+        self::assertFailsOnCursor($trap, ' e.' . $trap->store->id . ':1');
     }
 
     public function testExactCursorAcceptsTheLatestChangeOnly(): void
     {
-        Assert::same(Cursor::exact('abc:7', 'abc', 7), 7);
-        Assert::null(Cursor::exact('abc:8', 'abc', 7));
+        Assert::same(Cursor::exact('e.abc:7', Cursor::EVENTS, 'abc', 7), 7);
+        Assert::null(Cursor::exact('e.abc:8', Cursor::EVENTS, 'abc', 7));
     }
 
     public function testCursorOfTracesDeletesNothing(): void
@@ -228,7 +228,14 @@ final class ClearEventsTest
         $trap = self::trap();
         $cursor = $trap->get(ListTraces::class)->call([])['cursor'];
 
-        self::assertFailsOnCursor($trap, $cursor);
+        try {
+            $trap->get(ClearEvents::class)->call(['since' => $cursor]);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())->startsWith('`since` is a cursor of the traces, of `traces_list`');
+        }
+
+        Assert::count($trap->store, 3);
     }
 
     public function testCursorOfEarlierRunDeletesNothing(): void
@@ -244,7 +251,7 @@ final class ClearEventsTest
     {
         $trap = self::trap();
 
-        self::assertFailsOnCursor($trap, $trap->store->id . ':' . ($trap->store->cursor() + 1));
+        self::assertFailsOnCursor($trap, 'e.' . $trap->store->id . ':' . ($trap->store->cursor() + 1));
     }
 
     public function testEmptyCursorDeletesNothing(): void
@@ -270,6 +277,24 @@ final class ClearEventsTest
             Assert::fail('The call must fail.');
         } catch (\InvalidArgumentException $e) {
             Assert::same($e->getMessage(), "`$name` is null: leave the argument out instead.");
+        }
+
+        Assert::count($trap->store, 3);
+    }
+
+    #[DataSet([['type' => ''], '`type` has an empty string'], 'type')]
+    #[DataSet([['project' => ''], '`project` has an empty string'], 'project')]
+    #[DataSet([['search' => ''], '`search` must be a non-empty string.'], 'search')]
+    #[DataSet([['where' => ['level' => '']], '`where.level` has an empty string'], 'where')]
+    public function testEmptyStringDeletesNothing(array $arguments, string $message): void
+    {
+        $trap = self::trap();
+
+        try {
+            $trap->get(ClearEvents::class)->call($arguments);
+            Assert::fail('The call must fail.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())->startsWith($message);
         }
 
         Assert::count($trap->store, 3);
@@ -316,7 +341,8 @@ final class ClearEventsTest
     {
         $tool = (new Trap())->get(ClearEvents::class);
 
-        Assert::same($tool->name(), 'clear_events');
+        Assert::same($tool->name(), 'events_clear');
+        Assert::same($tool->oldRoute()->name, 'clear_events');
         Assert::same($tool->title(), 'Clear events');
         Assert::same($tool->annotations(), [
             'readOnlyHint' => false,
@@ -365,7 +391,7 @@ final class ClearEventsTest
         } catch (\InvalidArgumentException $e) {
             Assert::string($e->getMessage())
                 ->startsWith('`since` must be a `cursor` of this run of Trap')
-                ->contains('take a fresh one from `list_events`')
+                ->contains('take a fresh one from `events_list`')
                 ->contains('leave `since` out');
         }
 

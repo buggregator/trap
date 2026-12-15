@@ -1,0 +1,128 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/trace_filter.json",
+    "title": "The trace filter of traces_list and traces_wait",
+    "$defs": {
+        "strings": {
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+            ]
+        },
+        "match_value": {
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "number"}
+            ]
+        },
+        "match": {
+            "anyOf": [
+                {"$ref": "#/$defs/match_value"},
+                {"type": "array", "items": {"$ref": "#/$defs/match_value"}, "minItems": 1}
+            ]
+        },
+        "span_condition": {
+            "type": "object",
+            "description": "The fields a span must all match: a string in any case with `*` for any characters, a number an equal number, a list any of its values.",
+            "properties": {
+                "op": {"$ref": "#/$defs/match"},
+                "description": {"$ref": "#/$defs/match"},
+                "service_name": {"$ref": "#/$defs/match"},
+                "source": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["sentry", "otel"]},
+                        {"type": "array", "items": {"type": "string", "enum": ["sentry", "otel"]}, "minItems": 1}
+                    ]
+                },
+                "peer_type": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]},
+                        {"type": "array", "items": {"type": "string", "enum": ["db", "http", "cache", "queue", "unknown"]}, "minItems": 1}
+                    ]
+                },
+                "is_error": {"type": "boolean"},
+                "attributes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {"$ref": "#/$defs/match"}
+                }
+            },
+            "minProperties": 1,
+            "additionalProperties": false
+        }
+    },
+    "type": "object",
+    "properties": {
+        "trace_id": {
+            "$ref": "#/$defs/strings",
+            "description": "Only these traces."
+        },
+        "project": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the part of each trace sent to this project or to any of these."
+        },
+        "source": {
+            "type": "string",
+            "enum": ["sentry", "otel"],
+            "description": "Only the traces with a part sent by a Sentry SDK or over OTLP."
+        },
+        "has_errors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the traces whose `error_count` is above 0."
+        },
+        "n_plus_one": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only the traces with a group of repeated queries."
+        },
+        "service": {
+            "$ref": "#/$defs/strings",
+            "description": "Only the traces with a part of this service or of any of these; in any case, `*` for any characters."
+        },
+        "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Only the traces whose `transaction_name` matches this, in any case, `*` for any characters."
+        },
+        "min_duration_ms": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Only the traces that last this many milliseconds or longer."
+        },
+        "spans": {
+            "anyOf": [
+                {"$ref": "#/$defs/span_condition"},
+                {"type": "array", "items": {"$ref": "#/$defs/span_condition"}, "minItems": 1}
+            ],
+            "description": "Only the traces where each condition is met by a span: all its fields match, strings in any case with `*` for any characters."
+        },
+        "min_spans": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only the traces of at least this many spans and transactions."
+        },
+        "has_root": {
+            "type": "boolean",
+            "description": "`true`: only the traces whose root transaction has arrived; `false`: only those still without it."
+        },
+        "from": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the traces last changed at this time or later."
+        },
+        "to": {
+            "$ref": "event_filter.json#/$defs/time",
+            "description": "Only the traces last changed at this time or earlier."
+        },
+        "search": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Words that must all occur in the spans of a trace: names, status messages, attributes, events, resource attributes."
+        },
+        "regex": {
+            "type": "boolean",
+            "default": false,
+            "description": "`true` makes `search` a PCRE pattern without delimiters, matched in any case."
+        }
+    }
+}

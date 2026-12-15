@@ -23,12 +23,12 @@ final class PinEventTest
         $id = $trap->add(Trap::dump('kept'))->event->uuid;
         $tool = $trap->get(PinEvent::class);
 
-        $pinned = $tool->call(['id' => $id]);
+        $pinned = $tool->call(['uuid' => $id]);
         Assert::true($trap->store->isPinned($id));
-        $unpinned = $tool->call(['id' => $id, 'pinned' => false]);
+        $unpinned = $tool->call(['uuid' => $id, 'pinned' => false]);
 
-        Assert::same($pinned, ['id' => $id, 'pinned' => true]);
-        Assert::same($unpinned, ['id' => $id, 'pinned' => false]);
+        Assert::same($pinned, ['uuid' => $id, 'is_pinned' => true]);
+        Assert::same($unpinned, ['uuid' => $id, 'is_pinned' => false]);
         Assert::false($trap->store->isPinned($id));
         Assert::same(JsonSchema::errors($pinned, (array) $tool->outputSchema()), []);
     }
@@ -39,9 +39,9 @@ final class PinEventTest
         $trap->store->add(new Event('a', 'monolog', [], 1.0, replaceKey: 'k'));
         $trap->store->add(new Event('b', 'monolog', [], 2.0, replaceKey: 'k'));
 
-        $result = $trap->get(PinEvent::class)->call(['id' => 'b']);
+        $result = $trap->get(PinEvent::class)->call(['uuid' => 'b']);
 
-        Assert::same($result, ['id' => 'a', 'pinned' => true]);
+        Assert::same($result, ['uuid' => 'a', 'is_pinned' => true]);
         Assert::true($trap->store->isPinned('a'));
     }
 
@@ -50,15 +50,29 @@ final class PinEventTest
         $trap = new Trap();
         $id = $trap->add(Trap::dump('kept'))->event->uuid;
 
-        $trap->get(PinEvent::class)->call(['id' => $id, 'pinned' => null]);
+        $trap->get(PinEvent::class)->call(['uuid' => $id, 'pinned' => null]);
 
         Assert::true($trap->store->isPinned($id));
     }
 
     public function testUnknownIdFails(): never
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with ID `nope`');
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('No event with UUID `nope`: it may have been deleted. Call `events_list` for the current UUIDs.');
 
-        (new Trap())->get(PinEvent::class)->call(['id' => 'nope']);
+        (new Trap())->get(PinEvent::class)->call(['uuid' => 'nope']);
+    }
+
+    public function testOldRouteGivesTheOldResult(): void
+    {
+        $tool = (new Trap())->get(PinEvent::class);
+        $route = $tool->oldRoute();
+
+        $old = $route->result(['uuid' => 'a', 'is_pinned' => false]);
+
+        Assert::same($tool->name(), 'event_pin');
+        Assert::same($route->name, 'pin_event');
+        Assert::same($route->arguments(['id' => 'a', 'pinned' => false]), ['uuid' => 'a', 'pinned' => false]);
+        Assert::same($old, ['id' => 'a', 'pinned' => false]);
     }
 }

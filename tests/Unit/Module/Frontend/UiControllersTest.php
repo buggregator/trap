@@ -352,6 +352,19 @@ final class UiControllersTest
         Assert::same($missing->getStatusCode(), 404);
     }
 
+    #[DataSet(['/api/http-dump/attachments/0a1a/0b1b'], 'http-dump')]
+    #[DataSet(['/api/smtp/attachments/0a1a/0b1b'], 'smtp')]
+    public function testFileOfAnotherEventTypeIsNotServed(string $path): void
+    {
+        $container = new ObjectContainer();
+        $file = new AttachedFile('0b1b', new UploadedFile(Stream::create('abc'), 3, \UPLOAD_ERR_OK, 'a.bin', 'application/octet-stream'));
+        $container->get(EventStore::class)->add(
+            new Event('0a1a', 'html', [], 1.0, assets: new \ArrayObject(['0b1b' => $file])),
+        );
+
+        Assert::same(self::get($container, $path)->getStatusCode(), 404);
+    }
+
     public function testFileWithoutNameIsDownloadedAsUnnamed(): void
     {
         $container = new ObjectContainer();

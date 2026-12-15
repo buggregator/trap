@@ -8,8 +8,8 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
- * The one log stream of every source, which `/api/logs` and the MCP tool `logs_list` read: Monolog records of the
- * feed, and the Sentry and OpenTelemetry logs of the {@see TelemetryStore}.
+ * The one log stream of every source, which `/api/logs` reads: Monolog records of the feed, and the Sentry and
+ * OpenTelemetry logs of the {@see TelemetryStore}.
  *
  * @internal
  */

@@ -40,7 +40,7 @@ final class EventPusher implements StoreListener
      * The UI drops the event from its list; the oldest event pushed out by a new one, too.
      */
     #[\Override]
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
         $project = $record->event->projectKey();
         $this->publisher->toProject($project, 'event.deleted', [

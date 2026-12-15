@@ -43,7 +43,7 @@ final class WaitForEventsTest
         Assert::same(self::summaries($result), ['arrived']);
         Assert::false($result['timed_out']);
         Assert::false($result['has_more']);
-        Assert::same($result['cursor'], $trap->store->id . ':' . $arrived->seq);
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':' . $arrived->seq);
         Assert::same(JsonSchema::errors($result, $trap->get(WaitForEvents::class)->outputSchema()), []);
         self::assertListed($trap, ['since' => $since], $result);
     }
@@ -122,6 +122,15 @@ final class WaitForEventsTest
         self::assertListed($trap, ['since' => $since, 'count' => 3], $result);
     }
 
+    public function testCursorOfAnotherStreamFails(): never
+    {
+        $trap = new Trap();
+
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('`since` is a cursor of the traces');
+
+        $trap->get(WaitForEvents::class)->call(['since' => 't.' . $trap->store->id . ':0', 'timeout' => 0]);
+    }
+
     public function testTimeoutWithoutEventsIsNoError(): void
     {
         $trap = new Trap();
@@ -131,8 +140,8 @@ final class WaitForEventsTest
 
         Assert::same($result['events'], []);
         Assert::true($result['timed_out']);
-        Assert::same($result['cursor'], $trap->store->id . ':0');
-        self::assertListed($trap, ['since' => $trap->store->id . ':0'], $result);
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':0');
+        self::assertListed($trap, ['since' => 'e.' . $trap->store->id . ':0'], $result);
     }
 
     public function testZeroTimeoutReturnsTheBacklog(): void
@@ -140,7 +149,7 @@ final class WaitForEventsTest
         $trap = new Trap();
         $trap->add(Trap::dump('first'));
         $trap->add(Trap::dump('second'));
-        $arguments = ['since' => $trap->store->id . ':0', 'count' => 3, 'timeout' => 0];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'count' => 3, 'timeout' => 0];
 
         $fiber = self::wait($trap, $arguments);
         $result = $fiber->getReturn();
@@ -158,13 +167,13 @@ final class WaitForEventsTest
         for ($i = 1; $i <= 5; ++$i) {
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'text 5', 'timeout' => 0];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'text 5', 'timeout' => 0];
 
         $fiber = self::wait($trap, $arguments);
         self::finish($fiber);
         $result = $fiber->getReturn();
 
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(5)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(5)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, $arguments, $result);
     }
@@ -210,7 +219,7 @@ final class WaitForEventsTest
         $trap = Trap::scripted();
         $trap->store->add(ScriptedView::event(self::uuid(1), 'needle 1', 1.0));
         $trap->store->add(ScriptedView::event(self::uuid(2), 'needle 2', 2.0));
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'needle', 'count' => 3];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'needle', 'count' => 3];
         $fiber = self::wait($trap, $arguments);
 
         $checked = $trap->view()->renders;
@@ -255,7 +264,7 @@ final class WaitForEventsTest
         for ($i = 1; $i <= 30; ++$i) {
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'needle', 'timeout' => 0];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'needle', 'timeout' => 0];
 
         $start = \microtime(true);
         $fiber = self::wait($trap, $arguments);
@@ -268,7 +277,7 @@ final class WaitForEventsTest
         Assert::same($result['events'], []);
         Assert::true($result['has_more']);
         Assert::true($result['timed_out']);
-        Assert::string($result['cursor'])->notSame($trap->store->id . ':' . $trap->store->cursor());
+        Assert::string($result['cursor'])->notSame('e.' . $trap->store->id . ':' . $trap->store->cursor());
     }
 
     public function testPassesOutOfTimeGoOnWithoutChanges(): void
@@ -281,7 +290,7 @@ final class WaitForEventsTest
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
         $cursor = $trap->store->cursor();
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'text 10', 'timeout' => 5];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'text 10', 'timeout' => 5];
 
         $fiber = self::wait($trap, $arguments);
         $first = $trap->view()->renders;
@@ -291,7 +300,7 @@ final class WaitForEventsTest
         Assert::int($first)->lessThan(10);
         Assert::same($trap->store->cursor(), $cursor);
         Assert::same($trap->view()->renders, 10);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(10)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(10)]);
         Assert::false($result['timed_out']);
         Assert::false($result['has_more']);
     }
@@ -305,7 +314,7 @@ final class WaitForEventsTest
         for ($i = 1; $i <= 10; ++$i) {
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'text 10', 'timeout' => 5];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'text 10', 'timeout' => 5];
 
         $fiber = self::wait($trap, $arguments);
         $first = $trap->view()->renders;
@@ -314,7 +323,7 @@ final class WaitForEventsTest
 
         Assert::int($first)->lessThan(10);
         Assert::same($trap->view()->renders, 10);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(10)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(10)]);
         Assert::false($result['timed_out']);
     }
 
@@ -326,7 +335,7 @@ final class WaitForEventsTest
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
 
-        $fiber = self::wait($trap, ['since' => $trap->store->id . ':0', 'search' => 'text 3', 'timeout' => 0.05]);
+        $fiber = self::wait($trap, ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'text 3', 'timeout' => 0.05]);
         $resumes = self::finish($fiber);
         $result = $fiber->getReturn();
 
@@ -334,7 +343,7 @@ final class WaitForEventsTest
         Assert::same($result['events'], []);
         Assert::true($result['has_more']);
         Assert::true($result['timed_out']);
-        Assert::same($result['cursor'], $trap->store->id . ':1');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':1');
     }
 
     public function testEventArrivingDuringAPassGetsAnotherPass(): void
@@ -344,7 +353,7 @@ final class WaitForEventsTest
         for ($i = 1; $i <= 3; ++$i) {
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'needle', 'timeout' => 5];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'needle', 'timeout' => 5];
         $fiber = self::wait($trap, $arguments);
 
         $midWalk = $trap->view()->renders;
@@ -354,7 +363,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::int($midWalk)->lessThan(3);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(4)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(4)]);
         Assert::false($result['timed_out']);
         Assert::numeric(\microtime(true) - $start)->lessThan(1.0);
         self::assertListed($trap, $arguments, $result);
@@ -375,7 +384,7 @@ final class WaitForEventsTest
         };
         $fiber = new \Fiber(static fn(): array => $caller->connected(
             $disconnected,
-            static fn(): array => $tool->call(['since' => $trap->store->id . ':0', 'search' => 'needle']),
+            static fn(): array => $tool->call(['since' => 'e.' . $trap->store->id . ':0', 'search' => 'needle']),
         ));
 
         $fiber->start();
@@ -420,7 +429,7 @@ final class WaitForEventsTest
         for ($i = 1; $i <= 3; ++$i) {
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
-        $arguments = ['since' => $trap->store->id . ':0', 'search' => 'needle', 'count' => 2];
+        $arguments = ['since' => 'e.' . $trap->store->id . ':0', 'search' => 'needle', 'count' => 2];
         $fiber = self::wait($trap, $arguments);
 
         $first = $trap->view()->renders;
@@ -437,7 +446,7 @@ final class WaitForEventsTest
 
         Assert::same([$first, $second, $third], [3, 4, 5]);
         Assert::true($waiting);
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(1), self::uuid(5)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(1), self::uuid(5)]);
         Assert::same($trap->view()->renders, 6, 'The matching event is not filtered again either.');
         self::assertListed($trap, $arguments, $result);
     }
@@ -457,13 +466,15 @@ final class WaitForEventsTest
     {
         $tool = (new Trap())->get(WaitForEvents::class);
 
-        Assert::same($tool->name(), 'wait_for_events');
+        Assert::same($tool->name(), 'events_wait');
+        Assert::same($tool->oldRoute()->name, 'wait_for_events');
         Assert::same($tool->title(), 'Wait for events');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
         Assert::string($tool->description())
             ->contains(\sprintf('(%d by default, %d at most)', WaitForEvents::DEFAULT_TIMEOUT, WaitForEvents::MAX_TIMEOUT))
-            ->contains('`list_events`')
-            ->contains('`list_traces`')
+            ->contains('`events_list`')
+            ->contains('`limit: 0`')
+            ->contains('`traces_list`')
             ->contains('`list_feedback`')
             ->contains('`list_crons`')
             ->contains('`logs_list`');
@@ -561,12 +572,12 @@ final class WaitForEventsTest
             $trap->store->add(ScriptedView::event(self::uuid($i), "text $i", (float) $i));
         }
 
-        $result = $trap->get(WaitForEvents::class)->call(['since' => $trap->store->id . ':0', 'search' => 'text 3']);
+        $result = $trap->get(WaitForEvents::class)->call(['since' => 'e.' . $trap->store->id . ':0', 'search' => 'text 3']);
 
         Assert::same($result['events'], []);
         Assert::true($result['has_more']);
         Assert::true($result['timed_out']);
-        Assert::same($result['cursor'], $trap->store->id . ':1');
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':1');
     }
 
     public function testEventUpdatedWhileWaitingIsListedOnceAtItsLatestText(): void
@@ -589,7 +600,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The update counts no new event.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(1), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(1), self::uuid(3)]);
         Assert::same(\array_column($result['events'], 'text'), ['second', 'first, updated', 'third']);
         Assert::false($result['timed_out']);
         Assert::false($result['has_more']);
@@ -652,7 +663,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The deleted event counts no more.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(3)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, [...$arguments, 'since' => $since], $result);
     }
@@ -675,7 +686,7 @@ final class WaitForEventsTest
         $result = $fiber->getReturn();
 
         Assert::true($waiting, 'The event that stopped matching counts no more.');
-        Assert::same(\array_column($result['events'], 'id'), [self::uuid(2), self::uuid(3)]);
+        Assert::same(\array_column($result['events'], 'uuid'), [self::uuid(2), self::uuid(3)]);
         Assert::false($result['timed_out']);
         self::assertListed($trap, [...$arguments, 'since' => $since], $result);
     }
@@ -689,7 +700,7 @@ final class WaitForEventsTest
             $last = $trap->store->add(ScriptedView::event(self::uuid($i), \str_repeat('x', $perEvent), (float) $i));
         }
         $arguments = [
-            'since' => $trap->store->id . ':0',
+            'since' => 'e.' . $trap->store->id . ':0',
             'count' => $fitting + 2,
             'include' => 'text',
             'max_length' => $perEvent,
@@ -705,7 +716,7 @@ final class WaitForEventsTest
         Assert::count($result['events'], $fitting);
         Assert::true($result['has_more']);
         Assert::false($result['timed_out']);
-        Assert::same($result['cursor'], $trap->store->id . ':' . $last->seq);
+        Assert::same($result['cursor'], 'e.' . $trap->store->id . ':' . $last->seq);
         self::assertListed($trap, $arguments, $result);
     }
 
@@ -719,7 +730,7 @@ final class WaitForEventsTest
         $trap->store->add(ScriptedView::event(self::uuid(10), \str_repeat('x', 500), 10.0));
         $trap->store->add(ScriptedView::event(self::uuid(11), \str_repeat('x', $perEvent - 1_000), 11.0));
         $arguments = [
-            'since' => $trap->store->id . ':0',
+            'since' => 'e.' . $trap->store->id . ':0',
             'count' => 13,
             'include' => 'text',
             'max_length' => $perEvent,
@@ -734,16 +745,16 @@ final class WaitForEventsTest
 
         Assert::true($waiting, 'The texts of 499 500 characters fit.');
         Assert::count($result['events'], 10);
-        Assert::array(\array_column($result['events'], 'id'))->notContains(self::uuid(11));
+        Assert::array(\array_column($result['events'], 'uuid'))->notContains(self::uuid(11));
         Assert::true($result['has_more']);
         Assert::false($result['timed_out']);
-        Assert::same(\array_column($next['events'], 'id'), [self::uuid(11)]);
+        Assert::same(\array_column($next['events'], 'uuid'), [self::uuid(11)]);
         Assert::same($next['events'][0]['text'], \str_repeat('y', $perEvent));
         self::assertListed($trap, $arguments, $result);
     }
 
     /**
-     * The result is that of `list_events` with the same arguments and `limit: count`.
+     * The result is that of `events_list` with the same arguments and `limit: count`.
      *
      * @param array<non-empty-string, mixed> $arguments Of the wait, with `since`.
      */
@@ -762,7 +773,7 @@ final class WaitForEventsTest
      */
     private static function cursor(Trap $trap): string
     {
-        return $trap->store->id . ':' . $trap->store->cursor();
+        return 'e.' . $trap->store->id . ':' . $trap->store->cursor();
     }
 
     /**

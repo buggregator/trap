@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
+use Buggregator\Trap\Support\SearchWords;
+
 /**
- * The filters of the one {@see LogStream}, `/api/logs` with its facets and histogram, and the MCP tool `logs_list`,
- * as buggregator/server reads them.
+ * The filters of the one {@see LogStream}, `/api/logs` with its facets and histogram, as buggregator/server reads
+ * them.
  *
  * @internal
  */
@@ -103,36 +105,8 @@ final class LogFilter
             self::text($service),
             self::text($traceId),
             self::text($spanId),
-            self::terms((string) $search),
+            SearchWords::parse((string) $search),
         );
-    }
-
-    /**
-     * The words of a search in ASCII lower case; text in double quotes stays one phrase, and an unclosed quote
-     * runs to the end. Words part at any Unicode space, as the UI splits them.
-     *
-     * @return list<string>
-     */
-    public static function terms(string $search): array
-    {
-        // The spaces of JavaScript's \s; ASCII ones only in a search that isn't UTF-8
-        [$space, $u] = \preg_match('//u', $search) === 1
-            ? ['[\t\n\x0B\f\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]', 'u']
-            : ['[\t\n\x0B\f\r ]', ''];
-        $terms = [];
-        foreach (\explode('"', \strtolower($search)) as $i => $part) {
-            if ($i % 2 === 1) {
-                // Past the backtrack limit, as with a megabyte of spaces, the ASCII ones go
-                $phrase = \preg_replace("/^$space+|$space+$/$u", '', $part) ?? \trim($part);
-                $phrase === '' or $terms[] = $phrase;
-                continue;
-            }
-
-            $words = \preg_split("/$space+/$u", $part, flags: \PREG_SPLIT_NO_EMPTY);
-            $words === false or \array_push($terms, ...$words);
-        }
-
-        return $terms;
     }
 
     /**
@@ -160,7 +134,8 @@ final class LogFilter
             || ($skip !== self::FACET_LEVEL && $this->levels !== [] && !\in_array($line->level, $this->levels, true))
             || ($skip !== self::FACET_CHANNEL && $this->channel !== null && $line->channel !== $this->channel)
             || ($skip !== self::FACET_SERVICE && $this->service !== null && $line->service !== $this->service)
-            || ($this->traceId !== null && $line->traceId !== $this->traceId)
+            // Trace IDs are hexadecimal: case tells nothing apart
+            || ($this->traceId !== null && \strcasecmp((string) $line->traceId, $this->traceId) !== 0)
             || ($this->spanId !== null && $line->spanId !== $this->spanId)
         ) {
             return false;

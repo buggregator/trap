@@ -1,0 +1,20 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/event_delete.output.json",
+    "title": "event_delete output",
+    "type": "object",
+    "properties": {
+        "deleted": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The number of deleted events."
+        },
+        "not_found": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "description": "The given UUIDs of no stored event; absent when all were found."
+        }
+    },
+    "required": ["deleted"]
+}

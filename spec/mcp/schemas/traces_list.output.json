@@ -1,0 +1,60 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/traces_list.output.json",
+    "title": "traces_list output",
+    "$defs": {
+        "count": {"type": "integer", "minimum": 0},
+        "names": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "time": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Unix seconds, the microseconds as the fraction."
+        },
+        "trace": {
+            "type": "object",
+            "properties": {
+                "trace_id": {"type": "string", "minLength": 1},
+                "transaction_id": {"type": ["string", "null"]},
+                "transaction_name": {"type": ["string", "null"]},
+                "op": {"type": ["string", "null"]},
+                "status": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Of the whole trace: `error` when `error_count` is above 0, else `root_status`, `ok` when it is empty."
+                },
+                "root_status": {"type": "string", "description": "The status of the root as sent; empty when none."},
+                "timestamp": {"$ref": "#/$defs/time", "description": "When the root started."},
+                "updated_timestamp": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "The time of the latest change of the trace: a span, a transaction, or a change of its counts."
+                },
+                "duration_ms": {"type": ["number", "null"], "minimum": 0},
+                "services": {"$ref": "#/$defs/names"},
+                "sources": {"type": "array", "items": {"enum": ["sentry", "otel"]}},
+                "projects": {"$ref": "#/$defs/names"},
+                "span_count": {"$ref": "#/$defs/count"},
+                "error_count": {"$ref": "#/$defs/count", "description": "`failed_spans` + `exceptions` + `error_logs`."},
+                "failed_spans": {"$ref": "#/$defs/count"},
+                "exceptions": {"$ref": "#/$defs/count"},
+                "error_logs": {"$ref": "#/$defs/count"},
+                "n_plus_one_count": {"$ref": "#/$defs/count", "description": "The groups of repeated queries."}
+            },
+            "required": [
+                "trace_id", "transaction_id", "transaction_name", "op", "status", "root_status", "timestamp",
+                "updated_timestamp", "duration_ms", "services", "sources", "projects", "span_count", "error_count",
+                "failed_spans", "exceptions", "error_logs", "n_plus_one_count"
+            ]
+        }
+    },
+    "type": "object",
+    "properties": {
+        "traces": {"type": "array", "items": {"$ref": "#/$defs/trace"}},
+        "cursor": {"type": "string", "minLength": 1, "description": "The `since` of the next call."},
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching traces were left out: past `limit` or past the time limit."
+        }
+    },
+    "required": ["traces", "cursor", "has_more"]
+}

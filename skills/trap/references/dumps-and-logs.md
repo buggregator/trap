@@ -28,7 +28,7 @@ $result = trap(result: $service->run())->return('result');   // dump and pass th
 | `->return(int\|string $key)` | Sends the dump at once and returns one of the values |
 
 The dump is sent when the returned handle is destroyed, at the end of the statement. Read it with
-`{"type": "var-dump", "where": {"label": "order"}}`, and `get_event` for the whole structure.
+`{"type": "var-dump", "where": {"label": "order"}}`, and `event_get` for the whole structure.
 
 ## `tr()` and `td()`
 

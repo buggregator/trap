@@ -1,0 +1,23 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/events_wait.output.json",
+    "title": "events_wait output",
+    "type": "object",
+    "properties": {
+        "events": {"type": "array", "items": {"$ref": "events_list.output.json#/$defs/event"}},
+        "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `since` of the next wait or `events_list` call."
+        },
+        "has_more": {
+            "type": "boolean",
+            "description": "Matching events were left out: past `count`, past the text budget or past the time limit."
+        },
+        "timed_out": {
+            "type": "boolean",
+            "description": "The time ran out before the output held `count` events; `events` has those that arrived."
+        }
+    },
+    "required": ["events", "cursor", "has_more", "timed_out"]
+}
