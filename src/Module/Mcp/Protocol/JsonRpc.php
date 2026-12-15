@@ -19,11 +19,16 @@ final class JsonRpc
     ) {}
 
     /**
+     * @param array<non-empty-string, mixed>|null $data
+     *
      * @return array<non-empty-string, mixed>
      */
-    public static function error(int|string|null $id, int $code, string $message): array
+    public static function error(int|string|null $id, int $code, string $message, ?array $data = null): array
     {
-        return ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]];
+        $error = ['code' => $code, 'message' => $message];
+        $data === null or $error['data'] = $data;
+
+        return ['jsonrpc' => '2.0', 'id' => $id, 'error' => $error];
     }
 
     /**
@@ -90,7 +95,7 @@ final class JsonRpc
         try {
             return ['jsonrpc' => '2.0', 'id' => $id, 'result' => $this->server->request($method, $params, $batch, $protocol)];
         } catch (RpcError $e) {
-            return self::error($id, $e->getCode(), $e->getMessage());
+            return self::error($id, $e->getCode(), $e->getMessage(), $e->data);
         } catch (\Throwable $e) {
             $this->logger?->exception($e, 'MCP request failed');
             return self::error($id, RpcError::INTERNAL_ERROR, $e->getMessage());

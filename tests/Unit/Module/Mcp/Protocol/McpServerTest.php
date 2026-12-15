@@ -6,21 +6,26 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Protocol;
 
 use Buggregator\Trap\Module\Mcp\Config\Mcp;
 use Buggregator\Trap\Module\Mcp\McpStatus;
+use Buggregator\Trap\Module\Mcp\Protocol\JsonRpc;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tools;
+use Buggregator\Trap\Server\Event\AttachedFile;
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Frame\Binary;
+use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\OnceStream;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\RenamedToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\WaitingToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\ToolsTest;
 use Nyholm\Psr7\Stream;
+use Nyholm\Psr7\UploadedFile;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -514,15 +519,72 @@ final class McpServerTest
         $server = self::assetServer($trap);
         $arguments = ['uuid' => $record->event->uuid, 'format' => 'payload'];
 
-        $old = $server->request('tools/call', ['name' => 'event_get', 'arguments' => $arguments]);
+        $config = new Mcp();
+        $config->contentJson = true;
+        $copying = new McpServer($trap->get(Tools::class), config: $config, assets: $trap->get(EventAssets::class));
+
         $new = $server->request('tools/call', ['name' => 'event_get', 'arguments' => $arguments], protocol: '2025-11-25');
+        $copied = $copying->request('tools/call', ['name' => 'event_get', 'arguments' => $arguments], protocol: '2025-06-18');
 
         $uri = $new['structuredContent']['assets'][0]['uri'];
         $link = ['type' => 'resource_link', 'uri' => $uri, 'name' => $new['structuredContent']['assets'][0]['name'], 'mimeType' => 'application/octet-stream', 'size' => 3];
         Assert::same($new['content'], [$link]);
-        Assert::same($old['content'][1], $link);
-        Assert::same($old['content'][0]['type'], 'text');
-        Assert::same(\json_decode($old['content'][0]['text'], true)['assets'][0]['uri'], $uri);
+        Assert::count($copied['content'], 2);
+        Assert::same($copied['content'][0]['type'], 'text');
+        Assert::same($copied['content'][1], $link);
+    }
+
+    /**
+     * MCP 2025-03-26 has no `resource_link`: the asset URIs of the JSON copy are all such a client gets.
+     */
+    public function testEventGetOfTheOldestProtocolSendsNoLinks(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(new Binary(Stream::create("\x00\x01\x02")));
+
+        $result = self::assetServer($trap)->request(
+            'tools/call',
+            ['name' => 'event_get', 'arguments' => ['uuid' => $record->event->uuid, 'format' => 'payload']],
+            protocol: '2025-03-26',
+        );
+
+        Assert::count($result['content'], 1);
+        Assert::same($result['content'][0]['type'], 'text');
+        Assert::same(
+            \json_decode($result['content'][0]['text'], true)['assets'][0]['uri'],
+            $result['structuredContent']['assets'][0]['uri'],
+        );
+    }
+
+    public function testTooLargeResourceIsAnErrorWithItsSize(): void
+    {
+        $trap = new Trap();
+        $size = EventAssets::MAX_READ_BYTES + 1;
+        $file = new AttachedFile('f1', new UploadedFile(Stream::create(\str_repeat('x', $size)), $size, \UPLOAD_ERR_OK, 'big.bin'));
+        $trap->store->add(new Event('e1', 'http-dump', [], 1.0, assets: new \ArrayObject(['f1' => $file])));
+        $rpc = new JsonRpc(self::assetServer($trap));
+
+        $response = $rpc->process([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'resources/read',
+            'params' => ['uri' => 'buggregator://events/e1/assets/f1'],
+        ]);
+
+        Assert::same($response['error']['code'], RpcError::INTERNAL_ERROR);
+        Assert::same($response['error']['data'], ['size' => $size, 'limit' => EventAssets::MAX_READ_BYTES]);
+        Assert::string($response['error']['message'])->contains((string) $size)->contains('web UI');
+    }
+
+    public function testResourceOfAStreamThatReadsOnceIsReadAgain(): void
+    {
+        $trap = new Trap();
+        $file = new AttachedFile('f1', new UploadedFile(new OnceStream('abc'), 3, \UPLOAD_ERR_OK, 'a.txt', 'text/plain'));
+        $trap->store->add(new Event('e1', 'http-dump', [], 1.0, assets: new \ArrayObject(['f1' => $file])));
+        $server = self::assetServer($trap);
+        $read = static fn(): string => $server->request('resources/read', ['uri' => 'buggregator://events/e1/assets/f1'])['contents'][0]['blob'];
+
+        Assert::same([$read(), $read()], ['YWJj', 'YWJj']);
     }
 
     public function testResourceReadGivesTheBytes(): void

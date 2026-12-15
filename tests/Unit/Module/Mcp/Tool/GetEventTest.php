@@ -10,6 +10,7 @@ use Buggregator\Trap\Module\Mailer\Message as SmtpMessage;
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
 use Buggregator\Trap\Module\Mcp\ToolResult;
 use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\ReplaceKey;
 use Buggregator\Trap\Server\Proto\Frame\Binary;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\Field;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\File;
@@ -250,6 +251,27 @@ final class GetEventTest
             ['type' => 'resource_link', 'uri' => $invoiceUri, 'name' => 'invoice.pdf', 'mimeType' => 'application/pdf', 'size' => 8],
         ]);
         Assert::string(Json::encode($result->structured))->notContains('/api/smtp/')->notContains('PNG-bytes');
+    }
+
+    public function testPayloadOfMailReplacedByItsKeyLinksItsAssets(): void
+    {
+        $trap = new Trap();
+        $mail = static function (string $html, File ...$files): SmtpFrame {
+            return new SmtpFrame(SmtpMessage::create(protocol: [], headers: [ReplaceKey::HEADER => ['digest']])
+                ->withMessages([new Field(['Content-Type' => ['text/html']], value: $html)])
+                ->withAttachments($files));
+        };
+        $logo = new File(['Content-Disposition' => ['inline; name="logo"'], 'Content-Type' => ['image/png']], 'logo', 'logo.png');
+        $logo->setStream(Stream::create('PNG-bytes'));
+        $first = $trap->add($mail('<p>Draft</p>'));
+        $second = $trap->add($mail('<img src="cid:logo">', $logo));
+        $uuid = $first->event->uuid;
+        $id = \array_key_first(\iterator_to_array($second->event->assets ?? []));
+
+        $result = self::payload($trap, $uuid);
+
+        Assert::same($second->event->uuid, $uuid, 'Stored under the UUID of the first mail.');
+        Assert::same($result->structured['payload']->html, "<img src=\"buggregator://events/$uuid/assets/$id\">");
     }
 
     public function testPayloadOfRequestLinksItsFiles(): void

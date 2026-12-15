@@ -235,7 +235,8 @@ final class McpServer
                 return self::result($result) + $meta;
             }
 
-            $links = $result instanceof ToolResult ? $result->content : [];
+            // 2025-03-26 has no `resource_link`: the URIs in the JSON copy are all such a client gets
+            $links = $result instanceof ToolResult && $protocol !== self::VERSION_WITHOUT_HEADER ? $result->content : [];
             $structured = self::object($result instanceof ToolResult ? $result->structured : $result, $name);
             // 2025-03-26 has no structured content; the copy would double the result for other clients
             $copy = $this->config->contentJson || $protocol === self::VERSION_WITHOUT_HEADER;

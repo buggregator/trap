@@ -110,7 +110,8 @@ dumped request, the raw [binary data](#binary-data). `event_get` with `format: p
 | `mime_type` | The media type, as sent; null when none was                           |
 | `size`      | The size in bytes                                                     |
 
-- `content` holds a `resource_link` item for each asset too, for the MCP clients that follow such links.
+- `content` holds a `resource_link` item for each asset too, for the MCP clients that follow such links; not for
+  a client of protocol `2025-03-26`, which has no such items and reads the URIs in its JSON copy.
 - A link of the web UI to an asset in the payload, as the `/api/smtp/attachments/...` of an image in the HTML of a
   mail or the `uri` of an uploaded file, is the asset URI.
 - The MCP server declares the `resources` capability. `resources/read` with the URI returns the bytes as one
@@ -119,6 +120,8 @@ dumped request, the raw [binary data](#binary-data). `event_get` with `format: p
   for a list of them.
 - A URI of no asset, or of an event deleted or pushed out since, gets the JSON-RPC error `-32002`, resource not
   found. The token and the `Origin` check of the endpoint hold for `resources/read` as for any request.
+- `resources/read` gives 32 MiB at most: a larger asset gets the JSON-RPC error `-32603` with
+  `data: {"size": <bytes>, "limit": 33554432}`, and nothing is read. The [web UI](web-ui.md) downloads it whole.
 
 ### Filters
 

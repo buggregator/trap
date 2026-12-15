@@ -20,6 +20,28 @@ final class RpcError extends \RuntimeException
     /** The code MCP gives to `resources/read` of a resource the server does not have. */
     public const RESOURCE_NOT_FOUND = -32002;
 
+    /**
+     * @param array<non-empty-string, mixed>|null $data The `data` of the error object; none when null.
+     */
+    public function __construct(string $message, int $code, public readonly ?array $data = null)
+    {
+        parent::__construct($message, $code);
+    }
+
+    /**
+     * @param int<0, max> $size
+     * @param int<0, max> $limit
+     */
+    public static function resourceTooLarge(string $uri, int $size, int $limit): self
+    {
+        return new self(
+            "Resource too large: $uri has $size bytes, more than the $limit `resources/read` gives. "
+            . 'The web UI downloads it whole.',
+            self::INTERNAL_ERROR,
+            ['size' => $size, 'limit' => $limit],
+        );
+    }
+
     public static function resourceNotFound(string $uri, string $why): self
     {
         return new self("Resource not found: $uri. $why", self::RESOURCE_NOT_FOUND);

@@ -84,8 +84,8 @@ final class AssetsController
             return null;
         }
 
-        // Find attachment
-        $attachment = $event->assets[$attachId] ?? null;
+        // Find attachment; other events have files too, as the bytes of binary data: their own routes serve them
+        $attachment = $event->type === 'smtp' ? $event->assets[$attachId] ?? null : null;
 
         if ($attachment instanceof AttachedFile) {
             return new Response(

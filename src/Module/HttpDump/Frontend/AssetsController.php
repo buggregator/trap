@@ -37,7 +37,9 @@ final class AssetsController
         AssertFail(Method::Get, 'api/http-dump/attachments/0145a0e0-0b1a-4e4a-9b1a'),]
     public function file(string $eventId, string $fileId): ?Response
     {
-        $file = $this->events->get($eventId)?->assets[$fileId] ?? null;
+        // Other events have files too, as the bytes of binary data: their own routes serve them
+        $event = $this->events->get($eventId);
+        $file = $event?->type === Mapper::TYPE ? $event->assets[$fileId] ?? null : null;
         if (!$file instanceof AttachedFile) {
             return null;
         }

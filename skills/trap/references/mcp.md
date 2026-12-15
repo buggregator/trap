@@ -100,7 +100,9 @@ Bytes never come in a result: a mail attachment, a file uploaded with a request,
 `name`, `mime_type` (null when none was sent) and `size`, with a `resource_link` in `content`. Links of the web UI
 to them in `payload`, as an image in the HTML of a mail, are these URIs. Read the bytes with the JSON-RPC
 `resources/read` and `{"uri": "<uri>"}`: one base64 `blob` with its `mimeType`. A URI of no asset, or of an event
-deleted since, gets the JSON-RPC error `-32002`. `scripts/mcp.php read <uri> <file>` writes the bytes to a file.
+deleted since, gets the JSON-RPC error `-32002`; one past 32 MiB gets `-32603` with `data: {"size", "limit"}`, and
+the web UI at `http://127.0.0.1:8000` downloads it instead. `scripts/mcp.php read <uri> <file>` writes the bytes to a
+file. A client of protocol `2025-03-26` gets no `resource_link`: the URIs are in the JSON copy.
 
 ## Filters
 

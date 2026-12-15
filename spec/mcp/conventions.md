@@ -133,6 +133,11 @@ its metadata and its URI, and the client reads the bytes with `resources/read` w
   `resources/templates/list`. `resources/list` MAY be empty: events come and go too often for a list of them.
 - `resources/read` returns the bytes as one `blob` item, base64, with its `mimeType`. An unknown URI, or the asset of
   an event deleted since, gets the JSON-RPC error `-32002` (resource not found).
+- A server MAY cap the size `resources/read` gives: base64 in JSON takes several times the bytes in memory. An asset
+  past the cap gets the JSON-RPC error `-32603` with `data: {"size": <bytes>, "limit": <bytes>}`, and nothing is
+  read. Trap caps it at 32 MiB; its web UI downloads a larger file.
+- A client of protocol `2025-03-26`, which has no `resource_link`, gets no such items: the URIs in the JSON copy of
+  the object are all it gets.
 - Text that is the content of an event stays in the output: the text and HTML of a mail, the value of a dump, a text
   body of a request. Only bytes go to assets.
 
