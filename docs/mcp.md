@@ -121,7 +121,9 @@ dumped request, the raw [binary data](#binary-data). `event_get` with `format: p
 - A URI of no asset, or of an event deleted or pushed out since, gets the JSON-RPC error `-32002`, resource not
   found. The token and the `Origin` check of the endpoint hold for `resources/read` as for any request.
 - `resources/read` gives 32 MiB at most: a larger asset gets the JSON-RPC error `-32603` with
-  `data: {"size": <bytes>, "limit": 33554432}`, and nothing is read. The [web UI](web-ui.md) downloads it whole.
+  `data: {"size": <bytes>, "limit": 33554432}`, and nothing is read. Of an asset that tells no size, Trap reads one
+  byte past the cap at most, and `size` is that count, the message says "at least". The [web UI](web-ui.md)
+  downloads it whole.
 
 ### Filters
 

@@ -26,6 +26,8 @@ use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\WaitingToolsModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\ToolsTest;
 use Nyholm\Psr7\Stream;
 use Nyholm\Psr7\UploadedFile;
+use Psr\Http\Message\StreamInterface;
+use Psr\Http\Message\UploadedFileInterface;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -560,7 +562,9 @@ final class McpServerTest
     {
         $trap = new Trap();
         $size = EventAssets::MAX_READ_BYTES + 1;
-        $file = new AttachedFile('f1', new UploadedFile(Stream::create(\str_repeat('x', $size)), $size, \UPLOAD_ERR_OK, 'big.bin'));
+        // The stream tells no size; the file does, and nothing is read
+        $stream = new OnceStream('abc', seekable: true);
+        $file = new AttachedFile('f1', new UploadedFile($stream, $size, \UPLOAD_ERR_OK, 'big.bin'));
         $trap->store->add(new Event('e1', 'http-dump', [], 1.0, assets: new \ArrayObject(['f1' => $file])));
         $rpc = new JsonRpc(self::assetServer($trap));
 
@@ -574,6 +578,35 @@ final class McpServerTest
         Assert::same($response['error']['code'], RpcError::INTERNAL_ERROR);
         Assert::same($response['error']['data'], ['size' => $size, 'limit' => EventAssets::MAX_READ_BYTES]);
         Assert::string($response['error']['message'])->contains((string) $size)->contains('web UI');
+        Assert::same($stream->bytesRead, 0);
+    }
+
+    #[DataSet([false], 'read once')]
+    #[DataSet([true], 'seekable')]
+    public function testResourceOfNoKnownSizeIsReadOneBytePastTheCapAtMost(bool $seekable): void
+    {
+        $trap = new Trap();
+        $stream = new OnceStream(\str_repeat('x', EventAssets::MAX_READ_BYTES + 10), $seekable);
+        $trap->store->add(new Event('e1', 'http-dump', [], 1.0, assets: new \ArrayObject(['f1' => new AttachedFile('f1', self::unsized($stream))])));
+        $server = self::assetServer($trap);
+        $read = static function () use ($server): RpcError {
+            try {
+                $server->request('resources/read', ['uri' => 'buggregator://events/e1/assets/f1']);
+            } catch (RpcError $e) {
+                return $e;
+            }
+            Assert::fail('The read must be refused.');
+        };
+
+        $first = $read();
+        $readFirst = $stream->bytesRead;
+        $second = $read();
+
+        Assert::same($readFirst, EventAssets::MAX_READ_BYTES + 1);
+        Assert::same($first->getCode(), RpcError::INTERNAL_ERROR);
+        Assert::same($first->data, ['size' => EventAssets::MAX_READ_BYTES + 1, 'limit' => EventAssets::MAX_READ_BYTES]);
+        Assert::string($first->getMessage())->contains('at least');
+        Assert::same($second->data, $first->data, 'No copy of the rest is kept and given.');
     }
 
     public function testResourceOfAStreamThatReadsOnceIsReadAgain(): void
@@ -640,6 +673,48 @@ final class McpServerTest
         Expect::exception(RpcError::class)->withCode(RpcError::INVALID_PARAMS);
 
         self::assetServer(new Trap())->request('resources/read', []);
+    }
+
+    /**
+     * A file that tells no size, as its stream doesn't.
+     */
+    private static function unsized(StreamInterface $stream): UploadedFileInterface
+    {
+        return new class($stream) implements UploadedFileInterface {
+            public function __construct(
+                private readonly StreamInterface $stream,
+            ) {}
+
+            public function getStream(): StreamInterface
+            {
+                return $this->stream;
+            }
+
+            public function moveTo(string $targetPath): void
+            {
+                throw new \LogicException('Not moved in a test.');
+            }
+
+            public function getSize(): ?int
+            {
+                return null;
+            }
+
+            public function getError(): int
+            {
+                return \UPLOAD_ERR_OK;
+            }
+
+            public function getClientFilename(): ?string
+            {
+                return 'stream.bin';
+            }
+
+            public function getClientMediaType(): ?string
+            {
+                return null;
+            }
+        };
     }
 
     private static function assetServer(Trap $trap): McpServer

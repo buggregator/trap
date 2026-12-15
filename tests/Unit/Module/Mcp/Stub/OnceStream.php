@@ -7,14 +7,16 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Stub;
 use Psr\Http\Message\StreamInterface;
 
 /**
- * A stream that reads once, as a pipe: not seekable, of no known size.
+ * A stream that tells no size and, unless seekable, reads once, as a pipe. Counts the bytes read.
  */
 final class OnceStream implements StreamInterface
 {
+    public int $bytesRead = 0;
     private int $position = 0;
 
     public function __construct(
         private readonly string $bytes,
+        private readonly bool $seekable = false,
     ) {}
 
     public function close(): void {}
@@ -41,17 +43,18 @@ final class OnceStream implements StreamInterface
 
     public function isSeekable(): bool
     {
-        return false;
+        return $this->seekable;
     }
 
     public function seek(int $offset, int $whence = \SEEK_SET): void
     {
-        throw new \RuntimeException('Not seekable.');
+        $this->seekable or throw new \RuntimeException('Not seekable.');
+        $this->position = $offset;
     }
 
     public function rewind(): void
     {
-        throw new \RuntimeException('Not seekable.');
+        $this->seek(0);
     }
 
     public function isWritable(): bool
@@ -73,6 +76,7 @@ final class OnceStream implements StreamInterface
     {
         $chunk = \substr($this->bytes, $this->position, $length);
         $this->position += \strlen($chunk);
+        $this->bytesRead += \strlen($chunk);
 
         return $chunk;
     }

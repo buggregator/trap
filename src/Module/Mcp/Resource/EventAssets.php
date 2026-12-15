@@ -37,11 +37,16 @@ final class EventAssets
     /** @var \WeakMap<StreamInterface, StreamInterface> A stream that reads once => a seekable copy of it */
     private \WeakMap $copies;
 
+    /** @var \WeakMap<StreamInterface, true> The streams that read once found past the cap, with no copy kept */
+    private \WeakMap $refused;
+
     public function __construct(
         private readonly EventStore $store,
     ) {
         /** @var \WeakMap<StreamInterface, StreamInterface> */
         $this->copies = new \WeakMap();
+        /** @var \WeakMap<StreamInterface, true> */
+        $this->refused = new \WeakMap();
     }
 
     /**
@@ -152,18 +157,19 @@ final class EventAssets
             "The event has no asset `$id`. Call `event_get` with `format: payload` for its assets.",
         );
 
-        // Checked before any read, then on the copy of a stream that tells no size
-        $size = $file->getStream()->getSize() ?? $file->getSize();
+        // A known size is checked before any read; an unknown one by reading one byte past the cap at most
+        $stream = $file->getStream();
+        $size = $stream->getSize() ?? $file->getSize();
         $size === null || $size <= self::MAX_READ_BYTES
             or throw RpcError::resourceTooLarge($uri, $size, self::MAX_READ_BYTES);
-        $stream = $this->seekable($file->getStream());
-        $size = \max(0, (int) $stream->getSize());
-        $size <= self::MAX_READ_BYTES or throw RpcError::resourceTooLarge($uri, $size, self::MAX_READ_BYTES);
+        $bytes = self::bytes($this->seekable($stream, $uri), self::MAX_READ_BYTES + 1);
+        \strlen($bytes) <= self::MAX_READ_BYTES
+            or throw RpcError::resourceTooLarge($uri, \strlen($bytes), self::MAX_READ_BYTES, atLeast: true);
 
         return ['contents' => [[
             'uri' => $uri,
             'mimeType' => $file->getClientMediaType() ?? 'application/octet-stream',
-            'blob' => \base64_encode(self::bytes($stream)),
+            'blob' => \base64_encode($bytes),
         ]]];
     }
 
@@ -173,40 +179,62 @@ final class EventAssets
     }
 
     /**
-     * All the bytes, the position of the stream left as it was for its other readers.
+     * The bytes from the start, the position of the stream left as it was for its other readers.
+     *
+     * @param int<1, max> $length The most bytes.
      */
-    private static function bytes(StreamInterface $stream): string
+    private static function bytes(StreamInterface $stream, int $length): string
     {
         $position = $stream->tell();
         try {
             $stream->rewind();
 
-            return $stream->getContents();
+            return self::readUpTo($stream, $length);
         } finally {
             $stream->seek($position);
         }
     }
 
     /**
+     * @param int<1, max> $length The most bytes, from the position of the stream.
+     */
+    private static function readUpTo(StreamInterface $stream, int $length): string
+    {
+        $bytes = '';
+        while (\strlen($bytes) < $length && !$stream->eof()) {
+            $chunk = $stream->read(\min(65536, $length - \strlen($bytes)));
+            if ($chunk === '') {
+                break;
+            }
+            $bytes .= $chunk;
+        }
+
+        return $bytes;
+    }
+
+    /**
      * The stream, or for one that reads once a seekable copy of it, made on the first read and kept while the
      * stream lives, so that the next read gets the bytes too. Every asset stream Trap makes is seekable.
+     *
+     * @throws RpcError For a stream past {@see self::MAX_READ_BYTES}: no copy is kept of it.
      */
-    private function seekable(StreamInterface $stream): StreamInterface
+    private function seekable(StreamInterface $stream, string $uri): StreamInterface
     {
         if ($stream->isSeekable()) {
             return $stream;
         }
 
+        isset($this->refused[$stream])
+            and throw RpcError::resourceTooLarge($uri, self::MAX_READ_BYTES + 1, self::MAX_READ_BYTES, atLeast: true);
         $copy = $this->copies[$stream] ?? null;
         if ($copy === null) {
-            $copy = Stream::create('');
-            while (!$stream->eof()) {
-                $chunk = $stream->read(65536);
-                if ($chunk === '') {
-                    break;
-                }
-                $copy->write($chunk);
+            $bytes = self::readUpTo($stream, self::MAX_READ_BYTES + 1);
+            if (\strlen($bytes) > self::MAX_READ_BYTES) {
+                // The bytes read are gone from the stream: a next read would get its rest only
+                $this->refused[$stream] = true;
+                throw RpcError::resourceTooLarge($uri, \strlen($bytes), self::MAX_READ_BYTES, atLeast: true);
             }
+            $copy = Stream::create($bytes);
             $this->copies[$stream] = $copy;
         }
 

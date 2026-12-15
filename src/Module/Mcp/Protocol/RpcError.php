@@ -31,11 +31,14 @@ final class RpcError extends \RuntimeException
     /**
      * @param int<0, max> $size
      * @param int<0, max> $limit
+     * @param bool $atLeast The size is unknown: `$size` is the bytes read, one past the limit.
      */
-    public static function resourceTooLarge(string $uri, int $size, int $limit): self
+    public static function resourceTooLarge(string $uri, int $size, int $limit, bool $atLeast = false): self
     {
+        $has = $atLeast ? "at least $size" : (string) $size;
+
         return new self(
-            "Resource too large: $uri has $size bytes, more than the $limit `resources/read` gives. "
+            "Resource too large: $uri has $has bytes, more than the $limit `resources/read` gives. "
             . 'The web UI downloads it whole.',
             self::INTERNAL_ERROR,
             ['size' => $size, 'limit' => $limit],
