@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.29.1](https://github.com/buggregator/trap/compare/1.29.0...1.29.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **mcp:** `clear_events` fails on a foreign or stale `since` and on a `null` argument instead of deleting every event ([7a4ae7c](https://github.com/buggregator/trap/commit/7a4ae7ceb3ea867aa18c0e426ec6afdb9d39b646))
+
 ## [1.29.0](https://github.com/buggregator/trap/compare/1.28.0...1.29.0) (2026-12-11)
 
 
