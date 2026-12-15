@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Mcp;
 
+use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Mcp\ListLogs;
@@ -172,6 +173,34 @@ final class ListLogsTest
         Assert::same($this->tool->call(['limit' => 0])['total'], 4);
     }
 
+    #[DataSet([[]], 'all the events')]
+    #[DataSet([['type' => 'monolog']], 'the Monolog records')]
+    public function testRecordsRemovedByEventsClearAreGone(array $arguments): void
+    {
+        $this->fill();
+        $cursor = $this->tool->call(['limit' => 0])['cursor'];
+
+        $this->trap->get(ClearEvents::class)->call($arguments);
+        $this->events->add(self::record('m3', 'After the clear', $this->now));
+
+        Assert::same(self::ids($this->tool->call([])), ['old', 's1', 'o1', 'm3']);
+        Assert::same(self::ids($this->tool->call(['since' => $cursor])), ['m3']);
+        Assert::same($this->tool->call(['limit' => 0])['total'], 4);
+    }
+
+    public function testLinesClearedWithTheirProjectAreGoneAndNewOnesListed(): void
+    {
+        $this->fill();
+        $cursor = $this->tool->call(['limit' => 0])['cursor'];
+
+        $this->telemetry->clear('shop');
+        $this->addLogs(new Log('s2', 'shop', 'info', 'After the clear', $this->now, Source::Sentry));
+
+        Assert::same(self::ids($this->tool->call([])), ['m1', 'm2', 'o1', 's2']);
+        Assert::same(self::ids($this->tool->call(['since' => $cursor])), ['s2']);
+        Assert::same($this->tool->call(['limit' => 0])['total'], 4);
+    }
+
     public function testLogPushedOutOfTheStoreIsGone(): void
     {
         $trap = new Trap();
@@ -214,7 +243,9 @@ final class ListLogsTest
     #[DataSet([['service' => 'checkout'], ['s1']], 'service')]
     #[DataSet([['trace_id' => self::TRACE], ['s1', 'm2']], 'the logs of one request from every source')]
     #[DataSet([['trace_id' => '5B8EFFF798038103D269B633813FC60C'], ['s1', 'm2']], 'trace ID in any case')]
+    #[DataSet([['trace_id' => ' ' . self::TRACE], []], 'trace ID as sent, not trimmed')]
     #[DataSet([['span_id' => 'a1b2c3d4e5f60718'], ['s1']], 'span leaves out Monolog')]
+    #[DataSet([['span_id' => 'a1b2c3d4e5f60718 '], []], 'span ID as sent, not trimmed')]
     #[DataSet([['project' => 'billing'], ['o1']], 'project')]
     #[DataSet([['project' => ['billing', 'default']], ['o1']], 'project list')]
     #[DataSet([['search' => 'DISK FULL'], ['m1', 'm2']], 'every word in any case')]
@@ -361,7 +392,8 @@ final class ListLogsTest
     #[DataSet([['level' => ['warn', 'warning']], '`level` must name one or more of: trace, debug, info, warn, error, fatal; got `warning`.'], 'unknown level')]
     #[DataSet([['source' => ' , '], '`source` must name one or more of: monolog, sentry, otel.'], 'no source')]
     #[DataSet([['source' => ''], '`source` has an empty string, which takes nothing: leave the argument out to take any.'], 'empty source')]
-    #[DataSet([['level' => []], '`level` must be a string or a non-empty list of strings.'], 'empty level list')]
+    #[DataSet([['source' => ['sentry', '']], '`source` has an empty string, which takes nothing: leave the argument out to take any.'], 'list with an empty item')]
+    #[DataSet([['level' => []],'`level` must be a string or a non-empty list of strings.'], 'empty level list')]
     #[DataSet([['channel' => ['app']], '`channel` must be a string.'], 'channel not a string')]
     #[DataSet([['channel' => ''], '`channel` is an empty string, which takes nothing: leave the argument out to take any.'], 'empty channel')]
     #[DataSet([['service' => '  '], '`service` is an empty string, which takes nothing: leave the argument out to take any.'], 'blank service')]

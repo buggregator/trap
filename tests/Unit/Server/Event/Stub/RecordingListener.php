@@ -8,7 +8,8 @@ use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
 
 /**
- * Records the calls as `added:{uuid}`, `updated:{uuid}`, `deleted:{uuid}` and `cleared`.
+ * Records the calls as `added:{uuid}`, `updated:{uuid}`, `deleted:{uuid}`, `removed:{uuid}` for an event pushed
+ * out or removed by a clear, and `cleared`.
  */
 final class RecordingListener implements StoreListener
 {
@@ -25,9 +26,9 @@ final class RecordingListener implements StoreListener
         $this->calls[] = 'updated:' . $record->event->uuid;
     }
 
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
-        $this->calls[] = 'deleted:' . $record->event->uuid;
+        $this->calls[] = ($bulk ? 'removed:' : 'deleted:') . $record->event->uuid;
     }
 
     public function cleared(): void

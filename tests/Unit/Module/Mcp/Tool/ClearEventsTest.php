@@ -67,7 +67,7 @@ final class ClearEventsTest
         $trap->get(ClearEvents::class)->call(['type' => 'monolog']);
 
         Assert::count($listener->calls, 1);
-        Assert::string((string) $listener->calls[0])->startsWith('deleted');
+        Assert::string((string) $listener->calls[0])->startsWith('removed:');
     }
 
     public function testKeepsPinnedEvents(): void
@@ -100,7 +100,7 @@ final class ClearEventsTest
     }
 
     #[DataSet([[], ['cleared']], 'all')]
-    #[DataSet([['type' => 'monolog'], ['deleted']], 'filtered')]
+    #[DataSet([['type' => 'monolog'], ['removed']], 'filtered')]
     public function testIncludePinnedDeletesPinnedEvents(array $arguments, array $calls): void
     {
         $trap = self::trap();

@@ -29,6 +29,9 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
+- `trace_get` lists the spans of an unknown start last, but not in the order they arrived across spans and
+  transactions: the store keeps no such order.
+
 ## Old routes
 
 The section "The old route" of a tool page says what Trap's old name of the tool takes and returns today. That

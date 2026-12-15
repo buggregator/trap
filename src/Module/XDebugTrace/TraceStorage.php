@@ -164,7 +164,7 @@ final class TraceStorage implements StoreListener
     }
 
     #[\Override]
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
         $this->remove($record->event->uuid);
     }
@@ -233,7 +233,7 @@ final class TraceStorage implements StoreListener
         $over = \count($this->files) - $this->config->keepCount();
         foreach (\array_slice(\array_keys($this->files), 0, \max(0, $over)) as $uuid) {
             $this->remove($uuid);
-            $this->events->delete($uuid);
+            $this->events->delete($uuid, bulk: true);
         }
     }
 

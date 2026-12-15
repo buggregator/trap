@@ -18,7 +18,9 @@ use Buggregator\Trap\Server\Telemetry\TelemetryStore;
  * A change of the errors of a trace changes the trace in the {@see TelemetryStore}, as a new span does: an error
  * event or an error log record arriving or deleted, a record replaced into or out of the error levels. So a reader
  * by cursor, as `traces_list` with `has_errors`, sees a trace whose error came after its spans. Other log records
- * change no count of the trace and leave it as it is.
+ * change no count of the trace and leave it as it is. An event pushed out by a limit or removed by a clear changes
+ * the counts of its trace, not the trace, as a log line of the {@see TelemetryStore} does: a clear would bring
+ * back every trace it touched as changed.
  *
  * A container singleton, created with the trace tools.
  *
@@ -65,23 +67,16 @@ final class TraceEvents implements StoreListener
     }
 
     #[\Override]
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
-        $this->changed($this->remove($record->event->uuid), null);
+        $entry = $this->remove($record->event->uuid);
+        $bulk or $this->changed($entry, null);
     }
 
     #[\Override]
     public function cleared(): void
     {
-        $events = $this->events;
         $this->events = $this->counts = [];
-        $touched = [];
-        foreach ($events as $entry) {
-            if (self::counted($entry) && !isset($touched[$entry[0]])) {
-                $touched[$entry[0]] = true;
-                $this->telemetry->countsChanged($entry[0]);
-            }
-        }
     }
 
     /**

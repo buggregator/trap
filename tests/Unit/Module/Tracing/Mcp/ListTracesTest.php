@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Tracing\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
+use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
+use Buggregator\Trap\Module\Mcp\Tool\DeleteEvent;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
@@ -23,6 +25,7 @@ use Buggregator\Trap\Module\Tracing\Mcp\SpanCondition;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceEvents;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceFilter;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSummary;
+use Buggregator\Trap\Server\Config\Events as EventsConfig;
 use Buggregator\Trap\Server\Config\Telemetry as TelemetryConfig;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Log;
@@ -384,18 +387,74 @@ final class ListTracesTest
         Assert::same($result['traces'][0]['exceptions'], 0);
     }
 
-    public function testClearedErrorEventsChangeTheirTraces(): void
+    public function testClearedErrorEventsChangeTheCountsNotTheTrace(): void
     {
         $trap = new Trap();
         $tool = $trap->get(ListTraces::class);
         self::receive($trap, self::frame('app', self::span('a', 1)));
         self::receive($trap, self::frame('app', self::span('b', 2)));
         $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('b')]));
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
         $cursor = $tool->call(['limit' => 0])['cursor'];
 
         $trap->store->clear();
+        $result = $tool->call(['since' => $cursor]);
+        $rows = $tool->call([])['traces'];
 
-        Assert::same(self::ids($tool->call(['since' => $cursor])), [self::traceId('b')]);
+        Assert::same(self::ids($result), []);
+        Assert::same(\array_map(static fn(array $row): array => [$row['exceptions'], $row['error_logs']], $rows), [[0, 0], [0, 0]]);
+    }
+
+    public function testEventsClearChangesTheCountsNotTheTrace(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('a')]));
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->get(ClearEvents::class)->call(['type' => ['monolog', 'sentry']]);
+        $result = $tool->call(['since' => $cursor]);
+        $row = $tool->call(['trace_id' => self::traceId('a')])['traces'][0];
+
+        Assert::same(self::ids($result), []);
+        Assert::same([$row['exceptions'], $row['error_logs']], [0, 0]);
+    }
+
+    public function testErrorEventsPushedOutByTheLimitChangeTheCountsNotTheTrace(): void
+    {
+        $trap = new Trap();
+        $trap->get(EventsConfig::class)->maxEvents = 2;
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('a')]));
+        $trap->add(Trap::sentry(['contexts' => ['trace' => ['trace_id' => self::traceId('a')]]]));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        // Caught later than both, so that the limit pushes those out
+        $trap->add(Trap::log('one', 'INFO'));
+        $trap->add(Trap::log('two', 'INFO'));
+        $result = $tool->call(['since' => $cursor]);
+        $row = $tool->call(['trace_id' => self::traceId('a')])['traces'][0];
+
+        Assert::same(self::ids($result), []);
+        Assert::same([$row['exceptions'], $row['error_logs']], [0, 0]);
+    }
+
+    public function testDeletedErrorLogRecordChangesTheTrace(): void
+    {
+        $trap = new Trap();
+        $tool = $trap->get(ListTraces::class);
+        self::receive($trap, self::frame('app', self::span('a', 1)));
+        $log = $trap->add(Trap::log('declined', 'ERROR', ['trace_id' => self::traceId('a')]));
+        $cursor = $tool->call(['limit' => 0])['cursor'];
+
+        $trap->get(DeleteEvent::class)->call(['uuid' => $log->event->uuid]);
+        $result = $tool->call(['since' => $cursor]);
+
+        Assert::same(self::ids($result), [self::traceId('a')]);
+        Assert::same($result['traces'][0]['error_logs'], 0);
     }
 
     public function testTraceSentInCapitalsIsListedAgainOnItsError(): void

@@ -75,7 +75,7 @@ final class ListLogs implements Tool
             . 'for the last 15 minutes) and `search`. '
             . \sprintf(
                 'A call stops checking lines after %s seconds, as a long search may take longer: then `has_more` is '
-                . 'true, and the returned cursor goes on from the first unchecked line.',
+                . 'true, and with `order: oldest` the returned cursor goes on from the first unchecked line.',
                 \round($this->scan->budget, 3),
             );
     }

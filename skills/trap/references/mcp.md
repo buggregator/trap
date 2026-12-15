@@ -150,8 +150,9 @@ Traces are not events: a Sentry transaction and OpenTelemetry spans are both tra
 together, one row per trace, a stream read as `events_list` reads events: its cursor starts with `t.`, `limit: 0`
 gives the cursor of now (20 traces by default, 100 at most), `order: newest` the latest first. A trace changes, and is
 listed again, when a span of it arrives and when its counts change: a Sentry error or an `error`/`fatal` log line of
-it arriving (any source), a Monolog record of it replaced into or out of those levels, an error event of it deleted.
-A Sentry or OTel log line pushed out by the log limit or cleared changes the counts, not the trace.
+it arriving (any source), a Monolog record of it replaced into or out of those levels, an error event of it deleted
+with `event_delete`. A log line or error pushed out by a limit or removed by a clear (`events_clear`, the log limit)
+changes the counts, not the trace.
 
 A row: `trace_id`, in lower case; the root (`transaction_id`, null while no transaction has arrived, the root
 then the earliest span whose parent is missing, its description as `transaction_name`; `transaction_name`, `op`,

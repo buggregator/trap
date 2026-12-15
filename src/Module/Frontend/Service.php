@@ -181,7 +181,7 @@ final class Service
             ($type === null || $event->type === $type)
             && ($project === null || $event->projectKey() === $project)
             && !($keepPinned && $this->eventsStorage->isPinned($event->uuid))
-                and $this->eventsStorage->delete($event->uuid);
+                and $this->eventsStorage->delete($event->uuid, bulk: true);
         }
 
         return new Success();

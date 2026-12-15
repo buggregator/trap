@@ -71,7 +71,7 @@ final class LockEventsTest
                 ++$this->count;
             }
 
-            public function deleted(Record $record): void {}
+            public function deleted(Record $record, bool $bulk = false): void {}
 
             public function cleared(): void {}
         };

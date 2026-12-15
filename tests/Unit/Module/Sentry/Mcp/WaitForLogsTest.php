@@ -153,6 +153,26 @@ final class WaitForLogsTest
         self::assertListed($trap, ['since' => $since, 'count' => 3], $result);
     }
 
+    public function testRecordReplacedInPlaceAtTheTimeoutStaysListed(): void
+    {
+        $trap = new Trap();
+        $since = self::cursor($trap);
+        $fiber = self::wait($trap, ['since' => $since, 'count' => 3, 'timeout' => 0.02]);
+
+        self::record($trap, 'm1', 'starting', 'health');
+        self::log($trap, 'a');
+        $fiber->resume();
+        \usleep(30_000);
+        self::record($trap, 'm2', 'ok', 'health');
+        $fiber->resume();
+        $result = $fiber->getReturn();
+
+        Assert::same(self::ids($result), ['m1', 'a'], 'The record moved past the listed change, and is still there.');
+        Assert::same($result['logs'][0]['body'], 'starting');
+        Assert::same($result['total'], 2);
+        Assert::true($result['timed_out']);
+    }
+
     public function testWithoutSinceOnlyTheLinesAddedAfterTheCallCount(): void
     {
         $trap = new Trap();

@@ -176,7 +176,7 @@ final class ClearEvents implements RenamedTool
                 continue;
             }
 
-            $this->store->delete($uuid);
+            $this->store->delete($uuid, bulk: true);
             ++$removed;
         }
 

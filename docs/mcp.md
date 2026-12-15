@@ -393,8 +393,9 @@ dropped. Clearing the Sentry pages of the web UI drops their traces for the tool
   on from the first unchecked trace.
 - A trace comes in parts, so it changes when a span or a transaction of it arrives, and whenever one of its counts
   changes: a Sentry error of it, or a log line of it of the level `error` or `fatal`, of any source, arriving; a
-  Monolog record of it replaced into or out of those levels; an error event of it deleted. Other log lines change
-  nothing, and a Sentry or OpenTelemetry log line pushed out by the log limit or cleared changes the counts, not the
+  Monolog record of it replaced into or out of those levels; an error event of it deleted with `event_delete`. Other
+  log lines change nothing, and a log line or an error pushed out by a limit or removed by a clear, as a Monolog
+  record or a Sentry error removed by `events_clear` or a Sentry log by the log limit, changes the counts, not the
   trace. A changed trace is listed again, once, and `updated_timestamp` is the time of its latest change: so
   `has_errors: true` with `since` sees a trace whose error came after its spans.
 - A row has the fields of the trace list of the web UI:
@@ -594,8 +595,8 @@ UI drops them for the tool too.
 
 #### Log filter
 
-A line must match all the arguments given. A condition that takes nothing, as an empty string or an empty list,
-fails the call, and so does `regex: true` without `search`.
+A line must match all the arguments given. A condition that takes nothing, as an empty string, an empty list or a
+list with an empty string, as `["sentry", ""]`, fails the call, and so does `regex: true` without `search`.
 
 | Argument     | Matches                                                                                                    |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -610,7 +611,8 @@ fails the call, and so does `regex: true` without `search`.
 | `search`     | Words that must all occur, in the message or in a string or number value of `attributes`, not in a key     |
 | `regex`      | `true` makes `search` a PCRE pattern without delimiters, matched in any case                                |
 
-- `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped.
+- `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped, so
+  one of spaces only fails the call as empty. `trace_id` and `span_id` are matched as sent, spaces and all.
 - A Monolog record has the trace ID of `extra.trace_id` or `context.trace_id`.
 - `search` takes words in any order; case is ignored for Latin letters only; `"quoted text"` is one phrase.
 

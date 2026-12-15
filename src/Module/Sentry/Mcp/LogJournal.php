@@ -82,7 +82,7 @@ final class LogJournal implements StoreListener, TelemetryListener
     }
 
     #[\Override]
-    public function deleted(Record $record): void
+    public function deleted(Record $record, bool $bulk = false): void
     {
         $this->removeRecord($record->event->uuid);
     }

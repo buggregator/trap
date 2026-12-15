@@ -28,12 +28,14 @@ Schemas: [input](../schemas/logs_list.input.json), [output](../schemas/logs_list
 - `source` and `level` take a list, or a comma list for the clients of Server 2.21, in any case. An unknown value
   fails the call.
 - `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped, as
-  Server 2.21 drops them.
+  Server 2.21 drops them, so one of spaces only is empty and fails the call. `trace_id` and `span_id` are matched
+  as sent, spaces and all.
 - `search` looks through the message and the string and number values of `attributes`, not the keys; of a Sentry
   attribute, `{"type": ..., "value": ...}`, only the `value`.
 - `from` and `to` match the time the line was made; a Monolog record has the time it was caught. A line without a
   `timestamp` is left out by either.
-- A condition that takes nothing, as an empty list or an empty string, fails the call, as in
+- A condition that takes nothing, as an empty list, an empty string or a list with one, as `["sentry", ""]`,
+  fails the call, as in
   [the event filter](event_filter.md#conditions-that-take-nothing), and so does `regex: true` without `search`.
 - `trace_id` matches in any case, as every [trace ID](../conventions.md#trace-ids).
 - `limit: 0` takes no other argument, but one at its default; see [Arguments](../conventions.md#arguments).
