@@ -261,7 +261,7 @@ final class McpServer
 
         $this->calledOldNames[$old] = true;
         $this->logger?->warning(
-            'MCP tool `%s` is called by its old name: it is renamed to `%s`, and the old name goes in Trap 2.0.',
+            'MCP tool `%s` is called by its old name: it is renamed to `%s`, and a release may remove the old name.',
             $old,
             $new,
         );

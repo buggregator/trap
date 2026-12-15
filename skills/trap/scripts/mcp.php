@@ -267,7 +267,7 @@ function trap_mcp_main(array $argv): int
         ));
 
         // A wait lasts up to its own timeout, 30 s by default
-        $wait = \in_array($tool, ['events_wait', 'wait_for_events'], true);
+        $wait = \in_array($tool, ['events_wait', 'traces_wait', 'logs_wait', 'wait_for_events'], true);
         $timeout = $wait ? (float) ($arguments['timeout'] ?? 30) + 15 : 30.0;
         $result = trap_mcp_rpc(
             'tools/call',

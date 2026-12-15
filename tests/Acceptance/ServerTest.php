@@ -600,7 +600,7 @@ final class ServerTest
     }
 
     /**
-     * By the names the event tools had before the MCP contract: they stay routes to the renamed tools until 2.0.
+     * By the names the event tools had before the MCP contract: they stay routes to the renamed tools for a while.
      */
     public function testMcpShowsAndDeletesSentryEvent(): void
     {

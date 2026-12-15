@@ -7,7 +7,7 @@ namespace Buggregator\Trap\Module\Mcp;
 /**
  * The name a tool had before the MCP contract renamed it: a route to the same tool that takes the old arguments
  * and returns the old output. `tools/list` leaves it out, so agents see the new name only; code written for the
- * old name goes on working until 2.0.
+ * old name goes on working for a while, as the contract promises nothing longer.
  *
  * @internal
  */

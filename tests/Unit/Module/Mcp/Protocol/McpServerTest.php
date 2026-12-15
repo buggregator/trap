@@ -428,8 +428,8 @@ final class McpServerTest
         $server->request('tools/call', ['name' => 'get_event', 'arguments' => ['id' => 'missing']]);
 
         Assert::same(\explode("\n", \trim(\preg_replace('/\e\[[\d;]*m/', '', $output->fetch()))), [
-            'MCP tool `list_events` is called by its old name: it is renamed to `events_list`, and the old name goes in Trap 2.0.',
-            'MCP tool `get_event` is called by its old name: it is renamed to `event_get`, and the old name goes in Trap 2.0.',
+            'MCP tool `list_events` is called by its old name: it is renamed to `events_list`, and a release may remove the old name.',
+            'MCP tool `get_event` is called by its old name: it is renamed to `event_get`, and a release may remove the old name.',
         ]);
     }
 

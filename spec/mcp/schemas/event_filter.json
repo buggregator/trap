@@ -50,6 +50,7 @@
         },
         "regex": {
             "type": "boolean",
+            "default": false,
             "description": "`true` makes `search` a PCRE pattern without delimiters, matched in any case."
         },
         "where": {

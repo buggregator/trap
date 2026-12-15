@@ -40,6 +40,7 @@ output is no part of the contract and may change with any release; see
 
 ## Outside the contract
 
-Each server keeps tools of its own outside the contract, renamed by [the naming rule](../conventions.md#names)
-all the same: in Trap `profile_*` becomes `profiler_*`, `list_queue_jobs` `queue_jobs`, `list_feedback`
-`sentry_feedback`, `list_crons` `crons_list`; the `xdebug_*` tools keep their names.
+Each server keeps tools of its own outside the contract, to be renamed by [the naming rule](../conventions.md#names)
+all the same: in Trap `profile_*` is to become `profiler_*`, `list_queue_jobs` `queue_jobs`, `list_feedback`
+`sentry_feedback`, `list_crons` `crons_list`, and the `profile_*` tools are to take `uuid` for `id`; the `xdebug_*`
+tools keep their names. Trap has not renamed them yet.

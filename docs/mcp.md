@@ -922,7 +922,7 @@ The agent remembers where the buffer is, runs the code, and reads what the code 
 ### Renamed tools
 
 The event and trace tools took the names of the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator
-Server. The old names still work until Trap 2.0, which removes them:
+Server. The old names still answer for a while, unlisted, and a release may change or remove them:
 
 | Old name          | New name       | Arguments of the new one                                        |
 | ----------------- | -------------- | --------------------------------------------------------------- |
