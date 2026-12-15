@@ -531,6 +531,7 @@ UI drops them for the tool too.
 | Tool        | Arguments                                                     | Result                                                                                                                                                                                         |
 | ----------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `logs_list` | `since` (cursor), [log filter](#log-filter), `order`, `limit` | `logs`: `source`, `id`, `level`, `level_name`, `body`, `channel`, `service_name`, `trace_id`, `span_id`, `timestamp`, `project`, `attributes` each; `total`; `cursor` to pass next; `has_more` |
+| `logs_wait` | `since` (cursor), [log filter](#log-filter), `count`, `timeout` | As `logs_list`, and `timed_out`; see [Waiting for log lines](#waiting-for-log-lines) |
 
 - `logs_list` reads a stream as `events_list` does: it returns the lines added after `since`, the first added
   first, at most `limit` of them (50 by default, 200 at most), and a `cursor` starting with `l.`. One cursor covers
@@ -582,6 +583,24 @@ fails the call, and so does `regex: true` without `search`.
 - `channel` and `service` match the whole value as sent; the spaces at either end of the argument are dropped.
 - A Monolog record has the trace ID of `extra.trace_id` or `context.trace_id`.
 - `search` takes words in any order; case is ignored for Latin letters only; `"quoted text"` is one phrase.
+
+#### Waiting for log lines
+
+`logs_wait` waits until the lines added after `since` that match the [log filter](#log-filter) number `count` (1 by
+default, 200 at most), or until `timeout` seconds pass (30 by default, 50 at most), and returns what `logs_list`
+with the same `since` and filter, `order: oldest` and `limit: count` returns then, with `timed_out`. The start, the
+changes while waiting and the limits are those of [`events_wait`](#waiting-for-events): without `since` only the
+lines added after the call starts count, and it fails in a JSON-RPC batch.
+
+- A line of any source counts: a Monolog record, a Sentry or an OpenTelemetry log.
+- A Monolog record updated in place by its replace key counts once, at its latest change.
+- A line gone before the wait returns, a record whose event is deleted or a log pushed out by the limit, is not
+  listed and does not count.
+
+```text
+logs_list  {"limit": 0}                                                         → cursor, before the code runs
+logs_wait  {"since": cursor, "trace_id": id, "level": ["error", "fatal"]}      → the errors of one request as they come
+```
 
 ### User feedback
 

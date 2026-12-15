@@ -145,6 +145,14 @@ final class LogJournal implements StoreListener, TelemetryListener
     }
 
     /**
+     * Whether the Monolog event of the UUID is still in the stream, changed or not.
+     */
+    public function hasRecord(string $uuid): bool
+    {
+        return isset($this->records[$uuid]);
+    }
+
+    /**
      * @param non-empty-string $uuid
      */
     private function addRecord(string $uuid): void

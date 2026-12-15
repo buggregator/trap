@@ -222,6 +222,7 @@ final class McpServerTest
     #[DataSet(['list_queue_jobs', ['queues' => 'emails']], 'list_queue_jobs')]
     #[DataSet(['list_crons', ['slugs' => 'abc']], 'list_crons')]
     #[DataSet(['logs_list', ['window' => '1h']], 'logs_list')]
+    #[DataSet(['logs_wait', ['offset' => 1]], 'logs_wait')]
     #[DataSet(['xdebug_trace_summary', ['id' => 'abc']], 'xdebug_trace_summary')]
     #[DataSet(['xdebug_trace_calls', ['uuid' => 'abc', 'q' => 'fib']], 'xdebug_trace_calls')]
     #[DataSet(['xdebug_trace_call', ['uuid' => 'abc', 'ofset' => 1]], 'xdebug_trace_call')]

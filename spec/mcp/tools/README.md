@@ -29,7 +29,6 @@ the old name.
 
 The specs are ahead of Trap's code in these:
 
-- `logs_wait` is missing.
 - `event_get` has no `format: payload` and no assets.
 
 ## Old routes

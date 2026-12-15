@@ -26,6 +26,7 @@ use Buggregator\Trap\Module\Sentry\Mcp\ListFeedback;
 use Buggregator\Trap\Module\Sentry\Mcp\ListLogs;
 use Buggregator\Trap\Module\Sentry\Mcp\ListQueueJobs;
 use Buggregator\Trap\Module\Sentry\Mcp\SentryView;
+use Buggregator\Trap\Module\Sentry\Mcp\WaitForLogs;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
@@ -84,7 +85,7 @@ final class Module implements
     #[\Override]
     public function mcpTools(): array
     {
-        return [ListFeedback::class, ListQueueJobs::class, ListCrons::class, ListLogs::class];
+        return [ListFeedback::class, ListQueueJobs::class, ListCrons::class, ListLogs::class, WaitForLogs::class];
     }
 
     #[\Override]

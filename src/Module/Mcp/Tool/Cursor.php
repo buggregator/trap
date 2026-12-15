@@ -22,7 +22,7 @@ final class Cursor
     private const STREAMS = [
         self::EVENTS => 'the events, of `events_list`, `events_wait` or `events_clear`',
         self::TRACES => 'the traces, of `traces_list` or `traces_wait`',
-        self::LOGS => 'the log lines, of `logs_list`',
+        self::LOGS => 'the log lines, of `logs_list` or `logs_wait`',
     ];
 
     /**

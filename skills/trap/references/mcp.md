@@ -52,6 +52,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `traces_wait`     | Waits until `count` traces (1) match the `traces_list` filter, up to `timeout` seconds (30, max 50)   |
 | `trace_get`       | One trace: text with its span tree under its findings, or `format: spans` as an object                |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs added after `since`, one stream, see [Logs](#logs)         |
+| `logs_wait`       | Waits until `count` lines (1, at most 200) match the `logs_list` filter, up to `timeout` seconds      |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
 | `list_feedback`   | Sentry user feedback, newest first; by `project` or `event_id` of the error it is about               |
 | `list_crons`      | Cron jobs of Sentry Crons check-ins and ping URLs with their newest runs, see [Cron jobs](#cron-jobs) |
@@ -216,6 +217,12 @@ for the cursor of now). `order: newest` gives the latest lines by `timestamp`, t
 still skips to now, so page back with `order: oldest` or `to`. A late OTel batch with older times still comes after
 the cursor. A Monolog record replaced by its replace key is listed again with the same `id`; a deleted one is gone.
 `total` counts every matching line, whatever `since` and `limit`.
+
+Wait for lines with `logs_wait` (`since`, the filter of `logs_list`, `count` up to 200, `timeout` 30, at most 50)
+rather than polling; it returns what `logs_list` would, with `timed_out`. Take the cursor before the code runs:
+`logs_list {"limit": 0}`, then `logs_wait {"since": cursor, "trace_id": id, "level": ["error", "fatal"]}` gives the
+errors of one request as they come. A replaced Monolog record counts once, at its latest change; a line deleted or
+pushed out before the wait returns does not count.
 
 A line holds `source` (`monolog`, `sentry`, `otel`), `level` of one vocabulary (`trace`, `debug`, `info`, `warn`,
 `error`, `fatal`: Monolog's `WARNING` is `warn`, `NOTICE` `info`, `CRITICAL` and above `fatal`), `level_name` as
