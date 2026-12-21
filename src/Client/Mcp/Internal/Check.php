@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client\Mcp\Internal;
+
+/**
+ * The checks of the query builders: a condition that takes nothing fails the call on the server, so it fails at
+ * the line that made it instead.
+ *
+ * @see spec/mcp/conventions.md#arguments
+ *
+ * @internal
+ */
+final class Check
+{
+    /**
+     * @param list<string> $values
+     *
+     * @return non-empty-list<non-empty-string>
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function strings(array $values, string $name): array
+    {
+        $values === [] and throw new \InvalidArgumentException("`{$name}` takes one value at least.");
+        $checked = [];
+        foreach ($values as $value) {
+            $checked[] = self::string($value, $name);
+        }
+
+        return $checked;
+    }
+
+    /**
+     * @return non-empty-string
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function string(string $value, string $name): string
+    {
+        $value === '' and throw new \InvalidArgumentException("`{$name}` must not be empty.");
+
+        return $value;
+    }
+
+    /**
+     * A field condition: a string, where `*` stands for any characters, or a number; or a non-empty list of them.
+     *
+     * @param array<array-key, mixed> $fields
+     *
+     * @return array<non-empty-string, string|int|float|non-empty-list<string|int|float>>
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function where(array $fields): array
+    {
+        $fields === [] and throw new \InvalidArgumentException('`where` takes one field at least.');
+        $checked = [];
+        /** @var mixed $value */
+        foreach ($fields as $field => $value) {
+            \is_string($field) && $field !== '' or throw new \InvalidArgumentException(
+                '`where` takes a map of field names to values.',
+            );
+            if (\is_array($value)) {
+                $value === [] || !\array_is_list($value) and throw new \InvalidArgumentException(
+                    "`where` takes a non-empty list of values for `{$field}`.",
+                );
+                $list = [];
+                /** @var mixed $item */
+                foreach ($value as $item) {
+                    $list[] = self::value($item, $field);
+                }
+                $checked[$field] = $list;
+                continue;
+            }
+
+            $checked[$field] = self::value($value, $field);
+        }
+
+        return $checked;
+    }
+
+    /**
+     * @throws \InvalidArgumentException
+     */
+    public static function range(int $value, int $min, int $max, string $name): int
+    {
+        $value >= $min && $value <= $max or throw new \InvalidArgumentException(
+            "`{$name}` takes {$min} to {$max}, got {$value}.",
+        );
+
+        return $value;
+    }
+
+    /**
+     * @throws \InvalidArgumentException
+     */
+    private static function value(mixed $value, string $field): string|int|float
+    {
+        \is_string($value) || \is_int($value) || \is_float($value) && \is_finite($value)
+            or throw new \InvalidArgumentException(\sprintf(
+                '`where` takes a string or a number for `%s`, got %s.',
+                $field,
+                \get_debug_type($value),
+            ));
+
+        return $value;
+    }
+}

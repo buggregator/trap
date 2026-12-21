@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client;
 
+use Buggregator\Trap\Client\Mcp\Event;
+use Buggregator\Trap\Client\Mcp\EventQuery;
 use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
 use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
 use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
@@ -175,6 +177,42 @@ final class Mcp
             $this->cursorOfNow('traces_list'),
             $this->cursorOfNow('logs_list'),
         );
+    }
+
+    /**
+     * A query of events, of all of them until filtered.
+     */
+    public function events(): EventQuery
+    {
+        return new EventQuery($this);
+    }
+
+    /**
+     * Reads one event by its UUID. The event has no {@see Event::$text}: {@see Event::read()} gives it.
+     *
+     * @throws NotFound No event of the UUID: deleted, pushed out by newer ones, or mistyped.
+     * @throws McpException
+     */
+    public function event(string $uuid): Event
+    {
+        $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
+
+        // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
+        return Event::fromArray($this->callStructured('event_get', ['uuid' => $uuid, 'format' => 'payload']), $this);
+    }
+
+    /**
+     * Reads one event by its UUID, or null when there is none.
+     *
+     * @throws McpException
+     */
+    public function findEvent(string $uuid): ?Event
+    {
+        try {
+            return $this->event($uuid);
+        } catch (NotFound) {
+            return null;
+        }
     }
 
     /**

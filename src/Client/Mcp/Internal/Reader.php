@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client\Mcp\Internal;
+
+use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
+use Buggregator\Trap\Client\Mcp\Exception\McpException;
+use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
+use Buggregator\Trap\Client\Mcp\Exception\ScanIncomplete;
+use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
+use Buggregator\Trap\Client\Mcp\Page;
+use Buggregator\Trap\Client\Mcp\WaitResult;
+
+/**
+ * The terminal methods every stream shares: pages, the whole stream, the first item, the cursor of now and waits.
+ *
+ * The arguments it takes are the query's own, with durations already fixed as timestamps; it adds `since`, `limit`,
+ * `order`, `count` and `timeout` as each call needs them.
+ *
+ * @see spec/mcp/conventions.md#reading-a-stream
+ *
+ * @template T of object
+ *
+ * @internal
+ */
+final class Reader
+{
+    /** The most items {@see WaitTimeout::describe()} lists. */
+    private const DESCRIBE_LIMIT = 50;
+
+    /**
+     * @param Stream<T> $stream
+     */
+    public function __construct(
+        private readonly Mcp $client,
+        private readonly Stream $stream,
+    ) {}
+
+    /**
+     * @param array<non-empty-string, mixed> $arguments
+     *
+     * @return Page<T>
+     *
+     * @throws McpException
+     */
+    public function page(array $arguments): Page
+    {
+        return $this->list($arguments);
+    }
+
+    /**
+     * Pages in oldest order until no matching item is left. An item changed while paging is listed again; it keeps
+     * the place of its first version, with the data of its latest.
+     *
+     * @param array<non-empty-string, mixed> $arguments
+     *
+     * @return list<T>
+     *
+     * @throws McpException
+     */
+    public function all(array $arguments): array
+    {
+        $items = [];
+        do {
+            $page = $this->list($arguments);
+            foreach ($page->items as $item) {
+                $items[($this->stream->key)($item)] = $item;
+            }
+            $arguments['since'] = $page->cursor;
+        } while ($page->hasMore);
+
+        return \array_values($items);
+    }
+
+    /**
+     * The first match, going on through the empty pages a server's time limit cuts.
+     *
+     * In newest order the returned cursor stays at the latest change and would skip the items left out, so the same
+     * call repeats, with the query's own `since`, until the client's timeout runs out.
+     *
+     * @param array<non-empty-string, mixed> $arguments
+     *
+     * @return T|null
+     *
+     * @throws ScanIncomplete
+     * @throws McpException
+     */
+    public function first(array $arguments, bool $newest): ?object
+    {
+        $arguments['limit'] = 1;
+        $deadline = \microtime(true) + $this->client->timeout();
+        while (true) {
+            $page = $this->list($arguments);
+            if ($page->items !== []) {
+                return $page->items[0];
+            }
+            if (!$page->hasMore) {
+                return null;
+            }
+
+            if ($newest) {
+                \microtime(true) < $deadline or throw new ScanIncomplete(
+                    "`{$this->stream->list}` in newest order got only pages cut by the server's time limit within "
+                    . "{$this->client->timeout()} s: a match may be left unchecked. Narrow the filter, or take a "
+                    . 'client with a longer timeout.',
+                    $this->stream->list,
+                    $arguments,
+                );
+                continue;
+            }
+
+            $arguments['since'] = $page->cursor;
+        }
+    }
+
+    /**
+     * The cursor of now: `limit: 0` and nothing else.
+     *
+     * @return non-empty-string
+     *
+     * @throws McpException
+     */
+    public function mark(): string
+    {
+        return $this->list(['limit' => 0])->cursor;
+    }
+
+    /**
+     * One wait call.
+     *
+     * @param array<non-empty-string, mixed> $arguments With `since`.
+     * @param float $timeout Seconds, 0 to 50.
+     *
+     * @return WaitResult<T>
+     *
+     * @throws McpException
+     */
+    public function wait(array $arguments, int $count, float $timeout): WaitResult
+    {
+        $answer = $this->client->callStructured(
+            $this->stream->wait,
+            $arguments + ['count' => $count, 'timeout' => $timeout],
+            $timeout + Limits::SCAN,
+        );
+        [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+
+        return new WaitResult($items, $cursor, $hasMore, Data::bool($answer, 'timed_out', "the result of `{$this->stream->wait}`"));
+    }
+
+    /**
+     * Waits until `$count` distinct items passed `$until`, in calls that each wait for the items still missing.
+     *
+     * Every new version of an item goes through `$until` again: passing, it takes the place of the older version
+     * among the matched items; failing, the item moves to the rejected ones. At the deadline, an answer with
+     * `has_more` gets one more call with `timeout: 0`, as matching items may be in the store unread.
+     *
+     * @param array<non-empty-string, mixed> $arguments The filter, without `since`.
+     * @param non-empty-string $since
+     * @param positive-int $count
+     * @param float $timeout Seconds; a soft deadline for the whole wait.
+     * @param (\Closure(T): bool)|null $until
+     * @param string $filter The filter as the message of a timeout names it.
+     *
+     * @return list<T>
+     *
+     * @throws WaitTimeout
+     * @throws McpException
+     */
+    public function waitFor(
+        array $arguments,
+        string $since,
+        int $count,
+        float $timeout,
+        ?\Closure $until,
+        string $filter,
+    ): array {
+        $deadline = \microtime(true) + $timeout;
+        /** @var array<string, T> $matched */
+        $matched = [];
+        /** @var array<string, T> $rejected */
+        $rejected = [];
+        $cursor = $since;
+        $followUp = false;
+        while (true) {
+            $wait = $followUp ? 0.0 : \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
+            $arguments['since'] = $cursor;
+            try {
+                $answer = $this->client->callStructured(
+                    $this->stream->wait,
+                    $arguments + ['count' => \min($count - \count($matched), $this->stream->maxCount), 'timeout' => $wait],
+                    $wait + Limits::SCAN,
+                );
+            } catch (ConnectionFailed $e) {
+                $e->timedOut or throw $e;
+                throw $this->timeout($timeout, $count, $since, $filter, $matched, $rejected, $e);
+            }
+
+            [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+            foreach ($items as $item) {
+                $key = ($this->stream->key)($item);
+                if ($until === null || $until($item)) {
+                    unset($rejected[$key]);
+                    $matched[$key] = $item;
+                } else {
+                    unset($matched[$key]);
+                    $rejected[$key] = $item;
+                }
+            }
+
+            if (\count($matched) >= $count) {
+                return \array_values($matched);
+            }
+
+            if (\microtime(true) >= $deadline) {
+                if ($hasMore && !$followUp) {
+                    $followUp = true;
+                    continue;
+                }
+
+                throw $this->timeout($timeout, $count, $since, $filter, $matched, $rejected);
+            }
+        }
+    }
+
+    private static function seconds(float $seconds): string
+    {
+        return \rtrim(\rtrim(\number_format($seconds, 3, '.', ''), '0'), '.');
+    }
+
+    /**
+     * @param array<non-empty-string, mixed> $arguments
+     *
+     * @return Page<T>
+     *
+     * @throws McpException
+     */
+    private function list(array $arguments): Page
+    {
+        $answer = $this->client->callStructured($this->stream->list, $arguments, Limits::SCAN);
+
+        return new Page(...$this->read($answer, $this->stream->list));
+    }
+
+    /**
+     * @param array<array-key, mixed> $answer
+     *
+     * @return array{list<T>, non-empty-string, bool}
+     *
+     * @throws McpException
+     */
+    private function read(array $answer, string $tool): array
+    {
+        $where = "the result of `{$tool}`";
+        $cursor = Data::string($answer, 'cursor', $where);
+        $cursor === '' and throw new ProtocolError("`{$tool}` returned an empty cursor.");
+
+        return [
+            ($this->stream->models)(Data::objects($answer, $this->stream->items, $where)),
+            $cursor,
+            Data::bool($answer, 'has_more', $where),
+        ];
+    }
+
+    /**
+     * @param array<string, T> $matched
+     * @param array<string, T> $rejected
+     *
+     * @return WaitTimeout<T>
+     */
+    private function timeout(
+        float $timeout,
+        int $count,
+        string $since,
+        string $filter,
+        array $matched,
+        array $rejected,
+        ?\Throwable $previous = null,
+    ): WaitTimeout {
+        $message = \sprintf(
+            'Waited %s s for %d %s matching %s since the cursor %s: %d matched',
+            self::seconds($timeout),
+            $count,
+            $this->stream->noun,
+            $filter,
+            $since,
+            \count($matched),
+        );
+        $message .= $rejected === [] ? '.' : \sprintf(', %d turned down by `until`.', \count($rejected));
+        $previous === null or $message .= ' The last call got no answer in time: ' . $previous->getMessage();
+        $message .= $this->lines('Matched', $matched) . $this->lines('Turned down by `until`', $rejected);
+
+        return new WaitTimeout(
+            $message,
+            $timeout,
+            \array_values($matched),
+            \array_values($rejected),
+            fn(): string => $this->describe($since),
+            $previous,
+        );
+    }
+
+    /**
+     * One page of the whole stream since the mark, without the filter.
+     */
+    private function describe(string $since): string
+    {
+        try {
+            $answer = $this->client->callStructured(
+                $this->stream->list,
+                ['since' => $since, 'limit' => self::DESCRIBE_LIMIT],
+                Limits::SCAN,
+            );
+            [$items, , $hasMore] = $this->read($answer, $this->stream->list);
+        } catch (McpException $e) {
+            return "Reading the {$this->stream->noun} since the mark failed: {$e->getMessage()}";
+        }
+
+        if ($items === []) {
+            return "No {$this->stream->noun} came since the mark" . ($hasMore ? ' within the time limit of the server.' : '.');
+        }
+
+        return \sprintf(
+            'Since the mark came%s %d %s, matching or not:%s',
+            $hasMore ? ' more than' : '',
+            \count($items),
+            $this->stream->noun,
+            $this->lines('', $items),
+        );
+    }
+
+    /**
+     * @param array<array-key, T> $items
+     */
+    private function lines(string $title, array $items): string
+    {
+        if ($items === []) {
+            return '';
+        }
+
+        $text = $title === '' ? '' : "\n{$title}:";
+        foreach ($items as $item) {
+            $text .= "\n  - " . \str_replace(["\r", "\n"], ' ', ($this->stream->line)($item));
+        }
+
+        return $text;
+    }
+}
