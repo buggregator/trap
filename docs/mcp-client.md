@@ -98,9 +98,9 @@ $events = $mcp->events()->since($mark)->type('smtp')->where(['to' => 'ann@exampl
 `waitFor()` returns once the events came, without polling: each call waits on the server until something changes.
 It returns a list of `Event`, and throws `WaitTimeout` when the time runs out.
 
-| Argument   | Default             | Meaning                                                             |
-| ---------- | ------------------- | ------------------------------------------------------------------- |
-| `$count`   | `1`                 | The number of distinct events to wait for                           |
+| Argument   | Default             | Meaning                                                              |
+| ---------- | ------------------- | -------------------------------------------------------------------- |
+| `$count`   | `1`                 | The number of distinct events to wait for                            |
 | `$timeout` | the client's, `5.0` | Seconds; `0` reads what has already arrived; above 50, several calls |
 | `$until`   | none                | `fn(Event $e): bool`: turns down the events it returns `false` for   |
 
@@ -161,14 +161,14 @@ $errors = $mcp->events()->since($mark)->type('monolog', 'sentry');
 $payments = $errors->where(['channel' => 'payments']);
 ```
 
-| Method                       | Matches                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------- |
-| `type(...$types)`            | Events of any of these types: `var-dump`, `smtp`, `monolog`, `sentry`, `http-dump`... |
-| `project(...$projects)`      | Events of any of these projects; `default` for those sent without one                 |
-| `where($fields)`             | Events whose [fields](mcp.md#filters) match all of these; `*` stands for any characters |
-| `search($words)`             | Events whose summary or text holds all the words, in any order and case                |
-| `match($pattern)`            | Events whose summary or text matches the PCRE pattern, without delimiters, in any case |
-| `from($time)`, `to($time)`   | Events caught from or until the time                                                   |
+| Method                     | Matches                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `type(...$types)`          | Events of any of these types: `var-dump`, `smtp`, `monolog`, `sentry`, `http-dump`...   |
+| `project(...$projects)`    | Events of any of these projects; `default` for those sent without one                   |
+| `where($fields)`           | Events whose [fields](mcp.md#filters) match all of these; `*` stands for any characters |
+| `search($words)`           | Events whose summary or text holds all the words, in any order and case                 |
+| `match($pattern)`          | Events whose summary or text matches the PCRE pattern, without delimiters, in any case  |
+| `from($time)`, `to($time)` | Events caught from or until the time                                                    |
 
 - A time is a timestamp, a `DateTimeInterface`, ISO 8601 (UTC without an offset) or a duration back from now:
   `30s`, `5m`, `2h`, `1d`, `1w`. A duration counts back from the start of the method that calls the server, and
@@ -182,23 +182,23 @@ $payments = $errors->where(['channel' => 'payments']);
 
 The other methods shape the answer:
 
-| Method                 | Does                                                                |
-| ---------------------- | ------------------------------------------------------------------- |
-| `newest()`             | The latest events first; the default is the oldest first            |
+| Method                 | Does                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `newest()`             | The latest events first; the default is the oldest first                       |
 | `withText($maxLength)` | Adds the text of each event, cut at 100 to 50 000 characters, 2 000 by default |
-| `limit($limit)`        | The most events of a page: 1 to 200, 50 by default                  |
+| `limit($limit)`        | The most events of a page: 1 to 200, 50 by default                             |
 
 Then a terminal method calls the server:
 
-| Method      | Returns                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| `page()`    | `Page`: `items`, `cursor`, `hasMore`: one call                                                  |
-| `all()`     | Every matching event, oldest first, each once at its latest version                            |
-| `first()`   | The first matching event, the latest with `newest()`, or `null`                                 |
-| `mark()`    | The cursor of now, a string                                                                    |
-| `wait()`    | `WaitResult`: one wait call                                                                    |
-| `waitFor()` | A list of `Event`; see [Waiting for events](#waiting-for-events)                               |
-| `clear()`   | `ClearResult`; see [Clearing events](#clearing-events)                                         |
+| Method      | Returns                                                             |
+| ----------- | ------------------------------------------------------------------- |
+| `page()`    | `Page`: `items`, `cursor`, `hasMore`: one call                      |
+| `all()`     | Every matching event, oldest first, each once at its latest version |
+| `first()`   | The first matching event, the latest with `newest()`, or `null`     |
+| `mark()`    | The cursor of now, a string                                         |
+| `wait()`    | `WaitResult`: one wait call                                         |
+| `waitFor()` | A list of `Event`; see [Waiting for events](#waiting-for-events)    |
+| `clear()`   | `ClearResult`; see [Clearing events](#clearing-events)              |
 
 A terminal method refuses with `LogicException` what it can't send: `all()` takes no `newest()` (its `limit()` is
 the page size), `first()` no `limit()`, `wait()` and `waitFor()` neither `newest()` nor `limit()`, and `clear()` no
@@ -259,19 +259,19 @@ $slow = $mcp->withTimeout(30.0);    // another client for some calls; $mcp keeps
 
 Every exception of the server or the connection implements `Buggregator\Trap\Client\Mcp\Exception\McpException`.
 
-| Exception              | When                                                                                     |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| `ConnectionFailed`     | No connection, no answer in time, or an HTTP status the call can't go on with            |
-| `AuthenticationFailed` | `401`: the token is missing or wrong; extends `ConnectionFailed`                          |
-| `ProtocolError`        | An answer that is no MCP answer                                                           |
-| `UnsupportedServer`    | A server without the MCP contract `1`, as a Trap older than the client                   |
-| `CallFailed`           | Trap refused or failed a call: `method`, `target` (the tool), `arguments`, `kind`         |
-| `InvalidArgument`      | An argument Trap refused; extends `CallFailed`                                            |
+| Exception              | When                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `ConnectionFailed`     | No connection, no answer in time, or an HTTP status the call can't go on with                |
+| `AuthenticationFailed` | `401`: the token is missing or wrong; extends `ConnectionFailed`                             |
+| `ProtocolError`        | An answer that is no MCP answer                                                              |
+| `UnsupportedServer`    | A server without the MCP contract `1`, as a Trap older than the client                       |
+| `CallFailed`           | Trap refused or failed a call: `method`, `target` (the tool), `arguments`, `kind`            |
+| `InvalidArgument`      | An argument Trap refused; extends `CallFailed`                                               |
 | `NotFound`             | No event of the UUID: deleted, pushed out by newer events, or mistyped; extends `CallFailed` |
-| `UnsupportedTool`      | Trap has no such tool; extends `CallFailed`                                               |
-| `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`            |
-| `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`   |
-| `WaitTimeout`          | `waitFor()` ran out of time                                                              |
+| `UnsupportedTool`      | Trap has no such tool; extends `CallFailed`                                                  |
+| `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
+| `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
+| `WaitTimeout`          | `waitFor()` ran out of time                                                                  |
 
 A mistake in the calling code, as an empty filter, is an `InvalidArgumentException` or a `LogicException`.
 
