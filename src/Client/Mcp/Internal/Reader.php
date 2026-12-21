@@ -154,9 +154,10 @@ final class Reader
      * Every new version of an item goes through `$until` again: passing, it takes the place of the older version
      * among the matched items; failing, the item moves to the rejected ones.
      *
-     * Past the deadline, the calls go on with `timeout: 0` while an answer brings items and `has_more`: the stored
-     * matches are read, not waited for. An answer of no items with `has_more`, a check the server's time limit cut,
-     * gets one more call, so the overrun stays bounded.
+     * Past the deadline, the calls go on with `timeout: 0` and the largest `count` while an answer brings items and
+     * `has_more`: the stored matches are read, not waited for. An answer of no items with `has_more`, a check the
+     * server's time limit cut, gets one more call. The overrun is at most the call in flight at the deadline plus
+     * the client's timeout of reading on.
      *
      * @param array<non-empty-string, mixed> $arguments The filter, without `since`.
      * @param non-empty-string $since
@@ -187,11 +188,13 @@ final class Reader
         $followUp = false;
         while (true) {
             $wait = \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
+            // Before the deadline a call waits for the items still missing; past it, it reads as many as it may
+            $missing = $wait > 0.0 ? $count - \count($matched) : $this->stream->maxCount;
             $arguments['since'] = $cursor;
             try {
                 $answer = $this->client->structured(
                     $this->stream->wait,
-                    $arguments + ['count' => \min($count - \count($matched), $this->stream->maxCount), 'timeout' => $wait],
+                    $arguments + ['count' => \min($missing, $this->stream->maxCount), 'timeout' => $wait],
                     $wait + Limits::SCAN,
                 );
             } catch (ConnectionFailed $e) {
@@ -212,13 +215,16 @@ final class Reader
             }
 
             if (\count($matched) >= $count) {
-                return \array_values($matched);
+                return \array_slice(\array_values($matched), 0, $count);
             }
 
-            if (\microtime(true) >= $deadline) {
+            $now = \microtime(true);
+            if ($now >= $deadline) {
                 // Items with `has_more`: the count cut the answer, and the rest is stored, read without waiting.
                 // No items with `has_more`: the time limit cut the check, which one more call goes on with.
-                if ($hasMore && ($items !== [] || !$followUp)) {
+                // A producer faster than the calls would keep them going: the client's timeout bounds the read-on.
+                $items === [] or $followUp = false;
+                if ($hasMore && ($items !== [] || !$followUp) && $now < $deadline + $this->client->timeout) {
                     $items === [] and $followUp = true;
                     continue;
                 }

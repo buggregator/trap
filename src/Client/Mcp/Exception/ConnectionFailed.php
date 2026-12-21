@@ -32,9 +32,9 @@ class ConnectionFailed extends \RuntimeException implements McpException
     }
 
     /**
-     * Whether retrying later may help: the connection was refused, reset or timed out, or a proxy answered `502`,
-     * `503` or `504` for a server that is still starting. A host name that does not resolve or a TLS failure is
-     * not.
+     * Whether retrying later may help: the connection was refused, reset or timed out, the host or network was
+     * unreachable, a name lookup failed for now, or a proxy answered `502`, `503` or `504` for a server that is
+     * still starting. A host name that is not known or a TLS failure is not.
      */
     public function isUnreachable(): bool
     {

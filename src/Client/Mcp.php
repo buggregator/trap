@@ -77,13 +77,13 @@ final class Mcp
     /**
      * Runs the handshake each time, so after Trap stops or restarts it tells; a caller polls it while Trap starts.
      *
-     * @return bool False only while the server can't be reached: the connection is refused, reset or timed out, no
-     *         answer comes within the timeout, or a proxy in front of a server still starting answers `502`, `503`
-     *         or `504`.
+     * @return bool False only while the server can't be reached: the connection is refused, reset or timed out, the
+     *         host or network is unreachable, a name lookup fails for now, no answer comes within the timeout, or a
+     *         proxy in front of a server still starting answers `502`, `503` or `504`.
      *
      * @throws AuthenticationFailed The server asks for another token.
      * @throws ConnectionFailed Retrying can't help: another status than `200`, as `404` of Trap without `--mcp`; a
-     *         host name that does not resolve; a TLS failure.
+     *         host name that is not known; a TLS failure.
      * @throws ProtocolError The answer is no JSON-RPC response, as a web page on a wrong path.
      * @throws UnsupportedServer The server implements no contract version or protocol version the client reads.
      */

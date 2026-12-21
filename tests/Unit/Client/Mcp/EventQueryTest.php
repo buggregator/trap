@@ -50,6 +50,13 @@ final class EventQueryTest
         yield 'search of quotes' => [static fn(EventQuery $q) => $q->search('""')];
         yield 'search of a quoted space' => [static fn(EventQuery $q) => $q->search('" "')];
         yield 'search of a no-break space' => [static fn(EventQuery $q) => $q->search("\u{A0}")];
+        yield 'search not in UTF-8' => [static fn(EventQuery $q) => $q->search("caf\xE9")];
+        yield 'pattern not in UTF-8' => [static fn(EventQuery $q) => $q->match("caf\xE9")];
+        yield 'type not in UTF-8' => [static fn(EventQuery $q) => $q->type("\xFF")];
+        yield 'where value not in UTF-8' => [static fn(EventQuery $q) => $q->where(['a' => "\xFF"])];
+        yield 'where list value not in UTF-8' => [static fn(EventQuery $q) => $q->where(['a' => ['x', "\xFF"]])];
+        yield 'where field not in UTF-8' => [static fn(EventQuery $q) => $q->where(["\xFF" => 'x'])];
+        yield 'time not in UTF-8' => [static fn(EventQuery $q) => $q->to("2026-12-07\xFF")];
         yield 'empty pattern' => [static fn(EventQuery $q) => $q->match('')];
         yield 'upper-case unit' => [static fn(EventQuery $q) => $q->from('5M')];
         yield 'over 100 years' => [static fn(EventQuery $q) => $q->from('6000w')];
@@ -405,7 +412,45 @@ final class EventQueryTest
         $events = $mcp->events()->since('e.1:0')->waitFor(count: 120, timeout: 0);
 
         Assert::count($events, 120);
-        Assert::same(\array_column($this->transport->toolCalls(), 'count'), [50, 50, 20]);
+        Assert::same(\array_column($this->transport->toolCalls(), 'count'), [50, 50, 50]);
+    }
+
+    public function waitForPastTheDeadlineStopsReadingOnAfterTheClientsTimeout(): void
+    {
+        $this->transport = new FakeTransport(...FakeTransport::handshake());
+        for ($i = 1; $i <= 1000; ++$i) {
+            $this->transport->push(static function (Request $request) use ($i): Response {
+                \usleep(5_000);
+                return self::waited([self::event("u{$i}")], "e.1:{$i}", hasMore: true)($request);
+            });
+        }
+        $mcp = Mcp::create(timeout: 0.2, transport: $this->transport);
+        $start = \microtime(true);
+
+        try {
+            $mcp->events()->since('e.1:0')->waitFor(timeout: 0, until: static fn(Event $e): bool => false);
+            Assert::fail('No timeout.');
+        } catch (WaitTimeout $e) {
+            Assert::float(\microtime(true) - $start)->lessThan(1.0);
+            Assert::true(\count($e->rejected) > 1);
+            Assert::same(\array_unique(\array_column($this->transport->toolCalls(), 'count')), [50]);
+            Assert::true($this->transport->left() > 0);
+        }
+    }
+
+    public function waitForPastTheDeadlineGoesOnAfterAnotherCutCheckOnceItemsCame(): void
+    {
+        $mcp = $this->client(
+            self::waited([], 'e.1:1', hasMore: true),
+            self::waited([self::event('a')], 'e.1:2', hasMore: true),
+            self::waited([], 'e.1:3', hasMore: true),
+            self::waited([self::event('c')], 'e.1:4'),
+        );
+
+        $events = $mcp->events()->since('e.1:0')->waitFor(timeout: 0, until: static fn(Event $e): bool => $e->uuid === 'c');
+
+        Assert::same($events[0]->uuid, 'c');
+        Assert::count($this->transport->toolCalls(), 4);
     }
 
     public function waitForChecksEveryVersionWithUntil(): void

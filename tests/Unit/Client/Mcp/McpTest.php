@@ -281,6 +281,19 @@ final class McpTest
         $mcp->isReady();
     }
 
+    public function errorWithoutIdIsProtocolError(): never
+    {
+        $mcp = Mcp::create(transport: new FakeTransport(new Response(
+            200,
+            ['Content-Type' => 'text/event-stream'],
+            '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}',
+        )));
+
+        Expect::exception(ProtocolError::class)->withMessageContaining('Parse error');
+
+        $mcp->isReady();
+    }
+
     public function pageOnWrongPathIsProtocolError(): never
     {
         $mcp = Mcp::create(transport: new FakeTransport(new Response(200, ['Content-Type' => 'text/html'], '<html>')));

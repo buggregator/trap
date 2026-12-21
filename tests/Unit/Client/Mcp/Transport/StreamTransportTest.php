@@ -33,7 +33,18 @@ final class StreamTransportTest
         yield 'WSAECONNREFUSED' => [10061, 'No connection could be made', false, true];
         yield 'ECONNRESET' => [104, 'Connection reset by peer', false, true];
         yield 'host that does not resolve' => [0, 'php_network_getaddresses: getaddrinfo failed', false, false];
+        yield 'name not known of glibc' => [0, 'getaddrinfo for x failed: Name or service not known', false, false];
+        yield 'name not known of macOS' => [0, 'getaddrinfo for x failed: nodename nor servname provided, or not known', false, false];
         yield 'TLS failure' => [0, '', false, false];
+        yield 'EHOSTUNREACH of Linux' => [113, 'No route to host', false, true];
+        yield 'EHOSTUNREACH of macOS' => [65, 'No route to host', false, true];
+        yield 'WSAEHOSTUNREACH' => [10065, 'A socket operation was attempted to an unreachable host', false, true];
+        yield 'ENETUNREACH of Linux' => [101, 'Network is unreachable', false, true];
+        yield 'ENETUNREACH of macOS' => [51, 'Network is unreachable', false, true];
+        yield 'WSAENETUNREACH' => [10051, 'A socket operation was attempted to an unreachable network', false, true];
+        yield 'temporary lookup failure of glibc' => [0, 'getaddrinfo for x failed: Temporary failure in name resolution', false, true];
+        yield 'EAI_AGAIN' => [0, 'getaddrinfo failed: EAI_AGAIN', false, true];
+        yield 'WSATRY_AGAIN' => [11002, 'This is usually a temporary error during hostname resolution', false, true];
     }
 
     public function sendsOnePostWithCloseAndReadsContentLength(): void
@@ -177,6 +188,19 @@ final class StreamTransportTest
             Assert::false($e->timedOut);
             Assert::null($e->status);
         }
+    }
+
+    public function takesAnErrorWithoutIdAsTheAnswer(): void
+    {
+        $error = '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}';
+        $server = new CannedServer([
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
+            "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\ndata: {$error}\n\n",
+        ], hold: 10.0);
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->body, $error);
     }
 
     public function failsWhenTheEventStreamEndsBeforeTheAnswer(): void

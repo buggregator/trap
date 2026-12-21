@@ -45,6 +45,7 @@ final class Time
 
         $time = \trim($time);
         $time === '' and throw new \InvalidArgumentException("`{$name}` must not be empty.");
+        \preg_match('//u', $time) === 1 or throw new \InvalidArgumentException("`{$name}` is not valid UTF-8.");
         \preg_match('/^\d+(?:\.\d+)?$/', $time) === 1 and throw new \InvalidArgumentException(
             "`{$name}` takes a timestamp as a number, not as the string `{$time}`.",
         );

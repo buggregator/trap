@@ -40,6 +40,7 @@ final class Check
     public static function string(string $value, string $name): string
     {
         $value === '' and throw new \InvalidArgumentException("`{$name}` must not be empty.");
+        self::utf8($value, "`{$name}`");
 
         return $value;
     }
@@ -54,9 +55,8 @@ final class Check
     public static function words(string $words): string
     {
         $words = self::string($words, 'search');
-        // The spaces the server splits words at; ASCII ones only in a string that isn't UTF-8
-        $rest = \preg_replace('/[\s"\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+/u', '', $words)
-            ?? \preg_replace('/[\s"]+/', '', $words);
+        // The spaces the server splits words at
+        $rest = \preg_replace('/[\s"\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+/u', '', $words);
         $rest === '' and throw new \InvalidArgumentException(
             '`search` holds no words: leave it out to take any text.',
         );
@@ -83,6 +83,7 @@ final class Check
             \is_string($field) && $field !== '' or throw new \InvalidArgumentException(
                 '`where` takes a map of field names to values.',
             );
+            self::utf8($field, '`where` field name');
             if (\is_array($value)) {
                 $value === [] || !\array_is_list($value) and throw new \InvalidArgumentException(
                     "`where` takes a non-empty list of values for `{$field}`.",
@@ -128,7 +129,18 @@ final class Check
         $value === '' and throw new \InvalidArgumentException(
             "`where` has an empty string for `{$field}`, which takes nothing: match any value with `*`.",
         );
+        \is_string($value) and self::utf8($value, "`where` value of `{$field}`");
 
         return $value;
+    }
+
+    /**
+     * JSON, of the call and of the message of a wait that runs out, takes UTF-8 only.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function utf8(string $value, string $what): void
+    {
+        \preg_match('//u', $value) === 1 or throw new \InvalidArgumentException("{$what} is not valid UTF-8.");
     }
 }

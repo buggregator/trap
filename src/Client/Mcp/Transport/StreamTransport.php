@@ -24,8 +24,22 @@ final class StreamTransport implements Transport
     /** `ETIMEDOUT` of Linux, BSD and macOS, and Winsock. */
     private const TIMED_OUT = [110, 60, 10060];
 
-    /** `ECONNREFUSED`, `ECONNRESET` and `ECONNABORTED` of Linux, BSD and macOS, and Winsock. */
-    private const REFUSED_OR_RESET = [111, 61, 10061, 104, 54, 10054, 103, 53, 10053];
+    /**
+     * Errors a server still starting or a network still coming up gives, of Linux, BSD and macOS, and Winsock:
+     * `ECONNREFUSED`, `ECONNRESET`, `ECONNABORTED`, `EHOSTUNREACH`, `ENETUNREACH`, and `WSATRY_AGAIN` of a name
+     * lookup.
+     */
+    private const RETRYABLE = [
+        111, 61, 10061,
+        104, 54, 10054,
+        103, 53, 10053,
+        113, 65, 10065,
+        101, 51, 10051,
+        11002,
+    ];
+
+    /** A name lookup that may succeed later, `EAI_AGAIN`, as the messages of glibc, BSD and Winsock tell it. */
+    private const TEMPORARY_LOOKUP = '/temporary failure in name resolution|eai_again|try again|temporary error/i';
 
     /**
      * A failed connect, told retryable or not by the socket error.
@@ -39,8 +53,10 @@ final class StreamTransport implements Transport
         return new ConnectionFailed(
             \sprintf('Unable to connect to %s: %s', $url, $errorMessage === '' ? "error {$errorCode}" : $errorMessage),
             timedOut: $timedOut,
-            // A host name that does not resolve or a TLS failure stays so: polling would only run out its time
-            unreachable: $timedOut || \in_array($errorCode, self::REFUSED_OR_RESET, true),
+            // A host name that is not known or a TLS failure stays so: polling would only run out its time
+            unreachable: $timedOut
+                || \in_array($errorCode, self::RETRYABLE, true)
+                || \preg_match(self::TEMPORARY_LOOKUP, $errorMessage) === 1,
         );
     }
 
@@ -244,9 +260,15 @@ final class StreamTransport implements Transport
 
                 /** @var mixed $message */
                 $message = \json_decode($data, true);
-                if (\is_array($message)
-                    && ($message['id'] ?? null) === $id
-                    && (\array_key_exists('result', $message) || \array_key_exists('error', $message))
+                if (!\is_array($message)) {
+                    continue;
+                }
+
+                /** @var mixed $messageId */
+                $messageId = $message['id'] ?? null;
+                // An error without an ID answers a request the server could not read: this one
+                if ($messageId === $id && (\array_key_exists('result', $message) || \array_key_exists('error', $message))
+                    || $messageId === null && \array_key_exists('error', $message)
                 ) {
                     return $data;
                 }
