@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\XDebug\Mcp;
 
 use Buggregator\Trap\Module\Mcp\WaitingTool;
-use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Support\Timer;
 
 /**
@@ -48,7 +47,7 @@ final class Wait extends DebugTool implements WaitingTool
     #[\Override]
     public function call(array $arguments): array
     {
-        $this->debugger->isEnabled() or throw new \RuntimeException(DebuggerError::off()->getMessage());
+        $this->assertEnabled();
         $timer = new Timer((float) \min(50, self::int($arguments, 'timeout', 30)));
         while (true) {
             foreach ($this->debugger->sessions() as $session) {

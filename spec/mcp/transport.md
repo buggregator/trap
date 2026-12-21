@@ -42,7 +42,7 @@ A stateless server keeps nothing of it, but the client learns from the result:
     "protocolVersion": "2025-11-25",
     "serverInfo": {"name": "Buggregator Trap", "version": "1.27.0"},
     "capabilities": {"tools": {"listChanged": false}, "resources": {"subscribe": false, "listChanged": false}},
-    "_meta": {"buggregator.dev/contract": "0"}
+    "_meta": {"buggregator.dev/contract": "1"}
 }
 ```
 

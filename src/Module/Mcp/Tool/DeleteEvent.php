@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\OldRoute;
 use Buggregator\Trap\Module\Mcp\RenamedTool;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
@@ -114,7 +115,7 @@ final class DeleteEvent implements RenamedTool
         $ids = self::ids($arguments);
         // Checked before the first deletion: a call that fails deletes nothing
         $found = \array_values(\array_filter($ids, fn(string $id): bool => $this->store->record($id) !== null));
-        $found === [] and throw new \InvalidArgumentException(\sprintf(
+        $found === [] and throw ToolError::notFound(\sprintf(
             '%s: %s deleted before or pushed out by newer events. Call `events_list` for the current UUIDs.',
             \count($ids) === 1 ? "No event with UUID `$ids[0]`" : 'None of the UUIDs is of a stored event',
             \count($ids) === 1 ? 'it may have been' : 'they may have been',

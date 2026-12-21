@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
 use Buggregator\Trap\Module\Mcp\Tool\Cursor;
 use Buggregator\Trap\Module\Mcp\Tool\EventFilter;
 use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
@@ -327,7 +329,8 @@ final class ClearEventsTest
         try {
             $trap->get(ClearEvents::class)->call(['search' => '(a+)+$', 'regex' => true]);
             Assert::fail('The call must fail.');
-        } catch (\InvalidArgumentException $e) {
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::LimitExceeded);
             Assert::string($e->getMessage())->contains('Backtrack limit exhausted');
         } finally {
             \ini_set('pcre.backtrack_limit', (string) $limit);

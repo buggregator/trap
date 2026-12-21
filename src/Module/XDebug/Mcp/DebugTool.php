@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\XDebug\Mcp;
 use Buggregator\Trap\Module\Mcp\Caller;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\XDebug\Debugger;
 use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Module\XDebug\Session;
@@ -116,6 +117,19 @@ abstract class DebugTool implements Tool
     }
 
     /**
+     * A debugger error as a failed tool call of its kind.
+     */
+    protected static function failure(DebuggerError $e): \Exception
+    {
+        return match ($e->errorCode) {
+            'not_found' => ToolError::notFound($e->getMessage(), $e),
+            'bad_request', 'eval_error' => new \InvalidArgumentException($e->getMessage(), 0, $e),
+            'eval_disabled', 'control_disabled' => ToolError::unavailable($e->getMessage(), $e),
+            default => new \RuntimeException($e->getMessage(), 0, $e),
+        };
+    }
+
+    /**
      * Runs the action on the session the arguments name, as an agent call of it.
      *
      * @param \Closure(Session): array{array<array-key, mixed>, string} $action The result and its summary for the log.
@@ -124,7 +138,7 @@ abstract class DebugTool implements Tool
      */
     protected function onSession(array $arguments, \Closure $action): array
     {
-        $this->debugger->isEnabled() or throw new \RuntimeException(DebuggerError::off()->getMessage());
+        $this->assertEnabled();
         /** @var mixed $id */
         $id = $arguments['session_id'] ?? null;
         $session = $this->session(\is_string($id) ? $id : null);
@@ -141,7 +155,7 @@ abstract class DebugTool implements Tool
             return $result;
         } catch (DebuggerError $e) {
             $session->agentDone($this->name(), $args, $started, false, $e->getMessage());
-            throw new \RuntimeException($e->getMessage(), 0, $e);
+            throw self::failure($e);
         }
     }
 
@@ -151,22 +165,30 @@ abstract class DebugTool implements Tool
     }
 
     /**
-     * @throws \RuntimeException
+     * @throws ToolError
      */
-    protected function assertControl(): void
+    protected function assertEnabled(): void
     {
-        $this->debugger->config->allowControl or throw new \RuntimeException(DebuggerError::controlDisabled()->getMessage());
+        $this->debugger->isEnabled() or throw ToolError::unavailable(DebuggerError::off()->getMessage());
     }
 
     /**
-     * @throws \RuntimeException
+     * @throws ToolError
+     */
+    protected function assertControl(): void
+    {
+        $this->debugger->config->allowControl or throw ToolError::unavailable(DebuggerError::controlDisabled()->getMessage());
+    }
+
+    /**
+     * @throws \Exception
      */
     private function session(?string $id): Session
     {
         try {
             return $this->debugger->pick($id);
         } catch (DebuggerError $e) {
-            throw new \RuntimeException($e->getMessage(), 0, $e);
+            throw self::failure($e);
         }
     }
 }

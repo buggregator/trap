@@ -25,7 +25,8 @@ Schemas: [input](../schemas/event_pin.input.json), [output](../schemas/event_pin
 
 ## Errors
 
-- No event of the `uuid`: a result with `isError: true` that tells to call `events_list` for the current UUIDs.
+- No event of the `uuid`: a result with `isError: true` of [kind](../conventions.md#error-kinds) `not_found` that
+  tells to call `events_list` for the current UUIDs.
 - No `uuid`, an empty one, a `pinned` that is no boolean: an [argument error](../conventions.md#errors).
 
 ## Annotations

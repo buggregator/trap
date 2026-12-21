@@ -77,6 +77,8 @@ Events, traces and log lines come as streams a client reads on, and every `*_lis
 - A `*_list` tool MAY stop checking items after a time limit, as [`events_list`](tools/events_list.md#time-limit)
   does: it returns the matching items found so far with `has_more: true`, and with `order: oldest` the `cursor` goes
   on from the first item left unchecked.
+- Any tool that stops a check after a time limit, a `*_list` tool or `events_clear`, stops it after 10 seconds at
+  most, Trap after 5, so that a client can bound its HTTP timeout of a call that does not wait.
 
 ## Structured output
 
@@ -173,19 +175,46 @@ and tells so in a field named `<part>_omitted`:
 
 ## Errors
 
-| Case                                                                | Answer                                       |
-| ------------------------------------------------------------------- | -------------------------------------------- |
-| Unknown tool                                                        | JSON-RPC error `-32602` (invalid params)     |
-| A missing or malformed argument, an argument the tool does not take | A result with `isError: true` and the reason |
-| The tool ran and failed: no such event, a filter's limit            | A result with `isError: true` and the reason |
-| Unknown resource                                                    | JSON-RPC error `-32002`                      |
+| Case                                                                | Answer                                                                 |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Unknown tool                                                        | JSON-RPC error `-32602` (invalid params)                               |
+| A missing or malformed argument, an argument the tool does not take | A result with `isError: true`, the reason and its [kind](#error-kinds) |
+| The tool ran and failed: no such event, a filter's limit            | A result with `isError: true`, the reason and its [kind](#error-kinds) |
+| Unknown resource                                                    | JSON-RPC error `-32002`                                                |
 
 - An argument error is a result with `isError`, as MCP 2025-11-25 has input validation errors: the model sees the
   reason and fixes its call, where a host may hide a protocol error from it.
 - A server whose SDK checks the arguments against the schema before the tool runs, as the MCP Go SDK does, MAY
   answer such an error with `-32602`. A client takes either as a failed call.
 - The message of an error says what to do next when there is something to do, as which tool gives the current IDs.
-- Where a tool page says a case "fails the call", it is an argument error unless it names `-32602`.
+- Where a tool page says a case "fails the call", it is an argument error unless it names `-32602` or another
+  [kind](#error-kinds).
+
+### Error kinds
+
+A result with `isError: true` tells the kind of the failure in `_meta`, next to any other key there, as
+`buggregator.dev/deprecated` of a [renamed tool](#renamed-tools):
+
+```json
+{
+    "content": [{"type": "text", "text": "No event with UUID `0b3c…`: it may have been deleted. Call `events_list` for the current UUIDs."}],
+    "isError": true,
+    "_meta": {"buggregator.dev/error": "not_found"}
+}
+```
+
+| Kind               | Case                                                                                                                    |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `invalid_argument` | A missing, malformed or unknown argument, a condition that takes nothing, a cursor of another stream, a wait in a batch |
+| `not_found`        | No event, trace, profile, Xdebug trace, Xdebug session or breakpoint of the given ID, or no session at all              |
+| `limit_exceeded`   | The call asks more than the server does: a filter hit a limit while it ran, as a pattern a PCRE limit stops             |
+| `unavailable`      | The feature the tool needs is off, as the Xdebug tools of Trap without `--xdebug`                                       |
+| `internal`         | Anything else: no other kind fits, as the server failing                                                                |
+
+- A server MUST send one of these kinds on an `isError` result of a tool of the contract.
+- A client takes an unknown or a missing kind as `internal`: the list grows within a contract version.
+- The message is for the agent, the kind for code: a client branches on the kind, never on the message.
+- A server that answers an argument error with `-32602`, as above, sends no kind: the JSON-RPC code tells it.
 
 ## Renamed tools
 

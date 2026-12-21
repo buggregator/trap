@@ -528,7 +528,13 @@ final class Session
                 $e->errorCode === 'timeout' and $this->sendOwnEval(self::EVAL_RELEASE);
                 throw $e;
             }
-            $value = self::ok($value);
+            try {
+                $value = self::ok($value);
+            } catch (DebuggerError $e) {
+                // Xdebug refuses an expression it can't run, as on a syntax error: the expression is at fault
+                $e->errorCode === 'xdebug_error' and throw DebuggerError::evalError($e->getMessage());
+                throw $e;
+            }
             $caught = (string) ($caught->properties()[0]['value'] ?? '');
             if ($caught !== '') {
                 [$type, $message] = \explode(' ', $caught, 2) + [1 => ''];
@@ -780,7 +786,7 @@ final class Session
         } catch (EngineError $e) {
             throw DebuggerError::engine($e);
         } catch (ProtocolError $e) {
-            throw DebuggerError::badRequest($e->getMessage());
+            throw DebuggerError::protocol($e);
         }
     }
 

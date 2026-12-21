@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Profiler\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Profiler\Frame\Payload;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Support\TimeSlice;
@@ -47,18 +48,19 @@ final class ProfileAnalyses
      *
      * @param array<array-key, mixed> $arguments
      *
-     * @throws \InvalidArgumentException When the event is missing or not a profile.
+     * @throws \InvalidArgumentException For a malformed `id`.
+     * @throws ToolError When the event is missing or not a profile.
      */
     public function get(array $arguments): ProfileAnalysis
     {
         /** @var mixed $id */
         $id = $arguments['id'] ?? null;
         \is_string($id) && $id !== '' or throw new \InvalidArgumentException('`id` must be a non-empty string.');
-        $record = $this->store->record($id) ?? throw new \InvalidArgumentException(
+        $record = $this->store->record($id) ?? throw ToolError::notFound(
             "No event with ID `$id`: it may have been deleted. Call `events_list` with `type: profiler` for the profiles.",
         );
         $payload = $record->event->payload;
-        $payload instanceof Payload or throw new \InvalidArgumentException(\sprintf(
+        $payload instanceof Payload or throw ToolError::notFound(\sprintf(
             'Event `%s` is a `%s` event, not a profile. Call `events_list` with `type: profiler` for the profiles.',
             $id,
             $record->event->type,

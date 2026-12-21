@@ -17,6 +17,7 @@ is no part of the contract. See [Renamed tools](conventions.md#renamed-tools).
 | Times as ISO 8601 strings                                                 | Numbers of Unix seconds; see [Time](conventions.md#time)                                                                             |
 | Durations and offsets in whole milliseconds (Server 2.21)                 | Numbers with a fraction, as `412.5`: `duration_ms`, `start_offset_ms`                                                                |
 | A trace ID matched as sent                                                | In any case; see [Trace IDs](conventions.md#trace-ids)                                                                               |
+| A failed call tells its reason only                                       | Its kind too, in `_meta` `buggregator.dev/error`; see [Error kinds](conventions.md#error-kinds)                                      |
 
 ## Trap 1.29
 

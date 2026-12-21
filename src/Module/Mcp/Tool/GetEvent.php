@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\OldRoute;
 use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\ToolResult;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
@@ -117,7 +118,7 @@ final class GetEvent implements RenamedTool
             '`max_length` is of `format: text` only: `format: payload` cuts nothing.',
         );
         $maxLength = MaxLength::fromArguments($arguments);
-        $record = $this->store->record($uuid) ?? throw new \InvalidArgumentException(
+        $record = $this->store->record($uuid) ?? throw ToolError::notFound(
             "No event with UUID `$uuid`: it may have been deleted. Call `events_list` for the current UUIDs.",
         );
 

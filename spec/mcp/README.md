@@ -38,6 +38,7 @@ Where the two servers behave differently today, the contract takes what is right
 
 ## Versioning
 
-The contract has a version of its own, `0` while it is a draft. A server tells the version it implements in the
-result of `initialize`; see [transport.md](transport.md#handshake). Within one major version a tool gains arguments
-and output fields only; a rename or a removal goes through a [renamed tool](conventions.md#renamed-tools).
+The contract has a version of its own: `1` is the first released version, `0` was the draft. A server tells the
+version it implements in the result of `initialize`; see [transport.md](transport.md#handshake). Within one major
+version a tool gains arguments and output fields only, and [error kinds](conventions.md#error-kinds) grow; a rename or a
+removal goes through a [renamed tool](conventions.md#renamed-tools).

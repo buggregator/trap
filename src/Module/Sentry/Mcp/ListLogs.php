@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\Cursor;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
@@ -238,7 +239,7 @@ final class ListLogs implements Tool
      * @return LogPage `unchecked`: the time ran out, or `$stop` said so, before all the lines after `$since` were
      *         checked; `seqs` are the numbers of the listed lines.
      *
-     * @throws \InvalidArgumentException When the regular expression of the search fails on a line.
+     * @throws ToolError When the regular expression of the search fails on a line.
      */
     public function collect(
         int $since,

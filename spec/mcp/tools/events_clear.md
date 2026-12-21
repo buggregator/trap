@@ -52,10 +52,10 @@ handler also reads the raw arguments, and fails when `since` is present but null
 
 A server MAY stop checking events after a time limit, as a `search` over many large events takes long. Then it
 deletes the matching events found so far and returns `incomplete: true` with a `cursor`: the client calls again with
-the same filter and that cursor as `since` to delete the rest. Trap stops after 5 seconds.
+the same filter and that cursor as `since` to delete the rest. The limit is at most 10 seconds; Trap stops after 5.
 
 The events are matched in full before the first one is deleted: a filter that fails, as a pattern that hits a PCRE
-limit, deletes nothing.
+limit, a result of [kind](../conventions.md#error-kinds) `limit_exceeded`, deletes nothing.
 
 ## Errors
 

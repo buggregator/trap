@@ -95,8 +95,25 @@ work for now, see [Renamed tools](#renamed-tools).
   `TRAP_MCP_CONTENT_JSON=1` (`/trap/mcp/@contentJson` in `trap.xml`) sends the copy to every client, for clients
   that read only `content`. `event_get` declares no `outputSchema`, as `format: text` returns text; its object of
   `format: payload` follows the same rules.
+- A failed call is a result with `isError: true`: its text says what went wrong and what to do next, for the agent,
+  and `_meta: {"buggregator.dev/error": "<kind>"}` tells the kind, for code:
+  - `invalid_argument`: a missing, malformed or unknown argument, a condition that takes nothing, a wait in a
+    JSON-RPC batch, an expression of `xdebug_eval` that fails, by a syntax error or a PHP warning, a `frame` of
+    `xdebug_variables` past the stack or a `context` Xdebug doesn't have;
+  - `not_found`: no event, trace, profile, Xdebug trace, Xdebug session or breakpoint of the given ID, or no Xdebug
+    session at all for a call without `session_id`; no variable of the `name` of `xdebug_variables`;
+  - `limit_exceeded`: a filter hit a limit while it ran, as a pattern a PCRE limit stops; an offset in an Xdebug
+    trace beyond its size limit;
+  - `unavailable`: the feature is off: the `xdebug_*` tools without `--xdebug`, `xdebug_eval` and a breakpoint
+    `condition` without `TRAP_XDEBUG_ALLOW_EVAL`, stepping and breakpoint changes with
+    `TRAP_XDEBUG_ALLOW_CONTROL=0`;
+  - `internal`: anything else, as, for now, the refusals of an Xdebug session in a state that doesn't allow the
+    call: not paused, driven by an IDE, or Xdebug not answering.
+
+  A renamed tool called by its old name keeps its `buggregator.dev/deprecated` note next to the kind. An unknown
+  tool is the JSON-RPC error `-32602`.
 - The result of `initialize` carries the version of the contract the tools follow:
-  `_meta: {"buggregator.dev/contract": "0"}`.
+  `_meta: {"buggregator.dev/contract": "1"}`.
 
 ### Assets
 

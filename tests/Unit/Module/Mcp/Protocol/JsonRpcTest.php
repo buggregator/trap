@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Protocol;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Protocol\JsonRpc;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
@@ -120,7 +121,7 @@ final class JsonRpcTest
 
         Assert::true($batched[0]['result']['isError']);
         Assert::string($batched[0]['result']['content'][0]['text'])->contains("can't run in a JSON-RPC batch");
-        Assert::false(isset($batched[0]['result']['_meta']));
+        Assert::same($batched[0]['result']['_meta'], [ErrorKind::META => 'invalid_argument']);
         Assert::same($batched[1]['id'], 2);
         Assert::false($single['result']['isError']);
     }
@@ -142,7 +143,10 @@ final class JsonRpcTest
         Assert::true($batched[0]['result']['isError']);
         Assert::string($batched[0]['result']['content'][0]['text'])
             ->contains("`wait_for_events` can't run in a JSON-RPC batch");
-        Assert::same($batched[0]['result']['_meta'], [McpServer::DEPRECATED => 'renamed to events_wait']);
+        Assert::same($batched[0]['result']['_meta'], [
+            McpServer::DEPRECATED => 'renamed to events_wait',
+            ErrorKind::META => 'invalid_argument',
+        ]);
     }
 
     public function testUndeclaredArgumentInBatchFailsOnlyItsCall(): void

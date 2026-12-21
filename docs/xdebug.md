@@ -149,9 +149,10 @@ the endpoints of a session below it: `stack`, `contexts`, `variables`, `property
 `agent-log`, `eval`, and `run`, `step-into`, `step-over`, `step-out`, `stop`, `detach`; the saved breakpoints at
 `/api/xdebug/breakpoints`, the settings at `PUT /api/xdebug/settings`, the files seen at `/api/xdebug/files`.
 Errors are `{"error", "code", "state"}` with an HTTP status; the codes: `not_paused`, `ide_attached`,
-`eval_disabled`, `eval_error` (an error of the expression, as a warning), `not_found`, `xdebug_error`,
-`source_unavailable` (the source at an exception break, with no such file on Trap's host), `timeout`, `session_live`,
-`bad_request`, and those of the
+`eval_disabled`, `eval_error` (an error of the expression: a syntax error or a warning), `not_found`,
+`xdebug_error`, `protocol_error` (HTTP 502: Xdebug's reply was not readable DBGp; sending the command again may
+work), `source_unavailable` (the source at an exception break, with no such file on Trap's host), `timeout`,
+`session_live`, `bad_request`, and those of the
 [guards](#security): `cross_site`, `http_only`, `unsupported_media_type`. A page of another origin or of none gets
 `{"code", "error"}` of the [web UI](web-ui.md) instead: `origin_foreign`, `origin_null`. Changes come over the
 `xdebug` WebSocket channel.
