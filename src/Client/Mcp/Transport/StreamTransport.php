@@ -27,6 +27,23 @@ final class StreamTransport implements Transport
     /** `ECONNREFUSED`, `ECONNRESET` and `ECONNABORTED` of Linux, BSD and macOS, and Winsock. */
     private const REFUSED_OR_RESET = [111, 61, 10061, 104, 54, 10054, 103, 53, 10053];
 
+    /**
+     * A failed connect, told retryable or not by the socket error.
+     *
+     * @param int $errorCode The socket error number of `stream_socket_client()`, 0 for none.
+     */
+    public static function connectFailure(string $url, int $errorCode, string $errorMessage): ConnectionFailed
+    {
+        $timedOut = \in_array($errorCode, self::TIMED_OUT, true) || \stripos($errorMessage, 'timed out') !== false;
+
+        return new ConnectionFailed(
+            \sprintf('Unable to connect to %s: %s', $url, $errorMessage === '' ? "error {$errorCode}" : $errorMessage),
+            timedOut: $timedOut,
+            // A host name that does not resolve or a TLS failure stays so: polling would only run out its time
+            unreachable: $timedOut || \in_array($errorCode, self::REFUSED_OR_RESET, true),
+        );
+    }
+
     #[\Override]
     public function send(Request $request): Response
     {
@@ -48,8 +65,9 @@ final class StreamTransport implements Transport
             } while ($status < 200);
 
             $chunks = self::body($reader, $headers, $status, $request->url);
-            if (self::isEventStream($headers['content-type'] ?? '')) {
-                return new Response($status, $headers, self::findMessage($chunks, $request->id));
+            // An error status keeps its body for the message: no answer is looked for in it
+            if ($status === 200 && self::isEventStream($headers['content-type'] ?? '')) {
+                return new Response($status, $headers, self::findMessage($chunks, $request->id, $request->url));
             }
 
             $body = '';
@@ -108,17 +126,7 @@ final class StreamTransport implements Transport
             return $stream;
         }
 
-        $timedOut = \in_array($errorCode, self::TIMED_OUT, true) || \stripos($errorMessage, 'timed out') !== false;
-        throw new ConnectionFailed(
-            \sprintf(
-                'Unable to connect to %s: %s',
-                $request->url,
-                $errorMessage === '' ? "error {$errorCode}" : $errorMessage,
-            ),
-            timedOut: $timedOut,
-            // A host name that does not resolve or a TLS failure stays so: polling would only run out its time
-            unreachable: $timedOut || \in_array($errorCode, self::REFUSED_OR_RESET, true),
-        );
+        throw self::connectFailure($request->url, $errorCode, $errorMessage);
     }
 
     /**
@@ -217,9 +225,11 @@ final class StreamTransport implements Transport
      *
      * @param \Generator<int, string> $chunks
      *
-     * @return string The `data` of the answer; empty when the stream ends without it.
+     * @return string The `data` of the answer; empty for a notification.
+     *
+     * @throws ConnectionFailed When the stream ends without the answer, as a server that broke off.
      */
-    private static function findMessage(\Generator $chunks, ?int $id): string
+    private static function findMessage(\Generator $chunks, ?int $id, string $url): string
     {
         if ($id === null) {
             return '';
@@ -243,7 +253,7 @@ final class StreamTransport implements Transport
             }
         }
 
-        return '';
+        throw new ConnectionFailed("{$url} closed the event stream before the answer.");
     }
 
     private static function isEventStream(string $contentType): bool

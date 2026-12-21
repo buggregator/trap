@@ -10,6 +10,7 @@ use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
 use Buggregator\Trap\Tests\Unit\Client\Mcp\Stub\CannedServer;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataProvider;
 use Testo\Expect;
 use Testo\Test;
 
@@ -18,6 +19,22 @@ use Testo\Test;
 final class StreamTransportTest
 {
     private const ANSWER = '{"jsonrpc":"2.0","id":7,"result":{}}';
+
+    /**
+     * @return iterable<string, array{int, string, bool, bool}>
+     */
+    public static function provideConnectFailures(): iterable
+    {
+        yield 'ETIMEDOUT of Linux' => [110, 'Connection timed out', true, true];
+        yield 'ETIMEDOUT of macOS' => [60, 'Operation timed out', true, true];
+        yield 'WSAETIMEDOUT' => [10060, 'A connection attempt failed', true, true];
+        yield 'timeout told by the message only' => [0, 'Connection timed out', true, true];
+        yield 'ECONNREFUSED of Linux' => [111, 'Connection refused', false, true];
+        yield 'WSAECONNREFUSED' => [10061, 'No connection could be made', false, true];
+        yield 'ECONNRESET' => [104, 'Connection reset by peer', false, true];
+        yield 'host that does not resolve' => [0, 'php_network_getaddresses: getaddrinfo failed', false, false];
+        yield 'TLS failure' => [0, '', false, false];
+    }
 
     public function sendsOnePostWithCloseAndReadsContentLength(): void
     {
@@ -146,13 +163,45 @@ final class StreamTransportTest
         (new StreamTransport())->send(self::request($server->url()));
     }
 
-    public function failsWhenRefused(): never
+    public function failsWhenRefused(): void
     {
         $port = self::freePort();
 
-        Expect::exception(ConnectionFailed::class)->withMessageContaining('Unable to connect');
+        try {
+            // Windows retries a refused connect for 2 seconds before it tells
+            (new StreamTransport())->send(self::request("http://127.0.0.1:{$port}/mcp", timeout: 5.0));
+            Assert::fail('No exception.');
+        } catch (ConnectionFailed $e) {
+            Assert::string($e->getMessage())->contains('Unable to connect');
+            Assert::true($e->isUnreachable());
+            Assert::false($e->timedOut);
+            Assert::null($e->status);
+        }
+    }
 
-        (new StreamTransport())->send(self::request("http://127.0.0.1:{$port}/mcp", timeout: 2.0));
+    public function failsWhenTheEventStreamEndsBeforeTheAnswer(): void
+    {
+        $server = new CannedServer([
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
+            "data: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{}}\n\n",
+        ]);
+
+        try {
+            (new StreamTransport())->send(self::request($server->url()));
+            Assert::fail('No exception.');
+        } catch (ConnectionFailed $e) {
+            Assert::string($e->getMessage())->contains('closed the event stream before the answer');
+            Assert::true($e->isUnreachable());
+            Assert::null($e->status);
+        }
+    }
+
+    #[DataProvider('provideConnectFailures')]
+    public function classifiesConnectFailures(int $code, string $message, bool $timedOut, bool $unreachable): void
+    {
+        $e = StreamTransport::connectFailure('http://127.0.0.1:1/mcp', $code, $message);
+
+        Assert::same([$e->timedOut, $e->isUnreachable(), $e->status], [$timedOut, $unreachable, null]);
     }
 
     private static function freePort(): int

@@ -21,7 +21,7 @@ interface Transport
 {
     /**
      * An answer of `text/event-stream` comes back as the `data` of the event that carries the JSON-RPC `id` of the
-     * request, with an empty body when the stream ends without it.
+     * request; a stream that ends without it fails as a connection that broke off.
      *
      * @throws ConnectionFailed Without a status, when no answer came: the connection was refused or reset, or the
      *         answer took longer than {@see Request::$timeout}.

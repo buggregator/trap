@@ -68,6 +68,8 @@ final class EventQuery
 
     /**
      * Only the events of these types, as `var-dump`, `smtp`, `monolog`, `sentry`, `http-dump`, `profiler`.
+     *
+     * @throws \LogicException For a query that has types already.
      */
     public function type(string ...$types): self
     {
@@ -78,6 +80,8 @@ final class EventQuery
 
     /**
      * Only the events of these projects; `default` for the events sent without one.
+     *
+     * @throws \LogicException For a query that has projects already.
      */
     public function project(string ...$projects): self
     {
@@ -90,51 +94,76 @@ final class EventQuery
      * Only the events whose fields match all of these. A string matches the whole value in any case, `*` standing
      * for any characters; a number an equal number; a list when any of its values does.
      *
+     * Another `where()` adds its fields: an event must match those of both.
+     *
      * @param array<non-empty-string, string|int|float|non-empty-list<string|int|float>> $fields
+     *
+     * @throws \LogicException For a field the query has a condition of already.
      */
     public function where(array $fields): self
     {
-        return $this->withFilter('where', Check::where($fields));
-    }
+        $fields = Check::where($fields);
+        /** @var array<non-empty-string, mixed> $held */
+        $held = $this->filter['where'] ?? [];
+        foreach (\array_keys($fields) as $field) {
+            \array_key_exists($field, $held) and throw new \LogicException(
+                "The query has a `where` condition of `{$field}` already: build a new query for another one.",
+            );
+        }
 
-    /**
-     * Only the events whose summary or text holds all these words, in any order and case; `"quoted text"` is one
-     * phrase. Replaces a {@see match()} pattern.
-     */
-    public function search(string $words): self
-    {
-        $query = $this->withFilter('search', Check::words($words));
-        unset($query->filter['regex']);
+        $query = clone $this;
+        $query->filter['where'] = $held + $fields;
 
         return $query;
     }
 
     /**
+     * Only the events whose summary or text holds all these words, in any order and case; `"quoted text"` is one
+     * phrase.
+     *
+     * @throws \LogicException For a query that has a search or a pattern already.
+     */
+    public function search(string $words): self
+    {
+        return $this->withFilter('search', Check::words($words));
+    }
+
+    /**
      * Only the events whose summary or text matches the PCRE pattern, given without delimiters, in any case.
-     * Replaces a {@see search()}.
+     *
+     * @throws \LogicException For a query that has a search or a pattern already.
      */
     public function match(string $pattern): self
     {
-        return $this->withFilter('search', Check::string($pattern, 'match'))->withFilter('regex', true);
+        $query = $this->withFilter('search', Check::string($pattern, 'match'));
+        $query->filter['regex'] = true;
+
+        return $query;
     }
 
     /**
      * Only the events caught at this time or later: a timestamp, a date, ISO 8601 (UTC without an offset), or a
      * duration back from the start of the terminal method, as `5m`.
+     *
+     * @throws \LogicException For a query that has a `from` already.
      */
     public function from(float|int|\DateTimeInterface|string $time): self
     {
         $time = Time::check($time, 'from');
+        $this->from === null or throw self::alreadySet('from');
 
         return $this->with(static fn(self $query) => $query->from = $time);
     }
 
     /**
      * Only the events caught at this time or earlier; the forms of {@see from()}.
+     *
+     * @throws \LogicException For a query that has a `to` already.
      */
     public function to(float|int|\DateTimeInterface|string $time): self
     {
         $time = Time::check($time, 'to');
+        $this->to === null or throw self::alreadySet('to');
 
         return $this->with(static fn(self $query) => $query->to = $time);
     }
@@ -340,6 +369,15 @@ final class EventQuery
     }
 
     /**
+     * A condition given again would replace the first one and widen the query, as a second `type()` before a
+     * `clear()`.
+     */
+    private static function alreadySet(string $name): \LogicException
+    {
+        return new \LogicException("The query has `{$name}` already: build a new query for another one.");
+    }
+
+    /**
      * @param \Closure(self): mixed $change
      */
     private function with(\Closure $change): self
@@ -352,9 +390,12 @@ final class EventQuery
 
     /**
      * @param non-empty-string $name
+     *
+     * @throws \LogicException For a filter the query holds already.
      */
     private function withFilter(string $name, mixed $value): self
     {
+        \array_key_exists($name, $this->filter) and throw self::alreadySet($name === 'search' && isset($this->filter['regex']) ? 'match' : $name);
         $query = clone $this;
         /** @psalm-suppress MixedAssignment */
         $query->filter[$name] = $value;

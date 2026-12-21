@@ -152,8 +152,11 @@ final class Reader
      * Waits until `$count` distinct items passed `$until`, in calls that each wait for the items still missing.
      *
      * Every new version of an item goes through `$until` again: passing, it takes the place of the older version
-     * among the matched items; failing, the item moves to the rejected ones. At the deadline, an answer with
-     * `has_more` gets one more call with `timeout: 0`, as matching items may be in the store unread.
+     * among the matched items; failing, the item moves to the rejected ones.
+     *
+     * Past the deadline, the calls go on with `timeout: 0` while an answer brings items and `has_more`: the stored
+     * matches are read, not waited for. An answer of no items with `has_more`, a check the server's time limit cut,
+     * gets one more call, so the overrun stays bounded.
      *
      * @param array<non-empty-string, mixed> $arguments The filter, without `since`.
      * @param non-empty-string $since
@@ -183,7 +186,7 @@ final class Reader
         $cursor = $since;
         $followUp = false;
         while (true) {
-            $wait = $followUp ? 0.0 : \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
+            $wait = \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
             $arguments['since'] = $cursor;
             try {
                 $answer = $this->client->structured(
@@ -213,8 +216,10 @@ final class Reader
             }
 
             if (\microtime(true) >= $deadline) {
-                if ($hasMore && !$followUp) {
-                    $followUp = true;
+                // Items with `has_more`: the count cut the answer, and the rest is stored, read without waiting.
+                // No items with `has_more`: the time limit cut the check, which one more call goes on with.
+                if ($hasMore && ($items !== [] || !$followUp)) {
+                    $items === [] and $followUp = true;
                     continue;
                 }
 

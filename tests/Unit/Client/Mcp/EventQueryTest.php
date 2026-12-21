@@ -78,6 +78,21 @@ final class EventQueryTest
         yield 'clear all with a time' => [static fn(EventQuery $q) => $q->from('5m')->clear(all: true)];
     }
 
+    /**
+     * @return iterable<string, array{\Closure(EventQuery): mixed}>
+     */
+    public static function provideRepeatedConditions(): iterable
+    {
+        yield 'type' => [static fn(EventQuery $q) => $q->type('smtp')->type('monolog')];
+        yield 'project' => [static fn(EventQuery $q) => $q->project('a')->project('b')];
+        yield 'where field' => [static fn(EventQuery $q) => $q->where(['level' => 'ERROR'])->where(['level' => 'INFO'])];
+        yield 'search' => [static fn(EventQuery $q) => $q->search('a')->search('b')];
+        yield 'match after search' => [static fn(EventQuery $q) => $q->search('a')->match('b')];
+        yield 'search after match' => [static fn(EventQuery $q) => $q->match('a')->search('b')];
+        yield 'from' => [static fn(EventQuery $q) => $q->from('5m')->from('1h')];
+        yield 'to' => [static fn(EventQuery $q) => $q->to('5m')->to(1.0)];
+    }
+
     public function pageSendsTheWholeQuery(): void
     {
         $mcp = $this->client(self::events([self::event('u1')], 'e.1:2', hasMore: true));
@@ -124,15 +139,34 @@ final class EventQueryTest
     public function matchIsSearchAsPattern(): void
     {
         $mcp = $this->client(self::events([], 'e.1:0'), self::events([], 'e.1:0'));
-        $query = $mcp->events()->match('pay\s+decl');
-
-        $query->page();
-        $query->search('pay')->page();
+        $mcp->events()->match('pay\s+decl')->page();
+        $mcp->events()->search('pay')->page();
 
         Assert::same($this->transport->toolCalls(), [
             ['tool' => 'events_list', 'search' => 'pay\s+decl', 'regex' => true],
             ['tool' => 'events_list', 'search' => 'pay'],
         ]);
+    }
+
+    public function whereAddsFieldsToThoseHeld(): void
+    {
+        $mcp = $this->client(self::events([], 'e.1:0'));
+
+        $mcp->events()->where(['level' => 'ERROR'])->where(['channel' => 'app'])->page();
+
+        Assert::same($this->transport->toolCalls(), [
+            ['tool' => 'events_list', 'where' => ['level' => 'ERROR', 'channel' => 'app']],
+        ]);
+    }
+
+    #[DataProvider('provideRepeatedConditions')]
+    public function conditionGivenAgainIsRefused(\Closure $build): never
+    {
+        $query = Mcp::create(transport: new FakeTransport())->events();
+
+        Expect::exception(\LogicException::class)->withMessageContaining('already');
+
+        $build($query);
     }
 
     public function filterMethodsLeaveTheQueryAsItWas(): void
@@ -339,6 +373,39 @@ final class EventQueryTest
         Assert::same($events[0]->uuid, 'a');
         Assert::same(\array_column($this->transport->toolCalls(), 'since'), ['e.1:0', 'e.1:2']);
         Assert::same(\array_column($this->transport->toolCalls(), 'count'), [1, 1]);
+    }
+
+    public function waitForPastTheDeadlineReadsOnWhileAnswersBringItemsAndHaveMore(): void
+    {
+        $mcp = $this->client(
+            self::waited([self::event('a')], 'e.1:1', hasMore: true),
+            self::waited([self::event('b')], 'e.1:2', hasMore: true),
+            self::waited([self::event('c')], 'e.1:3'),
+        );
+
+        $events = $mcp->events()->since('e.1:0')->waitFor(
+            timeout: 0,
+            until: static fn(Event $e): bool => $e->uuid === 'c',
+        );
+
+        Assert::same($events[0]->uuid, 'c');
+        Assert::same(\array_column($this->transport->toolCalls(), 'since'), ['e.1:0', 'e.1:1', 'e.1:2']);
+        Assert::same(\array_column($this->transport->toolCalls(), 'timeout'), [0.0, 0.0, 0.0]);
+    }
+
+    public function waitForPastTheDeadlineReadsAllStoredEventsInCallsOfFifty(): void
+    {
+        $page = static fn(int $from, int $to, bool $more): \Closure => self::waited(
+            \array_map(static fn(int $i): array => self::event("u{$i}"), \range($from, $to)),
+            "e.1:{$to}",
+            hasMore: $more,
+        );
+        $mcp = $this->client($page(1, 50, true), $page(51, 100, true), $page(101, 120, false));
+
+        $events = $mcp->events()->since('e.1:0')->waitFor(count: 120, timeout: 0);
+
+        Assert::count($events, 120);
+        Assert::same(\array_column($this->transport->toolCalls(), 'count'), [50, 50, 20]);
     }
 
     public function waitForChecksEveryVersionWithUntil(): void
