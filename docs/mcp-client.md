@@ -58,7 +58,9 @@ while (!$mcp->isReady()) {
 
 - It returns `false` only while the server can't be reached: the connection is refused, reset or timed out, the
   host or network is unreachable or a name lookup fails for now, as while a CI network comes up, no answer comes
-  within the timeout, or a proxy in front of it answers `502`, `503` or `504`.
+  within the timeout, or a proxy in front of it answers `502`, `503` or `504`. PHP tells a failed name lookup by
+  its message only, so one that fails for now is known from the English messages of Linux, Alpine, macOS and BSD;
+  elsewhere, as on Windows, it throws as a host name that is not known.
 - It throws when waiting can't help: `AuthenticationFailed` for a missing or wrong token; `ConnectionFailed` for a
   host name that is not known, a TLS failure, or another status, as `404` of a Trap without `--mcp`;
   `ProtocolError` for a page that is no MCP answer;
@@ -114,8 +116,8 @@ $events = $mcp->events()->since($mark)->type('monolog')
 - The timeout is a soft deadline: a call in flight finishes its check on the server, up to 5 seconds in Trap. Past
   the deadline, the events already stored are read on without waiting, 50 a call, while the answers bring events
   and say there are more, as with `$until` turning events down or a `$count` above 50; a check Trap cut at its time
-  limit gets one more call. The reading on stops after the client's timeout, so the wait runs over its deadline by
-  the call in flight and the client's timeout at most.
+  limit gets one more call. The reading on starts no call after the client's timeout, so the wait runs over its
+  deadline by at most the call in flight, the client's timeout, and one more server check (5 seconds in Trap).
 
 A `WaitTimeout` tells what came:
 
@@ -283,3 +285,10 @@ $traces = $mcp->call('traces_list', ['since' => $mark->traces, 'has_errors' => t
 ```
 
 A failed call throws as above.
+
+The answer may take the client's timeout plus the server's time limit of a check. A `*_wait` tool, as `logs_wait`
+or `traces_wait`, gets the wait it asks for on top, its `timeout` argument or the default 30 seconds, up to 50:
+
+```php
+$logs = $mcp->call('logs_wait', ['since' => $mark->logs, 'level' => 'error', 'timeout' => 10])->structured['logs'];
+```

@@ -31,8 +31,8 @@ self::assertStringContainsString('#42', $mail->read());
 - `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct events; the client's timeout
   (5 s) by default; `until` for what no filter expresses. Each version of an event updated in place goes through
   `until`: passing, it replaces the older one; failing, the event leaves the matched ones for the rejected ones.
-  The timeout is soft: past it, events already stored are read on, 50 a call, for at most the client's timeout
-  more.
+  The timeout is soft: past it, events already stored are read on, 50 a call; the overrun is at most the call in
+  flight, the client's timeout and one more server check (5 s in Trap).
 - To assert that nothing came, wait a moment and check the wait is empty:
   `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
   own loop, so an event sent just before the check may not be listed yet: a read with `all()` races with delivery.
@@ -62,7 +62,8 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 
 - Start Trap once for the suite: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
-  or the network comes up (refused, unreachable, a name lookup that fails for now), an exception for a wrong token,
+  or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
+  only, so not on Windows), an exception for a wrong token,
   path, an unknown host, a TLS failure or an old Trap. The client reads the whole URL only: `TRAP_MCP_PORT`
   and `TRAP_MCP_HOST` move Trap's server, not the client.
 - Point the application at the same Trap: its dump, Monolog, mailer or Sentry settings, see
