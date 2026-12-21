@@ -292,3 +292,6 @@ or `traces_wait`, gets the wait it asks for on top, its `timeout` argument or th
 ```php
 $logs = $mcp->call('logs_wait', ['since' => $mark->logs, 'level' => 'error', 'timeout' => 10])->structured['logs'];
 ```
+
+A tool that waits under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait
+time: call it through `$mcp->withTimeout(60.0)->call(...)`.

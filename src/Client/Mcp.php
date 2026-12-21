@@ -137,7 +137,9 @@ final class Mcp
 
     /**
      * Calls any tool, as one the client has no method for. The answer may take the client's timeout plus the
-     * server's scan limit, and for a `*_wait` tool the wait it asks for too, up to 50 seconds.
+     * server's scan limit, and for a `*_wait` tool the wait it asks for too, up to 50 seconds. A tool that waits
+     * under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait time: call
+     * it through {@see withTimeout()}.
      *
      * @param array<non-empty-string, mixed> $arguments Sent as a JSON object, `{}` when empty.
      *

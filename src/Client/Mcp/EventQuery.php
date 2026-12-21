@@ -288,7 +288,8 @@ final class EventQuery
      *
      * @param int $count 1 or more.
      * @param float|null $timeout Seconds, the client's timeout by default; 0 reads what has already arrived. The
-     *        deadline is soft: a call in flight may run over it by the server's scan time.
+     *        deadline is soft: past it, the events already stored are read on, 50 a call, for at most the client's
+     *        timeout; the overrun is at most the call in flight, the client's timeout and one more server check.
      * @param (callable(Event): bool)|null $until Turns down the events it returns false for.
      *
      * @return non-empty-list<Event>
