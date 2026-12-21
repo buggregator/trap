@@ -48,10 +48,11 @@ while (!$mcp->isReady()) {
 }
 ```
 
-- It returns `false` only while the server can't be reached: no connection, no answer within the timeout, or `502`,
-  `503` or `504` of a proxy in front of it.
-- It throws when waiting can't help: `AuthenticationFailed` for a missing or wrong token; `ConnectionFailed` for
-  another status, as `404` of a Trap without `--mcp`; `ProtocolError` for a page that is no MCP answer;
+- It returns `false` only while the server can't be reached: the connection is refused, reset or timed out, no
+  answer comes within the timeout, or a proxy in front of it answers `502`, `503` or `504`.
+- It throws when waiting can't help: `AuthenticationFailed` for a missing or wrong token; `ConnectionFailed` for a
+  host name that does not resolve, a TLS failure, or another status, as `404` of a Trap without `--mcp`;
+  `ProtocolError` for a page that is no MCP answer;
   `UnsupportedServer` for a Trap older than the client, without the MCP contract `1`.
 - It runs the handshake each time it is called, so after Trap restarts it tells.
 
@@ -97,8 +98,9 @@ $events = $mcp->events()->since($mark)->type('monolog')
     ->waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => $e->fields['channel'] === 'payments');
 ```
 
-- An event updated in place by its `replaceKey` comes again: each version goes through `$until`, and the event
-  counts once, at its last version that passed.
+- An event updated in place by its `replaceKey` comes again, and each version goes through `$until`: passing, it
+  replaces the older version among the matched events; failing, the event leaves the matched ones for the rejected
+  ones. An event counts once.
 - The result is what arrived. An event deleted after it came stays in it.
 - The timeout is a soft deadline: a call in flight finishes its check on the server, up to 5 seconds in Trap, and
   one more check follows when the last one was cut.
@@ -157,8 +159,8 @@ $payments = $errors->where(['channel' => 'payments']);
 - A time is a timestamp, a `DateTimeInterface`, ISO 8601 (UTC without an offset) or a duration back from now:
   `30s`, `5m`, `2h`, `1d`, `1w`. A duration counts back from the start of the method that calls the server, and
   stays fixed for all its calls.
-- A filter Trap would refuse fails at once with `InvalidArgumentException`: an empty list or string, an empty
-  `where`, a boolean or `null` in `where`, `5M`.
+- A filter Trap would refuse fails at once with `InvalidArgumentException`: an empty list or string, a search
+  without words, an empty `where`, an empty string, a boolean or `null` in `where`, `5M`.
 
 The other methods shape the answer:
 
@@ -265,6 +267,3 @@ $traces = $mcp->call('traces_list', ['since' => $mark->traces, 'has_errors' => t
 ```
 
 A failed call throws as above.
-
-A test can give the client another `Transport` as the fourth argument of `create()`, as a fake one that answers
-with recorded responses.

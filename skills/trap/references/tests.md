@@ -29,7 +29,8 @@ self::assertStringContainsString('#42', $mail->read());
   test as it is. `$e->describe()` adds one page of the events since the mark, matching or not: at most 50, "more
   than 50" when the page is cut.
 - `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct events; the client's timeout
-  (5 s) by default; `until` for what no filter expresses. An event updated in place counts once.
+  (5 s) by default; `until` for what no filter expresses. Each version of an event updated in place goes through
+  `until`: passing, it replaces the older one; failing, the event leaves the matched ones for the rejected ones.
 - To assert that nothing came, wait a moment and check the wait is empty:
   `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
   own loop, so an event sent just before the check may not be listed yet: a read with `all()` races with delivery.
