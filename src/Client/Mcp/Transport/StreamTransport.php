@@ -26,8 +26,7 @@ final class StreamTransport implements Transport
 
     /**
      * Errors a server still starting or a network still coming up gives, of Linux, BSD and macOS, and Winsock:
-     * `ECONNREFUSED`, `ECONNRESET`, `ECONNABORTED`, `EHOSTUNREACH`, `ENETUNREACH`, and `WSATRY_AGAIN` of a name
-     * lookup.
+     * `ECONNREFUSED`, `ECONNRESET`, `ECONNABORTED`, `EHOSTUNREACH`, `ENETUNREACH`.
      */
     private const RETRYABLE = [
         111, 61, 10061,
@@ -35,11 +34,13 @@ final class StreamTransport implements Transport
         103, 53, 10053,
         113, 65, 10065,
         101, 51, 10051,
-        11002,
     ];
 
-    /** A name lookup that may succeed later, `EAI_AGAIN`, as the messages of glibc, BSD and Winsock tell it. */
-    private const TEMPORARY_LOOKUP = '/temporary failure in name resolution|eai_again|try again|temporary error/i';
+    /**
+     * A name lookup that may succeed later, `EAI_AGAIN`. PHP gives a failed lookup no error number, only the
+     * message, so it is told from the English messages of glibc, musl and BSD; a localized one, as of Windows, is not.
+     */
+    private const TEMPORARY_LOOKUP = '/temporary failure in name resolution|eai_again|try again/i';
 
     /**
      * A failed connect, told retryable or not by the socket error.

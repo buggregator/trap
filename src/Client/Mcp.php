@@ -79,7 +79,8 @@ final class Mcp
      *
      * @return bool False only while the server can't be reached: the connection is refused, reset or timed out, the
      *         host or network is unreachable, a name lookup fails for now, no answer comes within the timeout, or a
-     *         proxy in front of a server still starting answers `502`, `503` or `504`.
+     *         proxy in front of a server still starting answers `502`, `503` or `504`. A name lookup that fails for
+     *         now is told from the English messages of glibc, musl and BSD only; elsewhere, as on Windows, it throws.
      *
      * @throws AuthenticationFailed The server asks for another token.
      * @throws ConnectionFailed Retrying can't help: another status than `200`, as `404` of Trap without `--mcp`; a
@@ -135,7 +136,8 @@ final class Mcp
     }
 
     /**
-     * Calls any tool, as one the client has no method for.
+     * Calls any tool, as one the client has no method for. The answer may take the client's timeout plus the
+     * server's scan limit, and for a `*_wait` tool the wait it asks for too, up to 50 seconds.
      *
      * @param array<non-empty-string, mixed> $arguments Sent as a JSON object, `{}` when empty.
      *
@@ -144,7 +146,15 @@ final class Mcp
      */
     public function call(string $tool, array $arguments = []): Result
     {
-        return $this->caller->call($tool, $arguments);
+        // Any tool may scan; a `*_wait` tool waits as long as asked, 30 seconds by default
+        $serverTime = Limits::SCAN;
+        if (\str_ends_with($tool, '_wait')) {
+            /** @var mixed $wait */
+            $wait = $arguments['timeout'] ?? null;
+            $serverTime += \min(\is_int($wait) || \is_float($wait) ? \max(0.0, (float) $wait) : 30.0, Limits::WAIT);
+        }
+
+        return $this->caller->call($tool, $arguments, $serverTime);
     }
 
     /**

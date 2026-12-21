@@ -15,6 +15,7 @@ use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
 use Buggregator\Trap\Client\Mcp\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
 use Buggregator\Trap\Tests\Unit\Client\Mcp\Stub\FakeTransport;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -178,8 +179,9 @@ final class McpTest
         $mcp->withTimeout(30.0)->call('two');
 
         Assert::count($transport->requests, 4);
-        Assert::same($transport->requests[2]->timeout, 5.0);
-        Assert::same($transport->requests[3]->timeout, 30.0);
+        // The client's timeout plus the server's scan limit
+        Assert::same($transport->requests[2]->timeout, 15.0);
+        Assert::same($transport->requests[3]->timeout, 40.0);
     }
 
     public function isNotReadyWhileTheConnectionIsRefused(): void
@@ -189,17 +191,48 @@ final class McpTest
         Assert::false($mcp->isReady());
     }
 
-    public function isReadyFailsAtOnceForAHostThatDoesNotResolve(): void
+    public function isReadyFailsAtOnceForAHostThatIsNotKnown(): never
     {
-        $mcp = Mcp::create('http://nonexistent.invalid:1/mcp', timeout: 5.0);
+        $failure = StreamTransport::connectFailure(
+            'http://nonexistent.invalid:1/mcp',
+            0,
+            'php_network_getaddresses: getaddrinfo for nonexistent.invalid failed: Name or service not known',
+        );
+        $mcp = Mcp::create('http://nonexistent.invalid:1/mcp', transport: new FakeTransport($failure));
 
-        try {
-            $mcp->isReady();
-            Assert::fail('No exception.');
-        } catch (ConnectionFailed $e) {
-            Assert::false($e->isUnreachable());
-            Assert::null($e->status);
-        }
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('Name or service not known');
+
+        $mcp->isReady();
+    }
+
+    public function isNotReadyWhileANameLookupFailsForNow(): void
+    {
+        $failure = StreamTransport::connectFailure(
+            'http://trap:8000/mcp',
+            0,
+            'php_network_getaddresses: getaddrinfo for trap failed: Temporary failure in name resolution',
+        );
+        $mcp = Mcp::create('http://trap:8000/mcp', transport: new FakeTransport($failure));
+
+        Assert::false($mcp->isReady());
+    }
+
+    public function rawCallsGetTheServerTimeOfTheirTool(): void
+    {
+        $transport = new FakeTransport(...FakeTransport::handshake());
+        $transport->push(FakeTransport::text('a'), FakeTransport::text('b'), FakeTransport::text('c'), FakeTransport::text('d'));
+        $mcp = Mcp::create(transport: $transport);
+
+        $mcp->call('logs_wait', ['timeout' => 10]);
+        $mcp->call('traces_wait', []);
+        $mcp->call('events_list', []);
+        $mcp->call('events_wait', ['timeout' => 'soon']);
+
+        // The client's timeout, the scan limit, and a wait asked for or the default 30 seconds
+        Assert::same(
+            \array_map(static fn($request): float => $request->timeout, \array_slice($transport->requests, 2)),
+            [25.0, 45.0, 15.0, 45.0],
+        );
     }
 
     public function emptySuperglobalDoesNotHideTheProcessEnvironment(): void

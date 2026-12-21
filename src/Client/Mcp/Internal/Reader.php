@@ -156,8 +156,8 @@ final class Reader
      *
      * Past the deadline, the calls go on with `timeout: 0` and the largest `count` while an answer brings items and
      * `has_more`: the stored matches are read, not waited for. An answer of no items with `has_more`, a check the
-     * server's time limit cut, gets one more call. The overrun is at most the call in flight at the deadline plus
-     * the client's timeout of reading on.
+     * server's time limit cut, gets one more call. The overrun is at most the call in flight at the deadline, plus
+     * the client's timeout of reading on, plus one server check of the last call started within it.
      *
      * @param array<non-empty-string, mixed> $arguments The filter, without `since`.
      * @param non-empty-string $since

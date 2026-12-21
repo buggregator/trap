@@ -44,7 +44,7 @@ final class StreamTransportTest
         yield 'WSAENETUNREACH' => [10051, 'A socket operation was attempted to an unreachable network', false, true];
         yield 'temporary lookup failure of glibc' => [0, 'getaddrinfo for x failed: Temporary failure in name resolution', false, true];
         yield 'EAI_AGAIN' => [0, 'getaddrinfo failed: EAI_AGAIN', false, true];
-        yield 'WSATRY_AGAIN' => [11002, 'This is usually a temporary error during hostname resolution', false, true];
+        yield 'localized lookup failure' => [0, 'php_network_getaddresses: getaddrinfo for x failed: Этот хост неизвестен', false, false];
     }
 
     public function sendsOnePostWithCloseAndReadsContentLength(): void
