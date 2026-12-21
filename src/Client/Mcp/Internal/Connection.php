@@ -72,11 +72,11 @@ final class Connection
         ], $timeout, null);
         try {
             $result = $this->result($response, $id);
-        } catch (RpcFailure $e) {
+        } catch (RpcFailure $rpcFailure) {
             throw new UnsupportedServer(
-                "{$this->url} refused the MCP handshake with JSON-RPC error {$e->getCode()}: {$e->getMessage()}",
-                $e->getCode(),
-                $e,
+                "{$this->url} refused the MCP handshake with JSON-RPC error {$rpcFailure->getCode()}: {$rpcFailure->getMessage()}",
+                $rpcFailure->getCode(),
+                $rpcFailure,
             );
         }
 
@@ -194,7 +194,7 @@ final class Connection
         return $this->tools = $names;
     }
 
-    private static function start(string $body): string
+    private function start(string $body): string
     {
         return \strlen($body) > 200 ? \substr($body, 0, 200) . '...' : $body;
     }
@@ -222,15 +222,15 @@ final class Connection
             'Accept' => 'application/json, text/event-stream',
         ];
         $this->token === null or $headers['Authorization'] = "Bearer {$this->token}";
-        if ($handshake !== null) {
+        if ($handshake instanceof Handshake) {
             $handshake->sessionId === null or $headers['Mcp-Session-Id'] = $handshake->sessionId;
             $headers['MCP-Protocol-Version'] = $handshake->protocolVersion;
         }
 
         try {
             $body = \json_encode($message, self::JSON);
-        } catch (\JsonException $e) {
-            throw new \InvalidArgumentException("The params of `{$method}` can't be encoded as JSON: {$e->getMessage()}", 0, $e);
+        } catch (\JsonException $jsonException) {
+            throw new \InvalidArgumentException("The params of `{$method}` can't be encoded as JSON: {$jsonException->getMessage()}", 0, $jsonException);
         }
 
         return [$id, $this->transport->send(new Request($this->url, $headers, $body, $id, $timeout))];
@@ -251,7 +251,7 @@ final class Connection
         /** @var mixed $message */
         $message = \json_decode($response->body, true);
         \is_array($message) && ($message['id'] ?? null) === $id or throw new ProtocolError(
-            "{$this->url} answered with no JSON-RPC response: " . self::start($response->body),
+            "{$this->url} answered with no JSON-RPC response: " . $this->start($response->body),
         );
 
         /** @var mixed $error */
@@ -267,7 +267,7 @@ final class Connection
         /** @var mixed $result */
         $result = $message['result'] ?? null;
         \is_array($result) or throw new ProtocolError(
-            "{$this->url} answered with no JSON-RPC result: " . self::start($response->body),
+            "{$this->url} answered with no JSON-RPC result: " . $this->start($response->body),
         );
 
         return $result;
@@ -295,7 +295,7 @@ final class Connection
         $body = \trim($response->body);
 
         return new ConnectionFailed(
-            "{$this->url} answered HTTP {$response->status}" . ($body === '' ? '.' : ': ' . self::start($body)),
+            "{$this->url} answered HTTP {$response->status}" . ($body === '' ? '.' : ': ' . $this->start($body)),
             $response->status,
         );
     }

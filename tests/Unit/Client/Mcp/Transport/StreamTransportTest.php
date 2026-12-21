@@ -54,7 +54,7 @@ final class StreamTransportTest
             . \strlen(self::ANSWER) . "\r\n\r\n" . self::ANSWER,
         ]);
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->status, 200);
         Assert::same($response->body, self::ANSWER);
@@ -73,12 +73,12 @@ final class StreamTransportTest
             [
                 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;x=1\r\n{\"jso",
                 "\r\n",
-                self::chunk(\substr(self::ANSWER, 5)) . "0\r\nX-Trailer: 1\r\n\r\n",
+                $this->chunk(\substr(self::ANSWER, 5)) . "0\r\nX-Trailer: 1\r\n\r\n",
             ],
             pause: 0.05,
         );
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->body, self::ANSWER);
     }
@@ -87,7 +87,7 @@ final class StreamTransportTest
     {
         $server = new CannedServer(["HTTP/1.1 202 Accepted\r\n\r\n", 'late'], pause: 0.05);
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->status, 202);
         Assert::same($response->body, 'late');
@@ -98,17 +98,17 @@ final class StreamTransportTest
         $server = new CannedServer(
             [
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
-                self::chunk("id: 1\r\ndata:\r\n\r\n"),
-                self::chunk(": comment\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"),
-                self::chunk("data: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{}}\n\ndata: {\"jsonrpc\":\"2.0\",\r"),
-                self::chunk("\ndata: \"id\":7,\"result\":{}}\r\n\r\n"),
+                $this->chunk("id: 1\r\ndata:\r\n\r\n"),
+                $this->chunk(": comment\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"),
+                $this->chunk("data: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{}}\n\ndata: {\"jsonrpc\":\"2.0\",\r"),
+                $this->chunk("\ndata: \"id\":7,\"result\":{}}\r\n\r\n"),
             ],
             pause: 0.05,
             hold: 10.0,
         );
         $start = \microtime(true);
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->body, "{\"jsonrpc\":\"2.0\",\n\"id\":7,\"result\":{}}");
         Assert::float(\microtime(true) - $start)->lessThan(5.0);
@@ -118,7 +118,7 @@ final class StreamTransportTest
     {
         $server = new CannedServer(["HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 401 Unauthorized\r\nX-A: 1\r\nx-a: 2\r\nContent-Length: 0\r\n\r\n"]);
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->status, 401);
         Assert::same($response->header('x-a'), '1, 2');
@@ -129,12 +129,12 @@ final class StreamTransportTest
         $server = new CannedServer([], hold: 5.0);
 
         try {
-            (new StreamTransport())->send(self::request($server->url(), timeout: 0.3));
+            (new StreamTransport())->send($this->request($server->url(), timeout: 0.3));
             Assert::fail('No exception.');
-        } catch (ConnectionFailed $e) {
-            Assert::string($e->getMessage())->contains('within the timeout');
-            Assert::true($e->timedOut);
-            Assert::null($e->status);
+        } catch (ConnectionFailed $connectionFailed) {
+            Assert::string($connectionFailed->getMessage())->contains('within the timeout');
+            Assert::true($connectionFailed->timedOut);
+            Assert::null($connectionFailed->status);
         }
     }
 
@@ -144,7 +144,7 @@ final class StreamTransportTest
 
         Expect::exception(ConnectionFailed::class)->withMessageContaining('in the middle of the answer');
 
-        (new StreamTransport())->send(self::request($server->url()));
+        (new StreamTransport())->send($this->request($server->url()));
     }
 
     public function failsOnMalformedChunkSize(): never
@@ -153,7 +153,7 @@ final class StreamTransportTest
 
         Expect::exception(ConnectionFailed::class)->withMessageContaining('malformed chunked body');
 
-        (new StreamTransport())->send(self::request($server->url()));
+        (new StreamTransport())->send($this->request($server->url()));
     }
 
     public function failsOnChunkWithoutLineBreakAfterIt(): never
@@ -162,7 +162,7 @@ final class StreamTransportTest
 
         Expect::exception(ConnectionFailed::class)->withMessageContaining('malformed chunked body');
 
-        (new StreamTransport())->send(self::request($server->url()));
+        (new StreamTransport())->send($this->request($server->url()));
     }
 
     public function failsWhenTheServerClosesWithoutAnswer(): never
@@ -171,22 +171,22 @@ final class StreamTransportTest
 
         Expect::exception(ConnectionFailed::class)->withMessageContaining('without an answer');
 
-        (new StreamTransport())->send(self::request($server->url()));
+        (new StreamTransport())->send($this->request($server->url()));
     }
 
     public function failsWhenRefused(): void
     {
-        $port = self::freePort();
+        $port = $this->freePort();
 
         try {
             // Windows retries a refused connect for 2 seconds before it tells
-            (new StreamTransport())->send(self::request("http://127.0.0.1:{$port}/mcp", timeout: 5.0));
+            (new StreamTransport())->send($this->request("http://127.0.0.1:{$port}/mcp", timeout: 5.0));
             Assert::fail('No exception.');
-        } catch (ConnectionFailed $e) {
-            Assert::string($e->getMessage())->contains('Unable to connect');
-            Assert::true($e->isUnreachable());
-            Assert::false($e->timedOut);
-            Assert::null($e->status);
+        } catch (ConnectionFailed $connectionFailed) {
+            Assert::string($connectionFailed->getMessage())->contains('Unable to connect');
+            Assert::true($connectionFailed->isUnreachable());
+            Assert::false($connectionFailed->timedOut);
+            Assert::null($connectionFailed->status);
         }
     }
 
@@ -198,7 +198,7 @@ final class StreamTransportTest
             "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\ndata: {$error}\n\n",
         ], hold: 10.0);
 
-        $response = (new StreamTransport())->send(self::request($server->url()));
+        $response = (new StreamTransport())->send($this->request($server->url()));
 
         Assert::same($response->body, $error);
     }
@@ -211,12 +211,12 @@ final class StreamTransportTest
         ]);
 
         try {
-            (new StreamTransport())->send(self::request($server->url()));
+            (new StreamTransport())->send($this->request($server->url()));
             Assert::fail('No exception.');
-        } catch (ConnectionFailed $e) {
-            Assert::string($e->getMessage())->contains('closed the event stream before the answer');
-            Assert::true($e->isUnreachable());
-            Assert::null($e->status);
+        } catch (ConnectionFailed $connectionFailed) {
+            Assert::string($connectionFailed->getMessage())->contains('closed the event stream before the answer');
+            Assert::true($connectionFailed->isUnreachable());
+            Assert::null($connectionFailed->status);
         }
     }
 
@@ -228,7 +228,7 @@ final class StreamTransportTest
         Assert::same([$e->timedOut, $e->isUnreachable(), $e->status], [$timedOut, $unreachable, null]);
     }
 
-    private static function freePort(): int
+    private function freePort(): int
     {
         $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
         \socket_bind($socket, '127.0.0.1', 0);
@@ -238,14 +238,14 @@ final class StreamTransportTest
         return (int) $port;
     }
 
-    private static function request(string $url, float $timeout = 5.0): Request
+    private function request(string $url, float $timeout = 5.0): Request
     {
         \assert($url !== '');
 
         return new Request($url, ['Content-Type' => 'application/json'], '{"a":1}', 7, $timeout);
     }
 
-    private static function chunk(string $data): string
+    private function chunk(string $data): string
     {
         return \dechex(\strlen($data)) . "\r\n" . $data . "\r\n";
     }

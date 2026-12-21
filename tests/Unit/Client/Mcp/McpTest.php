@@ -88,8 +88,8 @@ final class McpTest
         try {
             Mcp::create(transport: $transport)->call('events_list');
             Assert::fail('No exception.');
-        } catch (UnsupportedServer $e) {
-            Assert::string($e->getMessage())->contains('handshake');
+        } catch (UnsupportedServer $unsupportedServer) {
+            Assert::string($unsupportedServer->getMessage())->contains('handshake');
             Assert::count($transport->requests, 1);
         }
     }
@@ -173,6 +173,7 @@ final class McpTest
     {
         $transport = new FakeTransport(...FakeTransport::handshake());
         $transport->push(FakeTransport::text('a'), FakeTransport::text('b'));
+
         $mcp = Mcp::create(transport: $transport);
 
         $mcp->call('one');
@@ -186,7 +187,7 @@ final class McpTest
 
     public function isNotReadyWhileTheConnectionIsRefused(): void
     {
-        $mcp = Mcp::create('http://127.0.0.1:' . self::freePort() . '/mcp', timeout: 2.0);
+        $mcp = Mcp::create('http://127.0.0.1:' . $this->freePort() . '/mcp', timeout: 2.0);
 
         Assert::false($mcp->isReady());
     }
@@ -221,6 +222,7 @@ final class McpTest
     {
         $transport = new FakeTransport(...FakeTransport::handshake());
         $transport->push(FakeTransport::text('a'), FakeTransport::text('b'), FakeTransport::text('c'), FakeTransport::text('d'));
+
         $mcp = Mcp::create(transport: $transport);
 
         $mcp->call('logs_wait', ['timeout' => 10]);
@@ -230,7 +232,7 @@ final class McpTest
 
         // The client's timeout, the scan limit, and a wait asked for or the default 30 seconds
         Assert::same(
-            \array_map(static fn($request): float => $request->timeout, \array_slice($transport->requests, 2)),
+            \array_map(static fn(Mcp\Transport\Request $request): float => $request->timeout, \array_slice($transport->requests, 2)),
             [25.0, 45.0, 15.0, 45.0],
         );
     }
@@ -277,6 +279,7 @@ final class McpTest
     {
         $transport = new FakeTransport(new ConnectionFailed('refused'), ...FakeTransport::handshake());
         $transport->push(FakeTransport::text('ok'));
+
         $mcp = Mcp::create(transport: $transport);
 
         Assert::false($mcp->isReady());
@@ -353,6 +356,7 @@ final class McpTest
         $transport = new FakeTransport(...FakeTransport::handshake());
         $transport->push(FakeTransport::rpc(['tools' => [['name' => 'events_list']], 'nextCursor' => 'p2']));
         $transport->push(FakeTransport::rpc(['tools' => [['name' => 'events_wait']]]));
+
         $mcp = Mcp::create(transport: $transport);
 
         $server = $mcp->server();
@@ -406,10 +410,10 @@ final class McpTest
         try {
             Mcp::create(transport: $transport)->call('event_get', ['uuid' => '0b9e']);
             Assert::fail('No exception.');
-        } catch (CallFailed $e) {
-            Assert::instanceOf($e, $class);
-            Assert::same([$e->kind, $e->method, $e->target, $e->arguments], [$expected, 'tools/call', 'event_get', ['uuid' => '0b9e']]);
-            Assert::same($e->getMessage(), '`event_get` failed: No event 0b9e.');
+        } catch (CallFailed $callFailed) {
+            Assert::instanceOf($callFailed, $class);
+            Assert::same([$callFailed->kind, $callFailed->method, $callFailed->target, $callFailed->arguments], [$expected, 'tools/call', 'event_get', ['uuid' => '0b9e']]);
+            Assert::same($callFailed->getMessage(), '`event_get` failed: No event 0b9e.');
         }
     }
 
@@ -488,7 +492,7 @@ final class McpTest
         Assert::same($transport->requests[2]->timeout, 15.0);
     }
 
-    private static function freePort(): int
+    private function freePort(): int
     {
         $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
         \socket_bind($socket, '127.0.0.1', 0);

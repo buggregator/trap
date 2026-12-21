@@ -62,8 +62,8 @@ final class Caller
                 'name' => $tool,
                 'arguments' => $arguments === [] ? new \stdClass() : $arguments,
             ], $timeout);
-        } catch (RpcFailure $e) {
-            throw $this->rpcFailure($e, $tool, $arguments, $timeout);
+        } catch (RpcFailure $rpcFailure) {
+            throw $this->rpcFailure($rpcFailure, $tool, $arguments, $timeout);
         }
 
         $where = "the result of `{$tool}`";
@@ -72,7 +72,7 @@ final class Caller
         $structured === null || \is_array($structured) or throw new ProtocolError("`structuredContent` of {$where} is no object.");
         $isError = Data::bool($result, 'isError', $where, false);
         $result = new Result(Data::objects($result, 'content', $where), $structured, Data::array($result, '_meta', $where));
-        $isError and throw self::toolError($result, $tool, $arguments);
+        $isError and throw $this->toolError($result, $tool, $arguments);
 
         return $result;
     }
@@ -96,12 +96,13 @@ final class Caller
      * @param non-empty-string $tool
      * @param array<array-key, mixed> $arguments
      */
-    private static function toolError(Result $result, string $tool, array $arguments): CallFailed
+    private function toolError(Result $result, string $tool, array $arguments): CallFailed
     {
         /** @var mixed $kind */
         $kind = $result->meta[self::ERROR_META] ?? null;
         // An unknown or missing kind is `internal`: the list grows within a contract version
         $kind = \in_array($kind, self::KINDS, true) ? $kind : CallFailed::INTERNAL;
+
         $text = $result->text();
         $message = "`{$tool}` failed: " . ($text === '' ? '(no message)' : $text);
 

@@ -205,7 +205,7 @@ final class Reader
             [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
             foreach ($items as $item) {
                 $key = ($this->stream->key)($item);
-                if ($until === null || $until($item)) {
+                if (!$until instanceof \Closure || $until($item)) {
                     unset($rejected[$key]);
                     $matched[$key] = $item;
                 } else {
@@ -234,7 +234,7 @@ final class Reader
         }
     }
 
-    private static function seconds(float $seconds): string
+    private function seconds(float $seconds): string
     {
         return \rtrim(\rtrim(\number_format($seconds, 3, '.', ''), '0'), '.');
     }
@@ -290,7 +290,7 @@ final class Reader
     ): WaitTimeout {
         $message = \sprintf(
             'Waited %s s for %d %s matching %s since the cursor %s: %d matched',
-            self::seconds($timeout),
+            $this->seconds($timeout),
             $count,
             $this->stream->noun,
             $filter,
@@ -298,7 +298,7 @@ final class Reader
             \count($matched),
         );
         $message .= $rejected === [] ? '.' : \sprintf(', %d turned down by `until`.', \count($rejected));
-        $previous === null or $message .= ' The last call got no answer in time: ' . $previous->getMessage();
+        !$previous instanceof \Throwable or $message .= ' The last call got no answer in time: ' . $previous->getMessage();
         $message .= $this->lines('Matched', $matched) . $this->lines('Turned down by `until`', $rejected);
 
         return new WaitTimeout(
@@ -323,8 +323,8 @@ final class Reader
                 Limits::SCAN,
             );
             [$items, , $hasMore] = $this->read($answer, $this->stream->list);
-        } catch (McpException $e) {
-            return "Reading the {$this->stream->noun} since the mark failed: {$e->getMessage()}";
+        } catch (McpException $mcpException) {
+            return "Reading the {$this->stream->noun} since the mark failed: {$mcpException->getMessage()}";
         }
 
         if ($items === []) {

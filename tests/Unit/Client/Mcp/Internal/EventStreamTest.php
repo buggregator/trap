@@ -32,7 +32,7 @@ final class EventStreamTest
         $stream = new EventStream();
 
         $first = $stream->feed('da');
-        $second = $stream->feed("ta: {\"jsonrpc\":");
+        $second = $stream->feed('ta: {"jsonrpc":');
         $third = $stream->feed("\"2.0\"}\r");
         $fourth = $stream->feed("\n\r\n");
 

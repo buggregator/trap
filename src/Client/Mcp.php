@@ -92,9 +92,9 @@ final class Mcp
     {
         try {
             $this->caller->connection->handshake($this->caller->timeout);
-        } catch (ConnectionFailed $e) {
-            if ($e instanceof AuthenticationFailed || !$e->isUnreachable()) {
-                throw $e;
+        } catch (ConnectionFailed $connectionFailed) {
+            if ($connectionFailed instanceof AuthenticationFailed || !$connectionFailed->isUnreachable()) {
+                throw $connectionFailed;
             }
 
             return false;

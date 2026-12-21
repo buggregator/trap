@@ -33,39 +33,39 @@ final class EventQueryTest
      */
     public static function provideRefusedFilters(): iterable
     {
-        yield 'empty since' => [static fn(EventQuery $q) => $q->since('')];
-        yield 'no type' => [static fn(EventQuery $q) => $q->type()];
-        yield 'empty type' => [static fn(EventQuery $q) => $q->type('smtp', '')];
-        yield 'no project' => [static fn(EventQuery $q) => $q->project()];
-        yield 'empty where' => [static fn(EventQuery $q) => $q->where([])];
-        yield 'boolean in where' => [static fn(EventQuery $q) => $q->where(['a' => true])];
-        yield 'null in where' => [static fn(EventQuery $q) => $q->where(['a' => null])];
-        yield 'empty list in where' => [static fn(EventQuery $q) => $q->where(['a' => []])];
-        yield 'nested list in where' => [static fn(EventQuery $q) => $q->where(['a' => [['b']]])];
-        yield 'list as where' => [static fn(EventQuery $q) => $q->where(['x', 'y'])];
-        yield 'empty string in where' => [static fn(EventQuery $q) => $q->where(['a' => ''])];
-        yield 'empty string in a list of where' => [static fn(EventQuery $q) => $q->where(['a' => ['x', '']])];
-        yield 'empty search' => [static fn(EventQuery $q) => $q->search('')];
-        yield 'search of spaces' => [static fn(EventQuery $q) => $q->search("  \t ")];
-        yield 'search of quotes' => [static fn(EventQuery $q) => $q->search('""')];
-        yield 'search of a quoted space' => [static fn(EventQuery $q) => $q->search('" "')];
-        yield 'search of a no-break space' => [static fn(EventQuery $q) => $q->search("\u{A0}")];
-        yield 'search not in UTF-8' => [static fn(EventQuery $q) => $q->search("caf\xE9")];
-        yield 'pattern not in UTF-8' => [static fn(EventQuery $q) => $q->match("caf\xE9")];
-        yield 'type not in UTF-8' => [static fn(EventQuery $q) => $q->type("\xFF")];
-        yield 'where value not in UTF-8' => [static fn(EventQuery $q) => $q->where(['a' => "\xFF"])];
-        yield 'where list value not in UTF-8' => [static fn(EventQuery $q) => $q->where(['a' => ['x', "\xFF"]])];
-        yield 'where field not in UTF-8' => [static fn(EventQuery $q) => $q->where(["\xFF" => 'x'])];
-        yield 'time not in UTF-8' => [static fn(EventQuery $q) => $q->to("2026-12-07\xFF")];
-        yield 'empty pattern' => [static fn(EventQuery $q) => $q->match('')];
-        yield 'upper-case unit' => [static fn(EventQuery $q) => $q->from('5M')];
-        yield 'over 100 years' => [static fn(EventQuery $q) => $q->from('6000w')];
-        yield 'digits as a string' => [static fn(EventQuery $q) => $q->from('1765102242')];
-        yield 'negative timestamp' => [static fn(EventQuery $q) => $q->to(-1)];
-        yield 'empty time' => [static fn(EventQuery $q) => $q->to('')];
-        yield 'limit 0' => [static fn(EventQuery $q) => $q->limit(0)];
-        yield 'limit 201' => [static fn(EventQuery $q) => $q->limit(201)];
-        yield 'short text' => [static fn(EventQuery $q) => $q->withText(99)];
+        yield 'empty since' => [static fn(EventQuery $q): EventQuery => $q->since('')];
+        yield 'no type' => [static fn(EventQuery $q): EventQuery => $q->type()];
+        yield 'empty type' => [static fn(EventQuery $q): EventQuery => $q->type('smtp', '')];
+        yield 'no project' => [static fn(EventQuery $q): EventQuery => $q->project()];
+        yield 'empty where' => [static fn(EventQuery $q): EventQuery => $q->where([])];
+        yield 'boolean in where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => true])];
+        yield 'null in where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => null])];
+        yield 'empty list in where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => []])];
+        yield 'nested list in where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => [['b']]])];
+        yield 'list as where' => [static fn(EventQuery $q): EventQuery => $q->where(['x', 'y'])];
+        yield 'empty string in where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => ''])];
+        yield 'empty string in a list of where' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => ['x', '']])];
+        yield 'empty search' => [static fn(EventQuery $q): EventQuery => $q->search('')];
+        yield 'search of spaces' => [static fn(EventQuery $q): EventQuery => $q->search("  \t ")];
+        yield 'search of quotes' => [static fn(EventQuery $q): EventQuery => $q->search('""')];
+        yield 'search of a quoted space' => [static fn(EventQuery $q): EventQuery => $q->search('" "')];
+        yield 'search of a no-break space' => [static fn(EventQuery $q): EventQuery => $q->search("\u{A0}")];
+        yield 'search not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->search("caf\xE9")];
+        yield 'pattern not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->match("caf\xE9")];
+        yield 'type not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->type("\xFF")];
+        yield 'where value not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => "\xFF"])];
+        yield 'where list value not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->where(['a' => ['x', "\xFF"]])];
+        yield 'where field not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->where(["\xFF" => 'x'])];
+        yield 'time not in UTF-8' => [static fn(EventQuery $q): EventQuery => $q->to("2026-12-07\xFF")];
+        yield 'empty pattern' => [static fn(EventQuery $q): EventQuery => $q->match('')];
+        yield 'upper-case unit' => [static fn(EventQuery $q): EventQuery => $q->from('5M')];
+        yield 'over 100 years' => [static fn(EventQuery $q): EventQuery => $q->from('6000w')];
+        yield 'digits as a string' => [static fn(EventQuery $q): EventQuery => $q->from('1765102242')];
+        yield 'negative timestamp' => [static fn(EventQuery $q): EventQuery => $q->to(-1)];
+        yield 'empty time' => [static fn(EventQuery $q): EventQuery => $q->to('')];
+        yield 'limit 0' => [static fn(EventQuery $q): EventQuery => $q->limit(0)];
+        yield 'limit 201' => [static fn(EventQuery $q): EventQuery => $q->limit(201)];
+        yield 'short text' => [static fn(EventQuery $q): EventQuery => $q->withText(99)];
     }
 
     /**
@@ -73,16 +73,16 @@ final class EventQueryTest
      */
     public static function provideRefusedTerminals(): iterable
     {
-        yield 'wait newest' => [static fn(EventQuery $q) => $q->newest()->wait()];
-        yield 'wait limit' => [static fn(EventQuery $q) => $q->limit(3)->wait()];
-        yield 'waitFor newest' => [static fn(EventQuery $q) => $q->newest()->waitFor()];
-        yield 'waitFor limit' => [static fn(EventQuery $q) => $q->limit(3)->waitFor()];
-        yield 'clear newest' => [static fn(EventQuery $q) => $q->type('a')->newest()->clear()];
-        yield 'clear limit' => [static fn(EventQuery $q) => $q->type('a')->limit(2)->clear()];
-        yield 'clear text' => [static fn(EventQuery $q) => $q->type('a')->withText()->clear()];
-        yield 'clear without filter' => [static fn(EventQuery $q) => $q->clear()];
-        yield 'clear all with since' => [static fn(EventQuery $q) => $q->since('e.1:0')->clear(all: true)];
-        yield 'clear all with a time' => [static fn(EventQuery $q) => $q->from('5m')->clear(all: true)];
+        yield 'wait newest' => [static fn(EventQuery $q): Mcp\WaitResult => $q->newest()->wait()];
+        yield 'wait limit' => [static fn(EventQuery $q): Mcp\WaitResult => $q->limit(3)->wait()];
+        yield 'waitFor newest' => [static fn(EventQuery $q): array => $q->newest()->waitFor()];
+        yield 'waitFor limit' => [static fn(EventQuery $q): array => $q->limit(3)->waitFor()];
+        yield 'clear newest' => [static fn(EventQuery $q): Mcp\ClearResult => $q->type('a')->newest()->clear()];
+        yield 'clear limit' => [static fn(EventQuery $q): Mcp\ClearResult => $q->type('a')->limit(2)->clear()];
+        yield 'clear text' => [static fn(EventQuery $q): Mcp\ClearResult => $q->type('a')->withText()->clear()];
+        yield 'clear without filter' => [static fn(EventQuery $q): Mcp\ClearResult => $q->clear()];
+        yield 'clear all with since' => [static fn(EventQuery $q): Mcp\ClearResult => $q->since('e.1:0')->clear(all: true)];
+        yield 'clear all with a time' => [static fn(EventQuery $q): Mcp\ClearResult => $q->from('5m')->clear(all: true)];
     }
 
     /**
@@ -90,14 +90,14 @@ final class EventQueryTest
      */
     public static function provideRepeatedConditions(): iterable
     {
-        yield 'type' => [static fn(EventQuery $q) => $q->type('smtp')->type('monolog')];
-        yield 'project' => [static fn(EventQuery $q) => $q->project('a')->project('b')];
-        yield 'where field' => [static fn(EventQuery $q) => $q->where(['level' => 'ERROR'])->where(['level' => 'INFO'])];
-        yield 'search' => [static fn(EventQuery $q) => $q->search('a')->search('b')];
-        yield 'match after search' => [static fn(EventQuery $q) => $q->search('a')->match('b')];
-        yield 'search after match' => [static fn(EventQuery $q) => $q->match('a')->search('b')];
-        yield 'from' => [static fn(EventQuery $q) => $q->from('5m')->from('1h')];
-        yield 'to' => [static fn(EventQuery $q) => $q->to('5m')->to(1.0)];
+        yield 'type' => [static fn(EventQuery $q): EventQuery => $q->type('smtp')->type('monolog')];
+        yield 'project' => [static fn(EventQuery $q): EventQuery => $q->project('a')->project('b')];
+        yield 'where field' => [static fn(EventQuery $q): EventQuery => $q->where(['level' => 'ERROR'])->where(['level' => 'INFO'])];
+        yield 'search' => [static fn(EventQuery $q): EventQuery => $q->search('a')->search('b')];
+        yield 'match after search' => [static fn(EventQuery $q): EventQuery => $q->search('a')->match('b')];
+        yield 'search after match' => [static fn(EventQuery $q): EventQuery => $q->match('a')->search('b')];
+        yield 'from' => [static fn(EventQuery $q): EventQuery => $q->from('5m')->from('1h')];
+        yield 'to' => [static fn(EventQuery $q): EventQuery => $q->to('5m')->to(1.0)];
     }
 
     public function pageSendsTheWholeQuery(): void
@@ -279,6 +279,7 @@ final class EventQueryTest
         };
         $this->transport = new FakeTransport(...FakeTransport::handshake());
         $this->transport->push($slowEmpty, $slowEmpty, $slowEmpty, $slowEmpty);
+
         $mcp = Mcp::create(timeout: 0.05, transport: $this->transport);
 
         Expect::exception(ScanIncomplete::class)->withMessageContaining('newest order');
@@ -430,9 +431,9 @@ final class EventQueryTest
         try {
             $mcp->events()->since('e.1:0')->waitFor(timeout: 0, until: static fn(Event $e): bool => false);
             Assert::fail('No timeout.');
-        } catch (WaitTimeout $e) {
+        } catch (WaitTimeout $waitTimeout) {
             Assert::float(\microtime(true) - $start)->lessThan(1.0);
-            Assert::true(\count($e->rejected) > 1);
+            Assert::true(\count($waitTimeout->rejected) > 1);
             Assert::same(\array_unique(\array_column($this->transport->toolCalls(), 'count')), [50]);
             Assert::true($this->transport->left() > 0);
         }
@@ -483,11 +484,11 @@ final class EventQueryTest
                 until: static fn(Event $e): bool => $e->summary === 'kept',
             );
             Assert::fail('No timeout.');
-        } catch (WaitTimeout $e) {
-            Assert::same($e->timeout, 0.0);
-            Assert::same(\array_map(static fn(Event $e): string => $e->uuid, $e->matched), ['a']);
-            Assert::same(\array_map(static fn(Event $e): string => $e->uuid, $e->rejected), ['b']);
-            Assert::string($e->getMessage())
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::same($waitTimeout->timeout, 0.0);
+            Assert::same(\array_map(static fn(Event $waitTimeout): string => $waitTimeout->uuid, $waitTimeout->matched), ['a']);
+            Assert::same(\array_map(static fn(Event $waitTimeout): string => $waitTimeout->uuid, $waitTimeout->rejected), ['b']);
+            Assert::string($waitTimeout->getMessage())
                 ->startsWith('Waited 0 s for 2 events matching {"type":"smtp"} since the cursor e.1:0: 1 matched, 1 turned down by `until`.')
                 ->contains("\nMatched:\n  - smtp a: kept\nTurned down by `until`:\n  - smtp b: refused");
             Assert::count($this->transport->requests, 3);
@@ -546,10 +547,10 @@ final class EventQueryTest
         try {
             $mcp->events()->since('e.1:0')->type('smtp')->waitFor(timeout: 0);
             Assert::fail('No timeout.');
-        } catch (WaitTimeout $e) {
-            Assert::string($e->describe())->endsWith("Since the mark came more than 1 events, matching or not:\n  - smtp x: other");
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::string($waitTimeout->describe())->endsWith("Since the mark came more than 1 events, matching or not:\n  - smtp x: other");
             Assert::same($this->transport->toolCalls()[1], ['tool' => 'events_list', 'since' => 'e.1:0', 'limit' => 50]);
-            Assert::string($e->describe())->endsWith('Reading the events since the mark failed: `events_list` failed: Server down.');
+            Assert::string($waitTimeout->describe())->endsWith('Reading the events since the mark failed: `events_list` failed: Server down.');
         }
     }
 

@@ -90,7 +90,7 @@ final class SocketReader
         return $bytes;
     }
 
-    private static function timedOut(string $url): ConnectionFailed
+    private function timedOut(string $url): ConnectionFailed
     {
         return new ConnectionFailed("No answer from {$url} within the timeout.", timedOut: true);
     }
@@ -109,7 +109,7 @@ final class SocketReader
         $stream = $this->stream;
         while (true) {
             $left = (int) (($this->deadline - \microtime(true)) * 1_000_000.0);
-            $left > 0 or throw self::timedOut($this->url);
+            $left > 0 or throw $this->timedOut($this->url);
             Silently::run(static fn(): bool => \stream_set_timeout($stream, \intdiv($left, 1_000_000), $left % 1_000_000));
             $data = Silently::run(static fn(): string|false => \fread($stream, self::READ_SIZE));
             if (\is_string($data) && $data !== '') {
@@ -119,7 +119,7 @@ final class SocketReader
 
             /** @var array{timed_out: bool, eof: bool} $meta */
             $meta = \stream_get_meta_data($stream);
-            $meta['timed_out'] and throw self::timedOut($this->url);
+            $meta['timed_out'] and throw $this->timedOut($this->url);
             if ($meta['eof'] || $data === false) {
                 $this->eof = true;
                 return false;

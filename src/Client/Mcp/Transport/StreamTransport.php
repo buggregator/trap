@@ -65,8 +65,8 @@ final class StreamTransport implements Transport
     public function send(Request $request): Response
     {
         $deadline = \microtime(true) + $request->timeout;
-        [$scheme, $host, $port, $target] = self::parseUrl($request->url);
-        $stream = self::connect($scheme, $host, $port, $request);
+        [$scheme, $host, $port, $target] = $this->parseUrl($request->url);
+        $stream = $this->connect($scheme, $host, $port, $request);
         try {
             $head = "POST {$target} HTTP/1.1\r\nHost: {$host}:{$port}\r\n";
             foreach ($request->headers as $name => $value) {
@@ -74,17 +74,17 @@ final class StreamTransport implements Transport
             }
             $head .= 'Content-Length: ' . \strlen($request->body) . "\r\nConnection: close\r\n\r\n";
             // No half-close after the request: a server may take it for a disconnect and stop a wait
-            self::write($stream, $head . $request->body, $deadline, $request->url);
+            $this->write($stream, $head . $request->body, $deadline, $request->url);
 
             $reader = new SocketReader($stream, $deadline, $request->url);
             do {
-                [$status, $headers] = self::readHead($reader, $request->url);
+                [$status, $headers] = $this->readHead($reader, $request->url);
             } while ($status < 200);
 
-            $chunks = self::body($reader, $headers, $status, $request->url);
+            $chunks = $this->body($reader, $headers, $status, $request->url);
             // An error status keeps its body for the message: no answer is looked for in it
-            if ($status === 200 && self::isEventStream($headers['content-type'] ?? '')) {
-                return new Response($status, $headers, self::findMessage($chunks, $request->id, $request->url));
+            if ($status === 200 && $this->isEventStream($headers['content-type'] ?? '')) {
+                return new Response($status, $headers, $this->findMessage($chunks, $request->id, $request->url));
             }
 
             $body = '';
@@ -101,7 +101,7 @@ final class StreamTransport implements Transport
     /**
      * @return array{'http'|'https', non-empty-string, int, non-empty-string}
      */
-    private static function parseUrl(string $url): array
+    private function parseUrl(string $url): array
     {
         $parts = \parse_url($url);
         $parts === false and $parts = [];
@@ -123,7 +123,7 @@ final class StreamTransport implements Transport
      *
      * @return resource
      */
-    private static function connect(string $scheme, string $host, int $port, Request $request): mixed
+    private function connect(string $scheme, string $host, int $port, Request $request): mixed
     {
         $context = \stream_context_create(['ssl' => ['peer_name' => \trim($host, '[]'), 'SNI_enabled' => true]]);
         $timeout = \max(0.001, $request->timeout);
@@ -149,7 +149,7 @@ final class StreamTransport implements Transport
     /**
      * @param resource $stream
      */
-    private static function write(mixed $stream, string $data, float $deadline, string $url): void
+    private function write(mixed $stream, string $data, float $deadline, string $url): void
     {
         while ($data !== '') {
             $left = (int) (($deadline - \microtime(true)) * 1_000_000.0);
@@ -170,7 +170,7 @@ final class StreamTransport implements Transport
     /**
      * @return array{int, array<lowercase-string, string>}
      */
-    private static function readHead(SocketReader $reader, string $url): array
+    private function readHead(SocketReader $reader, string $url): array
     {
         $line = $reader->line();
         $line ?? throw new ConnectionFailed("{$url} closed the connection without an answer.");
@@ -180,7 +180,7 @@ final class StreamTransport implements Transport
         );
 
         $headers = [];
-        while (($line = $reader->line() ?? throw self::cut($url)) !== '') {
+        while (($line = $reader->line() ?? throw $this->cut($url)) !== '') {
             [$name, $value] = \explode(':', $line, 2) + [1 => ''];
             $name = \strtolower(\trim($name));
             $value = \trim($value);
@@ -197,18 +197,18 @@ final class StreamTransport implements Transport
      *
      * @return \Generator<int, string>
      */
-    private static function body(SocketReader $reader, array $headers, int $status, string $url): \Generator
+    private function body(SocketReader $reader, array $headers, int $status, string $url): \Generator
     {
         if ($status === 204 || $status === 304) {
             return;
         }
 
-        $codings = \array_map('trim', \explode(',', \strtolower($headers['transfer-encoding'] ?? '')));
+        $codings = \array_map(trim(...), \explode(',', \strtolower($headers['transfer-encoding'] ?? '')));
         if (\end($codings) === 'chunked') {
             while (true) {
-                $line = $reader->line() ?? throw self::cut($url);
+                $line = $reader->line() ?? throw $this->cut($url);
                 $size = \trim(\explode(';', $line, 2)[0]);
-                \preg_match('/^[0-9a-f]{1,15}$/i', $size) === 1 or throw self::malformed($url);
+                \preg_match('/^[0-9a-f]{1,15}$/i', $size) === 1 or throw $this->malformed($url);
                 $size = (int) \hexdec($size);
                 if ($size === 0) {
                     // The trailer, up to the empty line
@@ -216,14 +216,14 @@ final class StreamTransport implements Transport
                     return;
                 }
                 yield $reader->bytes($size);
-                $reader->line() === '' or throw self::malformed($url);
+                $reader->line() === '' or throw $this->malformed($url);
             }
         }
 
         if (isset($headers['content-length'])) {
             $left = (int) $headers['content-length'];
             while ($left > 0) {
-                $part = $reader->some($left) ?? throw self::cut($url);
+                $part = $reader->some($left) ?? throw $this->cut($url);
                 $left -= \strlen($part);
                 yield $part;
             }
@@ -246,7 +246,7 @@ final class StreamTransport implements Transport
      *
      * @throws ConnectionFailed When the stream ends without the answer, as a server that broke off.
      */
-    private static function findMessage(\Generator $chunks, ?int $id, string $url): string
+    private function findMessage(\Generator $chunks, ?int $id, string $url): string
     {
         if ($id === null) {
             return '';
@@ -279,17 +279,17 @@ final class StreamTransport implements Transport
         throw new ConnectionFailed("{$url} closed the event stream before the answer.");
     }
 
-    private static function isEventStream(string $contentType): bool
+    private function isEventStream(string $contentType): bool
     {
         return \strtolower(\trim(\explode(';', $contentType, 2)[0])) === 'text/event-stream';
     }
 
-    private static function malformed(string $url): ConnectionFailed
+    private function malformed(string $url): ConnectionFailed
     {
         return new ConnectionFailed("{$url} sent a malformed chunked body.", unreachable: false);
     }
 
-    private static function cut(string $url): ConnectionFailed
+    private function cut(string $url): ConnectionFailed
     {
         return new ConnectionFailed("The connection to {$url} closed in the middle of the answer.");
     }

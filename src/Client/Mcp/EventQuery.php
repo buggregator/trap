@@ -63,7 +63,7 @@ final class EventQuery
             '`since` must not be empty: take a mark before the code runs, with $mcp->mark().',
         );
 
-        return $this->with(static fn(self $query) => $query->since = $since);
+        return $this->with(static fn(self $query): Mark|string => $query->since = $since);
     }
 
     /**
@@ -150,9 +150,9 @@ final class EventQuery
     public function from(float|int|\DateTimeInterface|string $time): self
     {
         $time = Time::check($time, 'from');
-        $this->from === null or throw self::alreadySet('from');
+        $this->from === null or throw $this->alreadySet('from');
 
-        return $this->with(static fn(self $query) => $query->from = $time);
+        return $this->with(static fn(self $query): float|string => $query->from = $time);
     }
 
     /**
@@ -163,9 +163,9 @@ final class EventQuery
     public function to(float|int|\DateTimeInterface|string $time): self
     {
         $time = Time::check($time, 'to');
-        $this->to === null or throw self::alreadySet('to');
+        $this->to === null or throw $this->alreadySet('to');
 
-        return $this->with(static fn(self $query) => $query->to = $time);
+        return $this->with(static fn(self $query): float|string => $query->to = $time);
     }
 
     /**
@@ -173,7 +173,7 @@ final class EventQuery
      */
     public function newest(): self
     {
-        return $this->with(static fn(self $query) => $query->newest = true);
+        return $this->with(static fn(self $query): true => $query->newest = true);
     }
 
     /**
@@ -185,7 +185,7 @@ final class EventQuery
     {
         $maxLength = Check::range($maxLength, 100, 50_000, 'maxLength');
 
-        return $this->with(static fn(self $query) => $query->maxLength = $maxLength);
+        return $this->with(static fn(self $query): int => $query->maxLength = $maxLength);
     }
 
     /**
@@ -197,7 +197,7 @@ final class EventQuery
     {
         $limit = Check::range($limit, 1, 200, 'limit');
 
-        return $this->with(static fn(self $query) => $query->limit = $limit);
+        return $this->with(static fn(self $query): int => $query->limit = $limit);
     }
 
     /**
@@ -315,7 +315,7 @@ final class EventQuery
             $count,
             $timeout ?? $this->client->timeout,
             $until === null ? null : \Closure::fromCallable($until),
-            self::describe($filter),
+            $this->describe($filter),
         );
     }
 
@@ -362,7 +362,7 @@ final class EventQuery
     /**
      * @param array<non-empty-string, mixed> $filter
      */
-    private static function describe(array $filter): string
+    private function describe(array $filter): string
     {
         return $filter === []
             ? 'any filter'
@@ -373,7 +373,7 @@ final class EventQuery
      * A condition given again would replace the first one and widen the query, as a second `type()` before a
      * `clear()`.
      */
-    private static function alreadySet(string $name): \LogicException
+    private function alreadySet(string $name): \LogicException
     {
         return new \LogicException("The query has `{$name}` already: build a new query for another one.");
     }
@@ -396,7 +396,7 @@ final class EventQuery
      */
     private function withFilter(string $name, mixed $value): self
     {
-        \array_key_exists($name, $this->filter) and throw self::alreadySet($name === 'search' && isset($this->filter['regex']) ? 'match' : $name);
+        \array_key_exists($name, $this->filter) and throw $this->alreadySet($name === 'search' && isset($this->filter['regex']) ? 'match' : $name);
         $query = clone $this;
         /** @psalm-suppress MixedAssignment */
         $query->filter[$name] = $value;

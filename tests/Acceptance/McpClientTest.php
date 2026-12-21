@@ -66,7 +66,10 @@ final class McpClientTest
     public function waitForGetsTheDumpSentAfterTheMark(): void
     {
         $mcp = $this->client();
+        $start = $mcp->mark();
         $this->dump('before-the-mark');
+        // Trap stores a dump on its own loop, after the sender exits: the mark goes after it is stored
+        $mcp->events()->since($start)->waitFor(timeout: 10);
         $mark = $mcp->mark();
 
         $process = $this->startDump('after-the-mark');
@@ -85,17 +88,19 @@ final class McpClientTest
         $mcp = $this->client();
         $mark = $mcp->mark();
         $this->dump('no-mail-here');
+        // Stored before the wait, so the description since the mark lists it
+        $mcp->events()->since($mark)->waitFor(timeout: 10);
         $query = $mcp->events()->since($mark)->type('smtp');
 
         try {
             $query->waitFor(timeout: 0.5);
             Assert::fail('No timeout.');
-        } catch (WaitTimeout $e) {
-            Assert::same($e->matched, []);
-            Assert::string($e->getMessage())
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::same($waitTimeout->matched, []);
+            Assert::string($waitTimeout->getMessage())
                 ->startsWith('Waited 0.5 s for 1 events matching {"type":"smtp"} since the cursor e.')
                 ->endsWith(': 0 matched.');
-            Assert::string($e->describe())->contains("came 1 events, matching or not:\n  - var-dump ")->contains('no-mail-here');
+            Assert::string($waitTimeout->describe())->contains("came 1 events, matching or not:\n  - var-dump ")->contains('no-mail-here');
         }
     }
 
@@ -165,7 +170,7 @@ final class McpClientTest
      */
     private function startDump(string $marker): array
     {
-        \assert($this->trap !== null);
+        \assert($this->trap instanceof TrapProcess);
         $script = $this->trap->workDir . "/{$marker}.php";
         \file_put_contents($script, \sprintf(
             "<?php\nrequire %s;\nusleep(200000);\ntrap(['marker' => %s]);\n",
