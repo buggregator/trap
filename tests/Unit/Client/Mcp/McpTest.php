@@ -33,6 +33,64 @@ final class McpTest
     {
         \putenv('TRAP_MCP_URL');
         \putenv('TRAP_MCP_TOKEN');
+        unset($_SERVER['TRAP_MCP_URL'], $_SERVER['TRAP_MCP_TOKEN'], $_ENV['TRAP_MCP_URL'], $_ENV['TRAP_MCP_TOKEN']);
+    }
+
+    public function readsTheVariablesOfDotenvLoaders(): void
+    {
+        $_SERVER['TRAP_MCP_URL'] = 'http://server.test/mcp';
+        $_ENV['TRAP_MCP_URL'] = 'http://env.test/mcp';
+        $_ENV['TRAP_MCP_TOKEN'] = 'from-env';
+        \putenv('TRAP_MCP_TOKEN=from-getenv');
+        $transport = new FakeTransport(...FakeTransport::handshake());
+
+        Mcp::create(transport: $transport)->isReady();
+
+        Assert::same($transport->requests[0]->url, 'http://server.test/mcp');
+        Assert::same($transport->requests[0]->headers['Authorization'], 'Bearer from-env');
+    }
+
+    public function emptyVariableCountsAsUnset(): void
+    {
+        $_SERVER['TRAP_MCP_URL'] = '';
+        $_SERVER['TRAP_MCP_TOKEN'] = '';
+        $transport = new FakeTransport(...FakeTransport::handshake());
+
+        Mcp::create(transport: $transport)->isReady();
+
+        Assert::same($transport->requests[0]->url, 'http://127.0.0.1:8000/mcp');
+        Assert::false(isset($transport->requests[0]->headers['Authorization']));
+    }
+
+    public function handshakeRefusedWithRpcErrorIsUnsupportedServerOnIsReady(): never
+    {
+        $mcp = Mcp::create(transport: new FakeTransport(FakeTransport::rpcError(-32600, 'No such method.')));
+
+        Expect::exception(UnsupportedServer::class)->withMessageContaining('refused the MCP handshake with JSON-RPC error -32600');
+
+        $mcp->isReady();
+    }
+
+    public function handshakeRefusedWithRpcErrorIsUnsupportedServerOnServer(): never
+    {
+        $mcp = Mcp::create(transport: new FakeTransport(FakeTransport::rpcError(-32602, 'Bad params.')));
+
+        Expect::exception(UnsupportedServer::class)->withMessageContaining('Bad params.');
+
+        $mcp->server();
+    }
+
+    public function handshakeRefusedWithRpcErrorIsUnsupportedServerOnToolCall(): void
+    {
+        $transport = new FakeTransport(FakeTransport::rpcError(-32602, 'Bad params.'));
+
+        try {
+            Mcp::create(transport: $transport)->call('events_list');
+            Assert::fail('No exception.');
+        } catch (UnsupportedServer $e) {
+            Assert::string($e->getMessage())->contains('handshake');
+            Assert::count($transport->requests, 1);
+        }
     }
 
     public function createDoesNoIoAndReadsTheEnvironment(): void

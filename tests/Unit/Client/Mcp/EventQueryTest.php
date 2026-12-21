@@ -318,6 +318,20 @@ final class EventQueryTest
         Assert::float($first['timeout'])->lessThanOrEqual(10.0)->greaterThan(9.0);
     }
 
+    public function waitForWaitsAgainAfterAWaitThatTimedOutBeforeTheDeadline(): void
+    {
+        $mcp = $this->client(
+            self::waited([], 'e.1:2', timedOut: true),
+            self::waited([self::event('a')], 'e.1:3'),
+        );
+
+        $events = $mcp->events()->since('e.1:0')->waitFor(timeout: 10);
+
+        Assert::same($events[0]->uuid, 'a');
+        Assert::same(\array_column($this->transport->toolCalls(), 'since'), ['e.1:0', 'e.1:2']);
+        Assert::same(\array_column($this->transport->toolCalls(), 'count'), [1, 1]);
+    }
+
     public function waitForChecksEveryVersionWithUntil(): void
     {
         $mcp = $this->client(

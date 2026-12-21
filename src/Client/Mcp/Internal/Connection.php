@@ -70,7 +70,15 @@ final class Connection
             'capabilities' => new \stdClass(),
             'clientInfo' => ['name' => 'buggregator-trap-client', 'version' => Version::get()],
         ], $timeout, null);
-        $result = $this->result($response, $id);
+        try {
+            $result = $this->result($response, $id);
+        } catch (RpcFailure $e) {
+            throw new UnsupportedServer(
+                "{$this->url} refused the MCP handshake with JSON-RPC error {$e->getCode()}: {$e->getMessage()}",
+                $e->getCode(),
+                $e,
+            );
+        }
 
         $info = Data::array($result, 'serverInfo', 'the result of `initialize`');
         /** @var mixed $name */

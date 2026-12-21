@@ -290,11 +290,17 @@ final class Mcp
     }
 
     /**
+     * The process environment is configuration the user owns, as an argument of {@see create()} is.
+     *
      * @return non-empty-string|null
+     *
+     * @psalm-taint-escape ssrf
      */
     private static function env(string $name): ?string
     {
-        $value = \getenv($name);
+        // Dotenv loaders and test configs often fill only the superglobals
+        /** @var mixed $value */
+        $value = $_SERVER[$name] ?? $_ENV[$name] ?? \getenv($name);
 
         return \is_string($value) && $value !== '' ? $value : null;
     }

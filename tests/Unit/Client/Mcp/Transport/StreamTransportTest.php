@@ -96,13 +96,45 @@ final class StreamTransportTest
         Assert::same($response->header('x-a'), '1, 2');
     }
 
-    public function failsWhenNoAnswerComesInTime(): never
+    public function failsWhenNoAnswerComesInTime(): void
     {
         $server = new CannedServer([], hold: 5.0);
 
-        Expect::exception(ConnectionFailed::class)->withMessageContaining('within the timeout');
+        try {
+            (new StreamTransport())->send(self::request($server->url(), timeout: 0.3));
+            Assert::fail('No exception.');
+        } catch (ConnectionFailed $e) {
+            Assert::string($e->getMessage())->contains('within the timeout');
+            Assert::true($e->timedOut);
+            Assert::null($e->status);
+        }
+    }
 
-        (new StreamTransport())->send(self::request($server->url(), timeout: 0.3));
+    public function failsOnBodyCutShortOfContentLength(): never
+    {
+        $server = new CannedServer(["HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nshort"]);
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('in the middle of the answer');
+
+        (new StreamTransport())->send(self::request($server->url()));
+    }
+
+    public function failsOnMalformedChunkSize(): never
+    {
+        $server = new CannedServer(["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n"]);
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('malformed chunked body');
+
+        (new StreamTransport())->send(self::request($server->url()));
+    }
+
+    public function failsOnChunkWithoutLineBreakAfterIt(): never
+    {
+        $server = new CannedServer(["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcX\r\n0\r\n\r\n"]);
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('malformed chunked body');
+
+        (new StreamTransport())->send(self::request($server->url()));
     }
 
     public function failsWhenTheServerClosesWithoutAnswer(): never

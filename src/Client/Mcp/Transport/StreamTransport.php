@@ -120,7 +120,13 @@ final class StreamTransport implements Transport
             $left > 0 or throw new ConnectionFailed("Sending the request to {$url} took too long.", timedOut: true);
             Silently::run(static fn(): bool => \stream_set_timeout($stream, \intdiv($left, 1_000_000), $left % 1_000_000));
             $written = Silently::run(static fn(): int|false => \fwrite($stream, $data));
-            $written === false || $written === 0 and throw new ConnectionFailed("Unable to send the request to {$url}.");
+            if ($written === false || $written === 0) {
+                /** @var array{timed_out: bool} $meta */
+                $meta = \stream_get_meta_data($stream);
+                throw $meta['timed_out']
+                    ? new ConnectionFailed("Sending the request to {$url} took too long.", timedOut: true)
+                    : new ConnectionFailed("Unable to send the request to {$url}.");
+            }
             $data = \substr($data, $written);
         }
     }
