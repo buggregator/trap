@@ -35,6 +35,14 @@ $mcp = Mcp::create('http://127.0.0.1:8000/mcp', token: $token, timeout: 10.0);
 The variables are read from `$_SERVER`, then `$_ENV`, then `getenv()`, so a `.env` loader or the `<env>` of a test
 config sets them too. An empty variable counts as unset.
 
+The client takes the whole URL: it does not read `TRAP_MCP_PORT` or `TRAP_MCP_HOST`, which move Trap's own
+server. For a Trap on another port, point the URL at it:
+
+```bash
+vendor/bin/trap --mcp=8100
+TRAP_MCP_URL=http://127.0.0.1:8100/mcp vendor/bin/testo
+```
+
 `create()` does not connect: a test builds the client in its setup, before Trap is up. The first call that needs
 the server runs the MCP handshake.
 
@@ -102,8 +110,10 @@ $events = $mcp->events()->since($mark)->type('monolog')
   replaces the older version among the matched events; failing, the event leaves the matched ones for the rejected
   ones. An event counts once.
 - The result is what arrived. An event deleted after it came stays in it.
-- The timeout is a soft deadline: a call in flight finishes its check on the server, up to 5 seconds in Trap, and
-  one more check follows when the last one was cut.
+- The timeout is a soft deadline: a call in flight finishes its check on the server, up to 5 seconds in Trap. Past
+  the deadline, the events already stored are read on without waiting while the answers bring events and say there
+  are more, as with `$until` turning events down or a `$count` above 50; a check Trap cut at its time limit gets one
+  more call.
 
 A `WaitTimeout` tells what came:
 
@@ -161,6 +171,10 @@ $payments = $errors->where(['channel' => 'payments']);
   stays fixed for all its calls.
 - A filter Trap would refuse fails at once with `InvalidArgumentException`: an empty list or string, a search
   without words, an empty `where`, an empty string, a boolean or `null` in `where`, `5M`.
+- A condition only narrows a query. Another `where()` adds its fields, and an event must match all of them. A
+  condition given again throws `LogicException`, as it would replace the first one and widen the query: a second
+  `type()`, `project()`, `search()` or `match()`, `from()` or `to()`, or a `where()` field held already. Build a new
+  query from `$mcp->events()` for another one.
 
 The other methods shape the answer:
 

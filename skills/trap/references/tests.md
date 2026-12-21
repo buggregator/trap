@@ -42,6 +42,10 @@ in `events_list`), `search('words')`, `match('pcre')`, `from()`/`to()` (timestam
 or `5m`). Shape: `newest()`, `withText(2_000)`, `limit(50)`. Terminals: `page()`, `all()`, `first()`, `mark()`,
 `wait()`, `waitFor()`, `clear()`.
 
+Conditions only narrow: another `where()` adds its fields, and a condition given again throws `LogicException`
+(a second `type()`, `project()`, `search()`/`match()`, `from()`, `to()`, or a `where()` field held already). Build a
+new query from `$mcp->events()` for another one.
+
 A filter Trap would refuse throws `InvalidArgumentException` at the line that built it, and a terminal throws
 `LogicException` on state it can't send: no `newest()` or `limit()` in a wait, no `newest()` in `all()` (its
 `limit()` is the page size), no `limit()` in `first()`, and no `newest()`, `limit()` or `withText()` in `clear()`.
@@ -54,8 +58,10 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 
 ## Setup and cleanup
 
-- Start Trap once for the suite: `vendor/bin/trap --mcp` on a free port, with `TRAP_MCP_URL` pointing at it, then
-  poll `$mcp->isReady()`: `false` while Trap starts, an exception for a wrong token, path or an old Trap.
+- Start Trap once for the suite: `vendor/bin/trap --mcp=<port>` on a free port, with
+  `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts,
+  an exception for a wrong token, path, host or an old Trap. The client reads the whole URL only: `TRAP_MCP_PORT`
+  and `TRAP_MCP_HOST` move Trap's server, not the client.
 - Point the application at the same Trap: its dump, Monolog, mailer or Sentry settings, see
   [integrations.md](integrations.md).
 - Clean the events of a test with `$mcp->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
