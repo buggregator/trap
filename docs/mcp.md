@@ -13,7 +13,8 @@ The server answers at <http://127.0.0.1:8000/mcp> over the Streamable HTTP trans
 claude mcp add --transport http trap http://127.0.0.1:8000/mcp
 ```
 
-Other clients take the same URL with the `http` (Streamable HTTP) transport type.
+Other clients take the same URL with the `http` (Streamable HTTP) transport type. PHP code, as a test that waits
+for the mail it sent, reads the same tools with the [MCP client](mcp-client.md) of Trap.
 
 ## Tools
 

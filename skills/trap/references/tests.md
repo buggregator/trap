@@ -1,0 +1,62 @@
+# Tests that read Trap
+
+`Buggregator\Trap\Client\Mcp` reads Trap's events from PHP: a test of the project asserts on the mail, dump, log
+record or Sentry event the code under test sent. It ships with Trap, needs a Trap started with `--mcp`, and covers
+events only; traces and logs go through `call()`. Full docs:
+<https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
+
+## The pattern
+
+Mark, run, wait:
+
+```php
+use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\Event;
+
+$mcp = Mcp::create();                        // TRAP_MCP_URL, TRAP_MCP_TOKEN; no I/O yet
+$mark = $mcp->mark();                        // before the code runs
+
+$checkout->placeOrder($order);               // the code under test
+
+[$mail] = $mcp->events()->since($mark)->type('smtp')->where(['to' => 'ann@example.com'])->waitFor();
+self::assertStringContainsString('Order confirmed', $mail->summary);
+self::assertStringContainsString('#42', $mail->read());
+```
+
+- Take the mark before the code runs: a wait without `since()` counts only what comes after the wait starts.
+- `waitFor()` blocks on the server until the events come, so the test needs no sleep or retry loop. It returns
+  `list<Event>` and throws `WaitTimeout` whose message names the filter and each event that came; let it fail the
+  test as it is. `$e->describe()` adds every event since the mark, matching or not, for a failure message.
+- `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct events; the client's timeout
+  (5 s) by default; `until` for what no filter expresses. An event updated in place counts once.
+- To assert that nothing came: `$mcp->events()->since($mark)->type('smtp')->all() === []`, after the code finished.
+
+## The query
+
+Filters: `type(...)`, `project(...)`, `where([field => value])` (`*` for any characters; the fields per type are
+in `events_list`), `search('words')`, `match('pcre')`, `from()`/`to()` (timestamp, `DateTimeInterface`, ISO 8601,
+or `5m`). Shape: `newest()`, `withText(2_000)`, `limit(50)`. Terminals: `page()`, `all()`, `first()`, `mark()`,
+`wait()`, `waitFor()`, `clear()`.
+
+A filter Trap would refuse throws `InvalidArgumentException` at the line that built it, and a terminal throws
+`LogicException` on state it can't send: no `newest()` or `limit()` in a wait or `all()`, no `limit()` in `first()`.
+
+## Events
+
+`Event`: `uuid`, `type`, `project`, `timestamp`, `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`,
+`text` (with `withText()`). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
+`$mcp->event($uuid)` throws `NotFound`, `$mcp->findEvent($uuid)` returns `null`.
+
+## Setup and cleanup
+
+- Start Trap once for the suite: `vendor/bin/trap --mcp` on a free port, with `TRAP_MCP_URL` pointing at it, then
+  poll `$mcp->isReady()`: `false` while Trap starts, an exception for a wrong token, path or an old Trap.
+- Point the application at the same Trap: its dump, Monolog, mailer or Sentry settings, see
+  [integrations.md](integrations.md).
+- Clean the events of a test with `$mcp->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
+  needs `all: true`.
+- A slow CI: `Mcp::create(timeout: 20.0)`, or `$mcp->withTimeout(30.0)` for some calls.
+
+Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
+`UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`,
+`ScanIncomplete`; and `WaitTimeout`.
