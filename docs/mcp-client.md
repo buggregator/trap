@@ -32,6 +32,9 @@ $mcp = Mcp::create('http://127.0.0.1:8000/mcp', token: $token, timeout: 10.0);
 | `$token`   | `TRAP_MCP_TOKEN`, as Trap reads it | none                        |
 | `$timeout` |                                    | `5.0` seconds               |
 
+The variables are read from `$_SERVER`, then `$_ENV`, then `getenv()`, so a `.env` loader or the `<env>` of a test
+config sets them too. An empty variable counts as unset.
+
 `create()` does not connect: a test builds the client in its setup, before Trap is up. The first call that needs
 the server runs the MCP handshake.
 
@@ -109,9 +112,11 @@ try {
     $e->matched;      // list<Event>: the events that passed, fewer than asked
     $e->rejected;     // list<Event>: the events `until` turned down
     $e->getMessage(); // what was waited for and what came, one line per event
-    $e->describe();   // plus every event since the mark, matching or not: one more call
+    $e->describe();   // plus the events since the mark, matching or not: one more call
 }
 ```
+
+`describe()` reads one page: at most 50 events, and says "more than 50" when there are more.
 
 ```text
 Waited 5 s for 2 events matching {"type":"smtp"} since the cursor e.5f3a9c1e:12: 1 matched.
@@ -121,6 +126,15 @@ Matched:
 
 `wait()` is one wait call with no exception: it returns a `WaitResult` with `items`, `cursor`, `hasMore` and
 `timedOut`. Its `$timeout` is 0 to 50 seconds; the client's timeout by default, cut to 50.
+
+To assert that nothing came, wait a moment and check that the wait got nothing:
+
+```php
+Assert::same($mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items, []);
+```
+
+Trap stores what it receives on its own loop, so an event sent just before a check may not be listed yet: an
+`all()` right after the code finished races with delivery.
 
 ## Queries
 
@@ -166,8 +180,9 @@ Then a terminal method calls the server:
 | `waitFor()` | A list of `Event`; see [Waiting for events](#waiting-for-events)                               |
 | `clear()`   | `ClearResult`; see [Clearing events](#clearing-events)                                         |
 
-A terminal method refuses with `LogicException` what it can't send: `all()` takes no `newest()`, `first()` no
-`limit()`, the waits neither, and `clear()` no `withText()` either.
+A terminal method refuses with `LogicException` what it can't send: `all()` takes no `newest()` (its `limit()` is
+the page size), `first()` no `limit()`, `wait()` and `waitFor()` neither `newest()` nor `limit()`, and `clear()` no
+`newest()`, `limit()` or `withText()`.
 
 A page may come empty with `hasMore` when Trap stopped a long search at its time limit; `all()` and `first()` go on
 through such pages.
@@ -185,7 +200,8 @@ $event->unpin();
 $event->delete();
 ```
 
-- `pin()` and `unpin()` return the event as Trap keeps it now; the object they are called on keeps its old
+- `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered, the UUID changed for an
+  event updated in place; the other fields stay as they were read. The object they are called on keeps its old
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$mcp->event($uuid)` reads one event by its UUID and throws `NotFound`; `$mcp->findEvent($uuid)` returns `null`

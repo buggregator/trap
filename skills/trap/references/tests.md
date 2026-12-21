@@ -13,7 +13,7 @@ Mark, run, wait:
 use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Event;
 
-$mcp = Mcp::create();                        // TRAP_MCP_URL, TRAP_MCP_TOKEN; no I/O yet
+$mcp = Mcp::create();                        // TRAP_MCP_URL, TRAP_MCP_TOKEN from $_SERVER, $_ENV or getenv(); no I/O yet
 $mark = $mcp->mark();                        // before the code runs
 
 $checkout->placeOrder($order);               // the code under test
@@ -26,10 +26,13 @@ self::assertStringContainsString('#42', $mail->read());
 - Take the mark before the code runs: a wait without `since()` counts only what comes after the wait starts.
 - `waitFor()` blocks on the server until the events come, so the test needs no sleep or retry loop. It returns
   `list<Event>` and throws `WaitTimeout` whose message names the filter and each event that came; let it fail the
-  test as it is. `$e->describe()` adds every event since the mark, matching or not, for a failure message.
+  test as it is. `$e->describe()` adds one page of the events since the mark, matching or not: at most 50, "more
+  than 50" when the page is cut.
 - `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct events; the client's timeout
   (5 s) by default; `until` for what no filter expresses. An event updated in place counts once.
-- To assert that nothing came: `$mcp->events()->since($mark)->type('smtp')->all() === []`, after the code finished.
+- To assert that nothing came, wait a moment and check the wait is empty:
+  `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
+  own loop, so an event sent just before the check may not be listed yet: a read with `all()` races with delivery.
 
 ## The query
 
@@ -39,7 +42,8 @@ or `5m`). Shape: `newest()`, `withText(2_000)`, `limit(50)`. Terminals: `page()`
 `wait()`, `waitFor()`, `clear()`.
 
 A filter Trap would refuse throws `InvalidArgumentException` at the line that built it, and a terminal throws
-`LogicException` on state it can't send: no `newest()` or `limit()` in a wait or `all()`, no `limit()` in `first()`.
+`LogicException` on state it can't send: no `newest()` or `limit()` in a wait, no `newest()` in `all()` (its
+`limit()` is the page size), no `limit()` in `first()`, and no `newest()`, `limit()` or `withText()` in `clear()`.
 
 ## Events
 
