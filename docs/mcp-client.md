@@ -56,10 +56,11 @@ while (!$mcp->isReady()) {
 }
 ```
 
-- It returns `false` only while the server can't be reached: the connection is refused, reset or timed out, no
-  answer comes within the timeout, or a proxy in front of it answers `502`, `503` or `504`.
+- It returns `false` only while the server can't be reached: the connection is refused, reset or timed out, the
+  host or network is unreachable or a name lookup fails for now, as while a CI network comes up, no answer comes
+  within the timeout, or a proxy in front of it answers `502`, `503` or `504`.
 - It throws when waiting can't help: `AuthenticationFailed` for a missing or wrong token; `ConnectionFailed` for a
-  host name that does not resolve, a TLS failure, or another status, as `404` of a Trap without `--mcp`;
+  host name that is not known, a TLS failure, or another status, as `404` of a Trap without `--mcp`;
   `ProtocolError` for a page that is no MCP answer;
   `UnsupportedServer` for a Trap older than the client, without the MCP contract `1`.
 - It runs the handshake each time it is called, so after Trap restarts it tells.
@@ -111,9 +112,10 @@ $events = $mcp->events()->since($mark)->type('monolog')
   ones. An event counts once.
 - The result is what arrived. An event deleted after it came stays in it.
 - The timeout is a soft deadline: a call in flight finishes its check on the server, up to 5 seconds in Trap. Past
-  the deadline, the events already stored are read on without waiting while the answers bring events and say there
-  are more, as with `$until` turning events down or a `$count` above 50; a check Trap cut at its time limit gets one
-  more call.
+  the deadline, the events already stored are read on without waiting, 50 a call, while the answers bring events
+  and say there are more, as with `$until` turning events down or a `$count` above 50; a check Trap cut at its time
+  limit gets one more call. The reading on stops after the client's timeout, so the wait runs over its deadline by
+  the call in flight and the client's timeout at most.
 
 A `WaitTimeout` tells what came:
 
