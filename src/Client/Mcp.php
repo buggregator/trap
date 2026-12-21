@@ -1,0 +1,257 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client;
+
+use Buggregator\Trap\Client\Mcp\Event;
+use Buggregator\Trap\Client\Mcp\EventQuery;
+use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
+use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
+use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
+use Buggregator\Trap\Client\Mcp\Exception\McpException;
+use Buggregator\Trap\Client\Mcp\Exception\NotFound;
+use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
+use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
+use Buggregator\Trap\Client\Mcp\Internal\Caller;
+use Buggregator\Trap\Client\Mcp\Internal\Connection;
+use Buggregator\Trap\Client\Mcp\Internal\Data;
+use Buggregator\Trap\Client\Mcp\Internal\Limits;
+use Buggregator\Trap\Client\Mcp\Mark;
+use Buggregator\Trap\Client\Mcp\Result;
+use Buggregator\Trap\Client\Mcp\ServerInfo;
+use Buggregator\Trap\Client\Mcp\Transport;
+use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
+
+/**
+ * A client of the Buggregator MCP contract: reads what an application sent to Trap or Buggregator Server, for tests
+ * and scripts.
+ *
+ * ```php
+ * $mcp = Mcp::create();
+ * $mark = $mcp->mark();
+ * // ... run the code under test
+ * $mails = $mcp->events()->since($mark)->type('smtp')->waitFor();
+ * ```
+ *
+ * @see spec/mcp/README.md
+ */
+final class Mcp
+{
+    public const DEFAULT_URL = 'http://127.0.0.1:8000/mcp';
+
+    private function __construct(
+        private readonly Caller $caller,
+    ) {}
+
+    /**
+     * Builds a client; connects on the first call that needs the server, so a test can build it before Trap is up.
+     *
+     * @param string|null $url The MCP endpoint; else `TRAP_MCP_URL`, else {@see DEFAULT_URL}.
+     * @param string|null $token The token the server asks for; else `TRAP_MCP_TOKEN`, the variable Trap reads it from.
+     * @param float $timeout Seconds to wait for an answer beyond the time the server is asked to spend, and the
+     *        default length of a wait.
+     * @param Transport|null $transport @internal For the tests of the client.
+     *
+     * @throws \InvalidArgumentException For a URL other than http:// or https://, or a timeout of 0 or less.
+     */
+    public static function create(
+        ?string $url = null,
+        ?string $token = null,
+        float $timeout = 5.0,
+        ?Transport $transport = null,
+    ): self {
+        $url ??= self::env('TRAP_MCP_URL') ?? self::DEFAULT_URL;
+        $parts = \parse_url($url);
+        \is_array($parts) && \in_array(\strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) && ($parts['host'] ?? '') !== ''
+            or throw new \InvalidArgumentException("The MCP URL must be an http:// or https:// URL, got `{$url}`.");
+        /** @var non-empty-string $url */
+        $token ??= self::env('TRAP_MCP_TOKEN');
+
+        return new self(new Caller(
+            new Connection($url, $token === '' ? null : $token, $transport ?? new StreamTransport()),
+            self::checkTimeout($timeout),
+        ));
+    }
+
+    /**
+     * Runs the handshake each time, so after Trap stops or restarts it tells; a caller polls it while Trap starts.
+     *
+     * @return bool False only while the server can't be reached: the connection is refused, reset or timed out, the
+     *         host or network is unreachable, a name lookup fails for now, no answer comes within the timeout, or a
+     *         proxy in front of a server still starting answers `502`, `503` or `504`. A name lookup that fails for
+     *         now is told from the English messages of glibc, musl and BSD only; elsewhere, as on Windows, it throws.
+     *
+     * @throws AuthenticationFailed The server asks for another token.
+     * @throws ConnectionFailed Retrying can't help: another status than `200`, as `404` of Trap without `--mcp`; a
+     *         host name that is not known; a TLS failure.
+     * @throws ProtocolError The answer is no JSON-RPC response, as a web page on a wrong path.
+     * @throws UnsupportedServer The server implements no contract version or protocol version the client reads.
+     */
+    public function isReady(): bool
+    {
+        try {
+            $this->caller->connection->handshake($this->caller->timeout);
+        } catch (ConnectionFailed $connectionFailed) {
+            if ($connectionFailed instanceof AuthenticationFailed || !$connectionFailed->isUnreachable()) {
+                throw $connectionFailed;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * What the server told of itself. Runs the handshake if none is kept, and throws where {@see isReady()} returns
+     * false.
+     *
+     * @throws McpException
+     */
+    public function server(): ServerInfo
+    {
+        $connection = $this->caller->connection;
+        $timeout = $this->caller->timeout;
+        $handshake = $connection->ready($timeout);
+
+        return new ServerInfo(
+            $handshake->serverName,
+            $handshake->serverVersion,
+            $handshake->protocolVersion,
+            $handshake->contract,
+            static fn(): array => $connection->tools($timeout),
+        );
+    }
+
+    /**
+     * A client for the next calls with another timeout; this one keeps its own. The two share the handshake, the
+     * session and the tool list.
+     *
+     * @throws \InvalidArgumentException For a timeout of 0 or less.
+     */
+    public function withTimeout(float $timeout): self
+    {
+        return new self(new Caller($this->caller->connection, self::checkTimeout($timeout)));
+    }
+
+    /**
+     * Calls any tool, as one the client has no method for. The answer may take the client's timeout plus the
+     * server's scan limit, and for a `*_wait` tool the wait it asks for too, up to 50 seconds. A tool that waits
+     * under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait time: call
+     * it through {@see withTimeout()}.
+     *
+     * @param array<non-empty-string, mixed> $arguments Sent as a JSON object, `{}` when empty.
+     *
+     * @throws CallFailed The server refused or failed the call; a subclass tells the kind.
+     * @throws McpException
+     */
+    public function call(string $tool, array $arguments = []): Result
+    {
+        // Any tool may scan; a `*_wait` tool waits as long as asked, 30 seconds by default
+        $serverTime = Limits::SCAN;
+        if (\str_ends_with($tool, '_wait')) {
+            /** @var mixed $wait */
+            $wait = $arguments['timeout'] ?? null;
+            $serverTime += \min(\is_int($wait) || \is_float($wait) ? \max(0.0, (float) $wait) : 30.0, Limits::WAIT);
+        }
+
+        return $this->caller->call($tool, $arguments, $serverTime);
+    }
+
+    /**
+     * The cursors of now of the events, the traces and the logs: three short calls.
+     *
+     * @throws McpException
+     */
+    public function mark(): Mark
+    {
+        return new Mark(
+            $this->cursorOfNow('events_list'),
+            $this->cursorOfNow('traces_list'),
+            $this->cursorOfNow('logs_list'),
+        );
+    }
+
+    /**
+     * A query of events, of all of them until filtered.
+     */
+    public function events(): EventQuery
+    {
+        return new EventQuery($this->caller);
+    }
+
+    /**
+     * Reads one event by its UUID. The event has no {@see Event::$text}: {@see Event::read()} gives it.
+     *
+     * @throws NotFound No event of the UUID: deleted, pushed out by newer ones, or mistyped.
+     * @throws McpException
+     */
+    public function event(string $uuid): Event
+    {
+        $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
+
+        // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
+        return Event::fromArray(
+            $this->caller->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']),
+            $this->caller,
+        );
+    }
+
+    /**
+     * Reads one event by its UUID, or null when there is none.
+     *
+     * @throws McpException
+     */
+    public function findEvent(string $uuid): ?Event
+    {
+        try {
+            return $this->event($uuid);
+        } catch (NotFound) {
+            return null;
+        }
+    }
+
+    /**
+     * The first non-empty value of `$_SERVER`, `$_ENV` and `getenv()`: dotenv loaders and test configs often fill
+     * only the superglobals. The process environment is configuration the user owns, as an argument of
+     * {@see create()} is.
+     *
+     * @return non-empty-string|null
+     *
+     * @psalm-taint-escape ssrf
+     */
+    private static function env(string $name): ?string
+    {
+        foreach ([$_SERVER[$name] ?? null, $_ENV[$name] ?? null, \getenv($name)] as $value) {
+            if (\is_string($value) && $value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private static function checkTimeout(float $timeout): float
+    {
+        $timeout > 0.0 && \is_finite($timeout) or throw new \InvalidArgumentException(
+            "The timeout must be a number of seconds above 0, got {$timeout}.",
+        );
+
+        return $timeout;
+    }
+
+    /**
+     * @return non-empty-string
+     *
+     * @throws McpException
+     */
+    private function cursorOfNow(string $tool): string
+    {
+        $answer = $this->caller->structured($tool, ['limit' => 0], Limits::SCAN);
+        $cursor = Data::string($answer, 'cursor', "the result of `{$tool}`");
+        $cursor === '' and throw new ProtocolError("`{$tool}` returned an empty cursor.");
+
+        return $cursor;
+    }
+}
