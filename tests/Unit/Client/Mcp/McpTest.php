@@ -314,6 +314,13 @@ final class McpTest
         Mcp::create(transport: new FakeTransport())->call('tool', ['a', 'b']);
     }
 
+    public function urlMustBeHttp(): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('http://');
+
+        Mcp::create('127.0.0.1:8000/mcp', transport: new FakeTransport());
+    }
+
     public function timeoutMustBePositive(): never
     {
         Expect::exception(\InvalidArgumentException::class);

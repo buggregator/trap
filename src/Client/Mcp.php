@@ -68,7 +68,7 @@ final class Mcp
      *        default length of a wait.
      * @param Transport|null $transport Another way to send the requests, as a fake one in tests.
      *
-     * @throws \InvalidArgumentException For a timeout of 0 or less.
+     * @throws \InvalidArgumentException For a URL other than http:// or https://, or a timeout of 0 or less.
      */
     public static function create(
         ?string $url = null,
@@ -77,7 +77,10 @@ final class Mcp
         ?Transport $transport = null,
     ): self {
         $url ??= self::env('TRAP_MCP_URL') ?? self::DEFAULT_URL;
-        $url === '' and throw new \InvalidArgumentException('The MCP URL must not be empty.');
+        $parts = \parse_url($url);
+        \is_array($parts) && \in_array(\strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) && ($parts['host'] ?? '') !== ''
+            or throw new \InvalidArgumentException("The MCP URL must be an http:// or https:// URL, got `{$url}`.");
+        /** @var non-empty-string $url */
         $token ??= self::env('TRAP_MCP_TOKEN');
 
         return new self(
