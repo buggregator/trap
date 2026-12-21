@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp\Internal;
 
-use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Event;
 use Buggregator\Trap\Client\Mcp\Mark;
 
@@ -44,7 +43,7 @@ final class Stream
     /**
      * @return self<Event>
      */
-    public static function events(Mcp $client): self
+    public static function events(Caller $client): self
     {
         return new self(
             list: 'events_list',

@@ -178,8 +178,43 @@ final class McpTest
         $mcp->withTimeout(30.0)->call('two');
 
         Assert::count($transport->requests, 4);
+        Assert::same($transport->requests[2]->timeout, 5.0);
         Assert::same($transport->requests[3]->timeout, 30.0);
-        Assert::same($mcp->timeout(), 5.0);
+    }
+
+    public function isNotReadyWhileTheConnectionIsRefused(): void
+    {
+        $mcp = Mcp::create('http://127.0.0.1:' . self::freePort() . '/mcp', timeout: 2.0);
+
+        Assert::false($mcp->isReady());
+    }
+
+    public function isReadyFailsAtOnceForAHostThatDoesNotResolve(): void
+    {
+        $mcp = Mcp::create('http://nonexistent.invalid:1/mcp', timeout: 5.0);
+
+        try {
+            $mcp->isReady();
+            Assert::fail('No exception.');
+        } catch (ConnectionFailed $e) {
+            Assert::false($e->isUnreachable());
+            Assert::null($e->status);
+        }
+    }
+
+    public function emptySuperglobalDoesNotHideTheProcessEnvironment(): void
+    {
+        $_SERVER['TRAP_MCP_URL'] = '';
+        $_ENV['TRAP_MCP_URL'] = '';
+        \putenv('TRAP_MCP_URL=http://getenv.test/mcp');
+        $_SERVER['TRAP_MCP_TOKEN'] = '';
+        $_ENV['TRAP_MCP_TOKEN'] = 'from-env';
+        $transport = new FakeTransport(...FakeTransport::handshake());
+
+        Mcp::create(transport: $transport)->isReady();
+
+        Assert::same($transport->requests[0]->url, 'http://getenv.test/mcp');
+        Assert::same($transport->requests[0]->headers['Authorization'], 'Bearer from-env');
     }
 
     public function isReadyRunsTheHandshakeEachTime(): void
@@ -405,5 +440,15 @@ final class McpTest
         ]);
         // The client's timeout plus the server's scan limit
         Assert::same($transport->requests[2]->timeout, 15.0);
+    }
+
+    private static function freePort(): int
+    {
+        $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        \socket_bind($socket, '127.0.0.1', 0);
+        \socket_getsockname($socket, $address, $port);
+        \socket_close($socket);
+
+        return (int) $port;
     }
 }

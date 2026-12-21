@@ -1,0 +1,135 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client\Mcp\Internal;
+
+use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
+use Buggregator\Trap\Client\Mcp\Exception\InvalidArgument;
+use Buggregator\Trap\Client\Mcp\Exception\McpException;
+use Buggregator\Trap\Client\Mcp\Exception\NotFound;
+use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
+use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
+use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
+use Buggregator\Trap\Client\Mcp\Result;
+
+/**
+ * Tool calls with the timeout of one client: the client, its queries and its models call through it.
+ *
+ * @internal
+ */
+final class Caller
+{
+    /** The `_meta` key of the kind of a failed tool call. */
+    private const ERROR_META = 'buggregator.dev/error';
+
+    private const KINDS = [
+        CallFailed::INVALID_ARGUMENT,
+        CallFailed::NOT_FOUND,
+        CallFailed::LIMIT_EXCEEDED,
+        CallFailed::UNAVAILABLE,
+        CallFailed::INTERNAL,
+    ];
+
+    /**
+     * @param float $timeout Seconds to wait for an answer beyond the time the server is asked to spend; the default
+     *        length of a wait.
+     */
+    public function __construct(
+        public readonly Connection $connection,
+        public readonly float $timeout,
+    ) {}
+
+    /**
+     * Calls a tool with the HTTP timeout of the client plus the time the server may spend on it.
+     *
+     * @param array<array-key, mixed> $arguments
+     * @param float $serverTime Seconds the server may spend: the wait asked for and its scan limit.
+     *
+     * @throws CallFailed
+     * @throws McpException
+     */
+    public function call(string $tool, array $arguments, float $serverTime = 0.0): Result
+    {
+        $tool === '' and throw new \InvalidArgumentException('The tool name must not be empty.');
+        $arguments !== [] && \array_is_list($arguments) and throw new \InvalidArgumentException(
+            'The arguments of a tool are an object: a map of names to values, not a list.',
+        );
+
+        $timeout = $this->timeout + $serverTime;
+        try {
+            $result = $this->connection->request('tools/call', [
+                'name' => $tool,
+                'arguments' => $arguments === [] ? new \stdClass() : $arguments,
+            ], $timeout);
+        } catch (RpcFailure $e) {
+            throw $this->rpcFailure($e, $tool, $arguments, $timeout);
+        }
+
+        $where = "the result of `{$tool}`";
+        /** @var mixed $structured */
+        $structured = $result['structuredContent'] ?? null;
+        $structured === null || \is_array($structured) or throw new ProtocolError("`structuredContent` of {$where} is no object.");
+        $isError = Data::bool($result, 'isError', $where, false);
+        $result = new Result(Data::objects($result, 'content', $where), $structured, Data::array($result, '_meta', $where));
+        $isError and throw self::toolError($result, $tool, $arguments);
+
+        return $result;
+    }
+
+    /**
+     * The `structuredContent` of a tool of the contract that always sends one.
+     *
+     * @param array<array-key, mixed> $arguments
+     *
+     * @return array<array-key, mixed>
+     *
+     * @throws McpException
+     */
+    public function structured(string $tool, array $arguments, float $serverTime = 0.0): array
+    {
+        return $this->call($tool, $arguments, $serverTime)->structured
+            ?? throw new ProtocolError("`{$tool}` returned no `structuredContent`.");
+    }
+
+    /**
+     * @param non-empty-string $tool
+     * @param array<array-key, mixed> $arguments
+     */
+    private static function toolError(Result $result, string $tool, array $arguments): CallFailed
+    {
+        /** @var mixed $kind */
+        $kind = $result->meta[self::ERROR_META] ?? null;
+        // An unknown or missing kind is `internal`: the list grows within a contract version
+        $kind = \in_array($kind, self::KINDS, true) ? $kind : CallFailed::INTERNAL;
+        $text = $result->text();
+        $message = "`{$tool}` failed: " . ($text === '' ? '(no message)' : $text);
+
+        return match ($kind) {
+            CallFailed::INVALID_ARGUMENT => new InvalidArgument($message, 'tools/call', $tool, $arguments, $kind),
+            CallFailed::NOT_FOUND => new NotFound($message, 'tools/call', $tool, $arguments, $kind),
+            default => new ToolFailed($message, 'tools/call', $tool, $arguments, $kind),
+        };
+    }
+
+    /**
+     * JSON-RPC `-32602` stands both for an unknown tool and, from a server whose SDK checks the schema, for a bad
+     * argument: the tool list tells them apart. It is never read before a call, as the renamed tools answer while
+     * unlisted.
+     *
+     * @param non-empty-string $tool
+     * @param array<array-key, mixed> $arguments
+     *
+     * @throws McpException
+     */
+    private function rpcFailure(RpcFailure $e, string $tool, array $arguments, float $timeout): McpException
+    {
+        if ($e->getCode() !== -32602) {
+            return new ProtocolError("`{$tool}` failed with JSON-RPC error {$e->getCode()}: {$e->getMessage()}", $e->getCode(), $e);
+        }
+
+        return \in_array($tool, $this->connection->tools($timeout), true)
+            ? new InvalidArgument("`{$tool}` failed: {$e->getMessage()}", 'tools/call', $tool, $arguments, CallFailed::INVALID_ARGUMENT, $e)
+            : new UnsupportedTool("The server has no tool `{$tool}`: {$e->getMessage()}", 'tools/call', $tool, $arguments, CallFailed::INTERNAL, $e);
+    }
+}

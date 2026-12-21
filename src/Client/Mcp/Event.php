@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp;
 
-use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
+use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Check;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 
@@ -47,7 +47,7 @@ final class Event
         public readonly string $summary,
         public readonly array $fields,
         public readonly ?string $text,
-        private readonly Mcp $client,
+        private readonly Caller $client,
     ) {}
 
     /**
@@ -57,7 +57,7 @@ final class Event
      *
      * @throws McpException
      */
-    public static function fromArray(array $data, Mcp $client): self
+    public static function fromArray(array $data, Caller $client): self
     {
         $where = 'an event';
         $uuid = Data::string($data, 'uuid', $where);
@@ -95,7 +95,7 @@ final class Event
         Check::range($maxLength, 100, \PHP_INT_MAX, 'maxLength');
 
         return $this->texts[$maxLength] ??= $this->client
-            ->callTool('event_get', ['uuid' => $this->uuid, 'max_length' => $maxLength])
+            ->call('event_get', ['uuid' => $this->uuid, 'max_length' => $maxLength])
             ->text();
     }
 
@@ -129,7 +129,7 @@ final class Event
      */
     public function delete(): void
     {
-        $this->client->callStructured('event_delete', ['uuid' => $this->uuid]);
+        $this->client->structured('event_delete', ['uuid' => $this->uuid]);
     }
 
     /**
@@ -158,7 +158,7 @@ final class Event
      */
     private function withPin(bool $pinned): self
     {
-        $answer = $this->client->callStructured('event_pin', ['uuid' => $this->uuid, 'pinned' => $pinned]);
+        $answer = $this->client->structured('event_pin', ['uuid' => $this->uuid, 'pinned' => $pinned]);
         $uuid = Data::string($answer, 'uuid', 'the result of `event_pin`');
 
         return new self(

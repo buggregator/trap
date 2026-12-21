@@ -6,6 +6,8 @@ namespace Buggregator\Trap\Client\Mcp\Transport;
 
 /**
  * One `POST` of a JSON-RPC message to the MCP endpoint.
+ *
+ * @internal
  */
 final class Request
 {

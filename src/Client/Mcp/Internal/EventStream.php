@@ -16,20 +16,26 @@ final class EventStream
     /** @var list<string>|null The `data` lines of the event being read; null before its first one. */
     private ?array $data = null;
 
+    private bool $afterCr = false;
+
     /**
      * @return list<string> The `data` of each event the bytes completed, its lines joined by `\n`.
      */
     public function feed(string $bytes): array
     {
+        // A CR that ended the last read is a whole line break: the LF of a CRLF split between two reads goes
+        if ($bytes === '') {
+            return [];
+        }
+        if ($this->afterCr && \str_starts_with($bytes, "\n")) {
+            $bytes = \substr($bytes, 1);
+        }
+        $this->afterCr = \str_ends_with($bytes, "\r");
+
         $this->buffer .= $bytes;
         $events = [];
         while (\preg_match('/\r\n|\n|\r/', $this->buffer, $match, \PREG_OFFSET_CAPTURE) === 1) {
             [$break, $offset] = $match[0];
-            // The first half of a CRLF split between two reads
-            if ($break === "\r" && $offset === \strlen($this->buffer) - 1) {
-                break;
-            }
-
             $line = \substr($this->buffer, 0, $offset);
             $this->buffer = \substr($this->buffer, $offset + \strlen($break));
             if ($line === '') {

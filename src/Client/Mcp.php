@@ -9,17 +9,14 @@ use Buggregator\Trap\Client\Mcp\EventQuery;
 use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
 use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
 use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
-use Buggregator\Trap\Client\Mcp\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
-use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
-use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
+use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Connection;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
-use Buggregator\Trap\Client\Mcp\Internal\RpcFailure;
 use Buggregator\Trap\Client\Mcp\Mark;
 use Buggregator\Trap\Client\Mcp\Result;
 use Buggregator\Trap\Client\Mcp\ServerInfo;
@@ -43,20 +40,8 @@ final class Mcp
 {
     public const DEFAULT_URL = 'http://127.0.0.1:8000/mcp';
 
-    /** The `_meta` key of the kind of a failed tool call. */
-    private const ERROR_META = 'buggregator.dev/error';
-
-    private const KINDS = [
-        CallFailed::INVALID_ARGUMENT,
-        CallFailed::NOT_FOUND,
-        CallFailed::LIMIT_EXCEEDED,
-        CallFailed::UNAVAILABLE,
-        CallFailed::INTERNAL,
-    ];
-
     private function __construct(
-        private readonly Connection $connection,
-        private readonly float $timeout,
+        private readonly Caller $caller,
     ) {}
 
     /**
@@ -66,7 +51,7 @@ final class Mcp
      * @param string|null $token The token the server asks for; else `TRAP_MCP_TOKEN`, the variable Trap reads it from.
      * @param float $timeout Seconds to wait for an answer beyond the time the server is asked to spend, and the
      *        default length of a wait.
-     * @param Transport|null $transport Another way to send the requests, as a fake one in tests.
+     * @param Transport|null $transport @internal For the tests of the client.
      *
      * @throws \InvalidArgumentException For a URL other than http:// or https://, or a timeout of 0 or less.
      */
@@ -83,27 +68,29 @@ final class Mcp
         /** @var non-empty-string $url */
         $token ??= self::env('TRAP_MCP_TOKEN');
 
-        return new self(
+        return new self(new Caller(
             new Connection($url, $token === '' ? null : $token, $transport ?? new StreamTransport()),
             self::checkTimeout($timeout),
-        );
+        ));
     }
 
     /**
      * Runs the handshake each time, so after Trap stops or restarts it tells; a caller polls it while Trap starts.
      *
-     * @return bool False only while the server can't be reached: no connection, no answer within the timeout, or
-     *         `502`, `503` or `504` of a proxy in front of a server still starting.
+     * @return bool False only while the server can't be reached: the connection is refused, reset or timed out, no
+     *         answer comes within the timeout, or a proxy in front of a server still starting answers `502`, `503`
+     *         or `504`.
      *
      * @throws AuthenticationFailed The server asks for another token.
-     * @throws ConnectionFailed The server answered another status than `200`, as `404` of Trap without `--mcp`.
+     * @throws ConnectionFailed Retrying can't help: another status than `200`, as `404` of Trap without `--mcp`; a
+     *         host name that does not resolve; a TLS failure.
      * @throws ProtocolError The answer is no JSON-RPC response, as a web page on a wrong path.
      * @throws UnsupportedServer The server implements no contract version or protocol version the client reads.
      */
     public function isReady(): bool
     {
         try {
-            $this->connection->handshake($this->timeout);
+            $this->caller->connection->handshake($this->caller->timeout);
         } catch (ConnectionFailed $e) {
             if ($e instanceof AuthenticationFailed || !$e->isUnreachable()) {
                 throw $e;
@@ -123,9 +110,9 @@ final class Mcp
      */
     public function server(): ServerInfo
     {
-        $handshake = $this->connection->ready($this->timeout);
-        $connection = $this->connection;
-        $timeout = $this->timeout;
+        $connection = $this->caller->connection;
+        $timeout = $this->caller->timeout;
+        $handshake = $connection->ready($timeout);
 
         return new ServerInfo(
             $handshake->serverName,
@@ -144,15 +131,7 @@ final class Mcp
      */
     public function withTimeout(float $timeout): self
     {
-        return new self($this->connection, self::checkTimeout($timeout));
-    }
-
-    /**
-     * Seconds to wait for an answer beyond the time the server is asked to spend; the default length of a wait.
-     */
-    public function timeout(): float
-    {
-        return $this->timeout;
+        return new self(new Caller($this->caller->connection, self::checkTimeout($timeout)));
     }
 
     /**
@@ -165,7 +144,7 @@ final class Mcp
      */
     public function call(string $tool, array $arguments = []): Result
     {
-        return $this->callTool($tool, $arguments);
+        return $this->caller->call($tool, $arguments);
     }
 
     /**
@@ -187,7 +166,7 @@ final class Mcp
      */
     public function events(): EventQuery
     {
-        return new EventQuery($this);
+        return new EventQuery($this->caller);
     }
 
     /**
@@ -201,7 +180,10 @@ final class Mcp
         $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
 
         // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
-        return Event::fromArray($this->callStructured('event_get', ['uuid' => $uuid, 'format' => 'payload']), $this);
+        return Event::fromArray(
+            $this->caller->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']),
+            $this->caller,
+        );
     }
 
     /**
@@ -219,78 +201,9 @@ final class Mcp
     }
 
     /**
-     * @internal Calls a tool with the HTTP timeout of this client plus the time the server may spend on it.
-     *
-     * @param array<array-key, mixed> $arguments
-     * @param float $serverTime Seconds the server may spend: the wait asked for and its scan limit.
-     *
-     * @throws McpException
-     */
-    public function callTool(string $tool, array $arguments, float $serverTime = 0.0): Result
-    {
-        $tool === '' and throw new \InvalidArgumentException('The tool name must not be empty.');
-        $arguments !== [] && \array_is_list($arguments) and throw new \InvalidArgumentException(
-            'The arguments of a tool are an object: a map of names to values, not a list.',
-        );
-
-        $timeout = $this->timeout + $serverTime;
-        try {
-            $result = $this->connection->request('tools/call', [
-                'name' => $tool,
-                'arguments' => $arguments === [] ? new \stdClass() : $arguments,
-            ], $timeout);
-        } catch (RpcFailure $e) {
-            throw $this->rpcFailure($e, $tool, $arguments, $timeout);
-        }
-
-        $where = "the result of `{$tool}`";
-        /** @var mixed $structured */
-        $structured = $result['structuredContent'] ?? null;
-        $structured === null || \is_array($structured) or throw new ProtocolError("`structuredContent` of {$where} is no object.");
-        $isError = Data::bool($result, 'isError', $where, false);
-        $result = new Result(Data::objects($result, 'content', $where), $structured, Data::array($result, '_meta', $where));
-        $isError and throw self::toolError($result, $tool, $arguments);
-
-        return $result;
-    }
-
-    /**
-     * @internal The `structuredContent` of a tool of the contract that always sends one.
-     *
-     * @param array<array-key, mixed> $arguments
-     *
-     * @return array<array-key, mixed>
-     *
-     * @throws McpException
-     */
-    public function callStructured(string $tool, array $arguments, float $serverTime = 0.0): array
-    {
-        return $this->callTool($tool, $arguments, $serverTime)->structured
-            ?? throw new ProtocolError("`{$tool}` returned no `structuredContent`.");
-    }
-
-    /**
-     * @param non-empty-string $tool
-     * @param array<array-key, mixed> $arguments
-     */
-    private static function toolError(Result $result, string $tool, array $arguments): CallFailed
-    {
-        /** @var mixed $kind */
-        $kind = $result->meta[self::ERROR_META] ?? null;
-        // An unknown or missing kind is `internal`: the list grows within a contract version
-        $kind = \in_array($kind, self::KINDS, true) ? $kind : CallFailed::INTERNAL;
-        $text = $result->text();
-        $message = "`{$tool}` failed: " . ($text === '' ? '(no message)' : $text);
-
-        return match ($kind) {
-            CallFailed::INVALID_ARGUMENT => new InvalidArgument($message, 'tools/call', $tool, $arguments, $kind),
-            CallFailed::NOT_FOUND => new NotFound($message, 'tools/call', $tool, $arguments, $kind),
-            default => new ToolFailed($message, 'tools/call', $tool, $arguments, $kind),
-        };
-    }
-
-    /**
-     * The process environment is configuration the user owns, as an argument of {@see create()} is.
+     * The first non-empty value of `$_SERVER`, `$_ENV` and `getenv()`: dotenv loaders and test configs often fill
+     * only the superglobals. The process environment is configuration the user owns, as an argument of
+     * {@see create()} is.
      *
      * @return non-empty-string|null
      *
@@ -298,11 +211,13 @@ final class Mcp
      */
     private static function env(string $name): ?string
     {
-        // Dotenv loaders and test configs often fill only the superglobals
-        /** @var mixed $value */
-        $value = $_SERVER[$name] ?? $_ENV[$name] ?? \getenv($name);
+        foreach ([$_SERVER[$name] ?? null, $_ENV[$name] ?? null, \getenv($name)] as $value) {
+            if (\is_string($value) && $value !== '') {
+                return $value;
+            }
+        }
 
-        return \is_string($value) && $value !== '' ? $value : null;
+        return null;
     }
 
     private static function checkTimeout(float $timeout): float
@@ -315,34 +230,14 @@ final class Mcp
     }
 
     /**
-     * JSON-RPC `-32602` stands both for an unknown tool and, from a server whose SDK checks the schema, for a bad
-     * argument: the tool list tells them apart. It is never read before a call, as the renamed tools answer while
-     * unlisted.
-     *
-     * @param non-empty-string $tool
-     * @param array<array-key, mixed> $arguments
-     *
-     * @throws McpException
-     */
-    private function rpcFailure(RpcFailure $e, string $tool, array $arguments, float $timeout): McpException
-    {
-        if ($e->getCode() !== -32602) {
-            return new ProtocolError("`{$tool}` failed with JSON-RPC error {$e->getCode()}: {$e->getMessage()}", $e->getCode(), $e);
-        }
-
-        return \in_array($tool, $this->connection->tools($timeout), true)
-            ? new InvalidArgument("`{$tool}` failed: {$e->getMessage()}", 'tools/call', $tool, $arguments, CallFailed::INVALID_ARGUMENT, $e)
-            : new UnsupportedTool("The server has no tool `{$tool}`: {$e->getMessage()}", 'tools/call', $tool, $arguments, CallFailed::INTERNAL, $e);
-    }
-
-    /**
      * @return non-empty-string
      *
      * @throws McpException
      */
     private function cursorOfNow(string $tool): string
     {
-        $cursor = Data::string($this->callStructured($tool, ['limit' => 0], Limits::SCAN), 'cursor', "the result of `{$tool}`");
+        $answer = $this->caller->structured($tool, ['limit' => 0], Limits::SCAN);
+        $cursor = Data::string($answer, 'cursor', "the result of `{$tool}`");
         $cursor === '' and throw new ProtocolError("`{$tool}` returned an empty cursor.");
 
         return $cursor;

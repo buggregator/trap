@@ -16,9 +16,17 @@ use Buggregator\Trap\Client\Mcp\Transport;
  * A request holds the PHP process until its answer is read, a wait included: requests from parallel fibers run one
  * after another. Each request opens a connection with `Connection: close` and closes it once the answer is read, so
  * a late answer is never read as the answer to another request, and closing stops a wait on the server.
+ *
+ * @internal
  */
 final class StreamTransport implements Transport
 {
+    /** `ETIMEDOUT` of Linux, BSD and macOS, and Winsock. */
+    private const TIMED_OUT = [110, 60, 10060];
+
+    /** `ECONNREFUSED`, `ECONNRESET` and `ECONNABORTED` of Linux, BSD and macOS, and Winsock. */
+    private const REFUSED_OR_RESET = [111, 61, 10061, 104, 54, 10054, 103, 53, 10053];
+
     #[\Override]
     public function send(Request $request): Response
     {
@@ -66,6 +74,7 @@ final class StreamTransport implements Transport
         $host = $parts['host'] ?? '';
         ($scheme === 'http' || $scheme === 'https') && $host !== '' or throw new ConnectionFailed(
             "The MCP endpoint `{$url}` is no http:// or https:// URL.",
+            unreachable: false,
         );
         $path = $parts['path'] ?? '';
         $target = $path === '' ? '/' : $path;
@@ -99,7 +108,7 @@ final class StreamTransport implements Transport
             return $stream;
         }
 
-        $timedOut = \in_array($errorCode, [60, 110, 10060], true) || \stripos($errorMessage, 'timed out') !== false;
+        $timedOut = \in_array($errorCode, self::TIMED_OUT, true) || \stripos($errorMessage, 'timed out') !== false;
         throw new ConnectionFailed(
             \sprintf(
                 'Unable to connect to %s: %s',
@@ -107,6 +116,8 @@ final class StreamTransport implements Transport
                 $errorMessage === '' ? "error {$errorCode}" : $errorMessage,
             ),
             timedOut: $timedOut,
+            // A host name that does not resolve or a TLS failure stays so: polling would only run out its time
+            unreachable: $timedOut || \in_array($errorCode, self::REFUSED_OR_RESET, true),
         );
     }
 
@@ -140,6 +151,7 @@ final class StreamTransport implements Transport
         $line ?? throw new ConnectionFailed("{$url} closed the connection without an answer.");
         \preg_match('#^HTTP/\d(?:\.\d)? (\d{3})#', $line, $match) === 1 or throw new ConnectionFailed(
             "{$url} answered something else than HTTP: " . \substr($line, 0, 100),
+            unreachable: false,
         );
 
         $headers = [];
@@ -171,9 +183,7 @@ final class StreamTransport implements Transport
             while (true) {
                 $line = $reader->line() ?? throw self::cut($url);
                 $size = \trim(\explode(';', $line, 2)[0]);
-                \preg_match('/^[0-9a-f]{1,15}$/i', $size) === 1 or throw new ConnectionFailed(
-                    "{$url} sent a malformed chunked body.",
-                );
+                \preg_match('/^[0-9a-f]{1,15}$/i', $size) === 1 or throw self::malformed($url);
                 $size = (int) \hexdec($size);
                 if ($size === 0) {
                     // The trailer, up to the empty line
@@ -181,7 +191,7 @@ final class StreamTransport implements Transport
                     return;
                 }
                 yield $reader->bytes($size);
-                $reader->line() === '' or throw new ConnectionFailed("{$url} sent a malformed chunked body.");
+                $reader->line() === '' or throw self::malformed($url);
             }
         }
 
@@ -239,6 +249,11 @@ final class StreamTransport implements Transport
     private static function isEventStream(string $contentType): bool
     {
         return \strtolower(\trim(\explode(';', $contentType, 2)[0])) === 'text/event-stream';
+    }
+
+    private static function malformed(string $url): ConnectionFailed
+    {
+        return new ConnectionFailed("{$url} sent a malformed chunked body.", unreachable: false);
     }
 
     private static function cut(string $url): ConnectionFailed

@@ -43,7 +43,13 @@ final class EventQueryTest
         yield 'empty list in where' => [static fn(EventQuery $q) => $q->where(['a' => []])];
         yield 'nested list in where' => [static fn(EventQuery $q) => $q->where(['a' => [['b']]])];
         yield 'list as where' => [static fn(EventQuery $q) => $q->where(['x', 'y'])];
+        yield 'empty string in where' => [static fn(EventQuery $q) => $q->where(['a' => ''])];
+        yield 'empty string in a list of where' => [static fn(EventQuery $q) => $q->where(['a' => ['x', '']])];
         yield 'empty search' => [static fn(EventQuery $q) => $q->search('')];
+        yield 'search of spaces' => [static fn(EventQuery $q) => $q->search("  \t ")];
+        yield 'search of quotes' => [static fn(EventQuery $q) => $q->search('""')];
+        yield 'search of a quoted space' => [static fn(EventQuery $q) => $q->search('" "')];
+        yield 'search of a no-break space' => [static fn(EventQuery $q) => $q->search("\u{A0}")];
         yield 'empty pattern' => [static fn(EventQuery $q) => $q->match('')];
         yield 'upper-case unit' => [static fn(EventQuery $q) => $q->from('5M')];
         yield 'over 100 years' => [static fn(EventQuery $q) => $q->from('6000w')];
@@ -316,6 +322,9 @@ final class EventQueryTest
         Assert::same([$first['since'], $first['count'], $first['include'], $first['max_length']], ['e.1:0', 2, 'text', 2000]);
         Assert::same([$second['since'], $second['count']], ['e.1:5', 1]);
         Assert::float($first['timeout'])->lessThanOrEqual(10.0)->greaterThan(9.0);
+        // The client's timeout, the wait asked for and the server's scan limit
+        Assert::same($this->transport->requests[2]->timeout, 5.0 + $first['timeout'] + 10.0);
+        Assert::same($this->transport->requests[3]->timeout, 5.0 + $second['timeout'] + 10.0);
     }
 
     public function waitForWaitsAgainAfterAWaitThatTimedOutBeforeTheDeadline(): void

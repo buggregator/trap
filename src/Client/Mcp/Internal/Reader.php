@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp\Internal;
 
-use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
@@ -34,7 +33,7 @@ final class Reader
      * @param Stream<T> $stream
      */
     public function __construct(
-        private readonly Mcp $client,
+        private readonly Caller $client,
         private readonly Stream $stream,
     ) {}
 
@@ -90,7 +89,7 @@ final class Reader
     public function first(array $arguments, bool $newest): ?object
     {
         $arguments['limit'] = 1;
-        $deadline = \microtime(true) + $this->client->timeout();
+        $deadline = \microtime(true) + $this->client->timeout;
         while (true) {
             $page = $this->list($arguments);
             if ($page->items !== []) {
@@ -103,7 +102,7 @@ final class Reader
             if ($newest) {
                 \microtime(true) < $deadline or throw new ScanIncomplete(
                     "`{$this->stream->list}` in newest order got only pages cut by the server's time limit within "
-                    . "{$this->client->timeout()} s: a match may be left unchecked. Narrow the filter, or take a "
+                    . "{$this->client->timeout} s: a match may be left unchecked. Narrow the filter, or take a "
                     . 'client with a longer timeout.',
                     $this->stream->list,
                     $arguments,
@@ -139,7 +138,7 @@ final class Reader
      */
     public function wait(array $arguments, int $count, float $timeout): WaitResult
     {
-        $answer = $this->client->callStructured(
+        $answer = $this->client->structured(
             $this->stream->wait,
             $arguments + ['count' => $count, 'timeout' => $timeout],
             $timeout + Limits::SCAN,
@@ -187,7 +186,7 @@ final class Reader
             $wait = $followUp ? 0.0 : \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
             $arguments['since'] = $cursor;
             try {
-                $answer = $this->client->callStructured(
+                $answer = $this->client->structured(
                     $this->stream->wait,
                     $arguments + ['count' => \min($count - \count($matched), $this->stream->maxCount), 'timeout' => $wait],
                     $wait + Limits::SCAN,
@@ -238,7 +237,7 @@ final class Reader
      */
     private function list(array $arguments): Page
     {
-        $answer = $this->client->callStructured($this->stream->list, $arguments, Limits::SCAN);
+        $answer = $this->client->structured($this->stream->list, $arguments, Limits::SCAN);
 
         return new Page(...$this->read($answer, $this->stream->list));
     }
@@ -307,7 +306,7 @@ final class Reader
     private function describe(string $since): string
     {
         try {
-            $answer = $this->client->callStructured(
+            $answer = $this->client->structured(
                 $this->stream->list,
                 ['since' => $since, 'limit' => self::DESCRIBE_LIMIT],
                 Limits::SCAN,

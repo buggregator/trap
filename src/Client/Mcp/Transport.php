@@ -14,6 +14,8 @@ use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
  *
  * The client builds the requests and reads the answers; a transport moves bytes. The default one is
  * {@see StreamTransport}; tests plug in a fake one.
+ *
+ * @internal Not ready for other implementations: one would have to find the answer in an event stream itself.
  */
 interface Transport
 {

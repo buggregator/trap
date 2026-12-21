@@ -45,7 +45,28 @@ final class Check
     }
 
     /**
-     * A field condition: a string, where `*` stands for any characters, or a number; or a non-empty list of them.
+     * Words of a search: a search of only spaces or quotes takes nothing.
+     *
+     * @return non-empty-string
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function words(string $words): string
+    {
+        $words = self::string($words, 'search');
+        // The spaces the server splits words at; ASCII ones only in a string that isn't UTF-8
+        $rest = \preg_replace('/[\s"\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]+/u', '', $words)
+            ?? \preg_replace('/[\s"]+/', '', $words);
+        $rest === '' and throw new \InvalidArgumentException(
+            '`search` holds no words: leave it out to take any text.',
+        );
+
+        return $words;
+    }
+
+    /**
+     * A field condition: a non-empty string, where `*` stands for any characters, or a number; or a non-empty list
+     * of them.
      *
      * @param array<array-key, mixed> $fields
      *
@@ -104,6 +125,9 @@ final class Check
                 $field,
                 \get_debug_type($value),
             ));
+        $value === '' and throw new \InvalidArgumentException(
+            "`where` has an empty string for `{$field}`, which takes nothing: match any value with `*`.",
+        );
 
         return $value;
     }

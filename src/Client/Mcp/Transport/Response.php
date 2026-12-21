@@ -6,6 +6,8 @@ namespace Buggregator\Trap\Client\Mcp\Transport;
 
 /**
  * The answer to a {@see Request}.
+ *
+ * @internal
  */
 final class Response
 {

@@ -8,6 +8,7 @@ use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
 use Buggregator\Trap\Client\Mcp\Exception\ScanIncomplete;
 use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
+use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Check;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
@@ -47,7 +48,7 @@ final class EventQuery
      * @internal Built by {@see Mcp::events()}.
      */
     public function __construct(
-        private readonly Mcp $client,
+        private readonly Caller $client,
     ) {}
 
     /**
@@ -102,7 +103,7 @@ final class EventQuery
      */
     public function search(string $words): self
     {
-        $query = $this->withFilter('search', Check::string($words, 'search'));
+        $query = $this->withFilter('search', Check::words($words));
         unset($query->filter['regex']);
 
         return $query;
@@ -245,15 +246,16 @@ final class EventQuery
         $arguments = $this->filterArguments(\microtime(true)) + $this->textArguments();
         $arguments['since'] = $this->since ?? $this->reader()->mark();
 
-        return $this->reader()->wait($arguments, $count, $timeout ?? \min($this->client->timeout(), Limits::WAIT));
+        return $this->reader()->wait($arguments, $count, $timeout ?? \min($this->client->timeout, Limits::WAIT));
     }
 
     /**
      * Waits until `$count` distinct matching events came, in as many `events_wait` calls as it takes. Without
      * {@see since()}, the cursor of now is taken first.
      *
-     * An event updated in place comes again: each version goes through `$until`, and the event counts once, at its
-     * last version that passed. The result is what arrived, not a re-check of the store.
+     * An event updated in place comes again, and each version goes through `$until`: passing, it replaces the older
+     * version among the matched events; failing, the event leaves the matched ones for the rejected ones. The result
+     * is what arrived, not a re-check of the store.
      *
      * @param int $count 1 or more.
      * @param float|null $timeout Seconds, the client's timeout by default; 0 reads what has already arrived. The
@@ -281,7 +283,7 @@ final class EventQuery
             $filter + $this->textArguments(),
             $since,
             $count,
-            $timeout ?? $this->client->timeout(),
+            $timeout ?? $this->client->timeout,
             $until === null ? null : \Closure::fromCallable($until),
             self::describe($filter),
         );
@@ -316,7 +318,7 @@ final class EventQuery
         $removed = 0;
         $keptPinned = 0;
         do {
-            $answer = $this->client->callStructured('events_clear', $arguments, Limits::SCAN);
+            $answer = $this->client->structured('events_clear', $arguments, Limits::SCAN);
             $where = 'the result of `events_clear`';
             $removed += Data::int($answer, 'removed', $where);
             $keptPinned += Data::int($answer, 'kept_pinned', $where, 0);
