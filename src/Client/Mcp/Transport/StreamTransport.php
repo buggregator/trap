@@ -1,0 +1,242 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client\Mcp\Transport;
+
+use Buggregator\Trap\Client\Internal\Silently;
+use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
+use Buggregator\Trap\Client\Mcp\Internal\EventStream;
+use Buggregator\Trap\Client\Mcp\Internal\SocketReader;
+use Buggregator\Trap\Client\Mcp\Transport;
+
+/**
+ * HTTP/1.1 on blocking PHP streams, one request per connection.
+ *
+ * A request holds the PHP process until its answer is read, a wait included: requests from parallel fibers run one
+ * after another. Each request opens a connection with `Connection: close` and closes it once the answer is read, so
+ * a late answer is never read as the answer to another request, and closing stops a wait on the server.
+ */
+final class StreamTransport implements Transport
+{
+    #[\Override]
+    public function send(Request $request): Response
+    {
+        $deadline = \microtime(true) + $request->timeout;
+        [$scheme, $host, $port, $target] = self::parseUrl($request->url);
+        $stream = self::connect($scheme, $host, $port, $request);
+        try {
+            $head = "POST {$target} HTTP/1.1\r\nHost: {$host}:{$port}\r\n";
+            foreach ($request->headers as $name => $value) {
+                $head .= "{$name}: {$value}\r\n";
+            }
+            $head .= 'Content-Length: ' . \strlen($request->body) . "\r\nConnection: close\r\n\r\n";
+            // No half-close after the request: a server may take it for a disconnect and stop a wait
+            self::write($stream, $head . $request->body, $deadline, $request->url);
+
+            $reader = new SocketReader($stream, $deadline, $request->url);
+            do {
+                [$status, $headers] = self::readHead($reader, $request->url);
+            } while ($status < 200);
+
+            $chunks = self::body($reader, $headers, $status, $request->url);
+            if (self::isEventStream($headers['content-type'] ?? '')) {
+                return new Response($status, $headers, self::findMessage($chunks, $request->id));
+            }
+
+            $body = '';
+            foreach ($chunks as $chunk) {
+                $body .= $chunk;
+            }
+
+            return new Response($status, $headers, $body);
+        } finally {
+            Silently::run(static fn(): bool => \fclose($stream));
+        }
+    }
+
+    /**
+     * @return array{'http'|'https', non-empty-string, int, non-empty-string}
+     */
+    private static function parseUrl(string $url): array
+    {
+        $parts = \parse_url($url);
+        $parts === false and $parts = [];
+        $scheme = \strtolower($parts['scheme'] ?? '');
+        $host = $parts['host'] ?? '';
+        ($scheme === 'http' || $scheme === 'https') && $host !== '' or throw new ConnectionFailed(
+            "The MCP endpoint `{$url}` is no http:// or https:// URL.",
+        );
+        $path = $parts['path'] ?? '';
+        $target = $path === '' ? '/' : $path;
+        isset($parts['query']) and $target .= '?' . $parts['query'];
+
+        return [$scheme, $host, $parts['port'] ?? ($scheme === 'https' ? 443 : 80), $target];
+    }
+
+    /**
+     * @param non-empty-string $host
+     *
+     * @return resource
+     */
+    private static function connect(string $scheme, string $host, int $port, Request $request): mixed
+    {
+        $context = \stream_context_create(['ssl' => ['peer_name' => \trim($host, '[]'), 'SNI_enabled' => true]]);
+        $timeout = \max(0.001, $request->timeout);
+        $errorCode = 0;
+        $errorMessage = '';
+        $stream = Silently::run(static function () use ($scheme, $host, $port, $timeout, $context, &$errorCode, &$errorMessage): mixed {
+            return \stream_socket_client(
+                ($scheme === 'https' ? 'tls' : 'tcp') . "://{$host}:{$port}",
+                $errorCode,
+                $errorMessage,
+                $timeout,
+                \STREAM_CLIENT_CONNECT,
+                $context,
+            );
+        });
+        if (\is_resource($stream)) {
+            return $stream;
+        }
+
+        $timedOut = \in_array($errorCode, [60, 110, 10060], true) || \stripos($errorMessage, 'timed out') !== false;
+        throw new ConnectionFailed(
+            \sprintf(
+                'Unable to connect to %s: %s',
+                $request->url,
+                $errorMessage === '' ? "error {$errorCode}" : $errorMessage,
+            ),
+            timedOut: $timedOut,
+        );
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private static function write(mixed $stream, string $data, float $deadline, string $url): void
+    {
+        while ($data !== '') {
+            $left = (int) (($deadline - \microtime(true)) * 1_000_000.0);
+            $left > 0 or throw new ConnectionFailed("Sending the request to {$url} took too long.", timedOut: true);
+            Silently::run(static fn(): bool => \stream_set_timeout($stream, \intdiv($left, 1_000_000), $left % 1_000_000));
+            $written = Silently::run(static fn(): int|false => \fwrite($stream, $data));
+            $written === false || $written === 0 and throw new ConnectionFailed("Unable to send the request to {$url}.");
+            $data = \substr($data, $written);
+        }
+    }
+
+    /**
+     * @return array{int, array<lowercase-string, string>}
+     */
+    private static function readHead(SocketReader $reader, string $url): array
+    {
+        $line = $reader->line();
+        $line ?? throw new ConnectionFailed("{$url} closed the connection without an answer.");
+        \preg_match('#^HTTP/\d(?:\.\d)? (\d{3})#', $line, $match) === 1 or throw new ConnectionFailed(
+            "{$url} answered something else than HTTP: " . \substr($line, 0, 100),
+        );
+
+        $headers = [];
+        while (($line = $reader->line() ?? throw self::cut($url)) !== '') {
+            [$name, $value] = \explode(':', $line, 2) + [1 => ''];
+            $name = \strtolower(\trim($name));
+            $value = \trim($value);
+            $headers[$name] = isset($headers[$name]) ? "{$headers[$name]}, {$value}" : $value;
+        }
+
+        return [(int) $match[1], $headers];
+    }
+
+    /**
+     * The decoded body, in pieces as they arrive.
+     *
+     * @param array<lowercase-string, string> $headers
+     *
+     * @return \Generator<int, string>
+     */
+    private static function body(SocketReader $reader, array $headers, int $status, string $url): \Generator
+    {
+        if ($status === 204 || $status === 304) {
+            return;
+        }
+
+        $codings = \array_map('trim', \explode(',', \strtolower($headers['transfer-encoding'] ?? '')));
+        if (\end($codings) === 'chunked') {
+            while (true) {
+                $line = $reader->line() ?? throw self::cut($url);
+                $size = \trim(\explode(';', $line, 2)[0]);
+                \preg_match('/^[0-9a-f]{1,15}$/i', $size) === 1 or throw new ConnectionFailed(
+                    "{$url} sent a malformed chunked body.",
+                );
+                $size = (int) \hexdec($size);
+                if ($size === 0) {
+                    // The trailer, up to the empty line
+                    while (($line = $reader->line()) !== null && $line !== '');
+                    return;
+                }
+                yield $reader->bytes($size);
+                $reader->line() === '' or throw new ConnectionFailed("{$url} sent a malformed chunked body.");
+            }
+        }
+
+        if (isset($headers['content-length'])) {
+            $left = (int) $headers['content-length'];
+            while ($left > 0) {
+                $part = $reader->some($left) ?? throw self::cut($url);
+                $left -= \strlen($part);
+                yield $part;
+            }
+
+            return;
+        }
+
+        while (($part = $reader->some()) !== null) {
+            yield $part;
+        }
+    }
+
+    /**
+     * Reads the events until the one that answers the request, so a stream the server keeps open after it does not
+     * hold the client.
+     *
+     * @param \Generator<int, string> $chunks
+     *
+     * @return string The `data` of the answer; empty when the stream ends without it.
+     */
+    private static function findMessage(\Generator $chunks, ?int $id): string
+    {
+        if ($id === null) {
+            return '';
+        }
+
+        $events = new EventStream();
+        foreach ($chunks as $chunk) {
+            foreach ($events->feed($chunk) as $data) {
+                if (\trim($data) === '') {
+                    continue;
+                }
+
+                /** @var mixed $message */
+                $message = \json_decode($data, true);
+                if (\is_array($message)
+                    && ($message['id'] ?? null) === $id
+                    && (\array_key_exists('result', $message) || \array_key_exists('error', $message))
+                ) {
+                    return $data;
+                }
+            }
+        }
+
+        return '';
+    }
+
+    private static function isEventStream(string $contentType): bool
+    {
+        return \strtolower(\trim(\explode(';', $contentType, 2)[0])) === 'text/event-stream';
+    }
+
+    private static function cut(string $url): ConnectionFailed
+    {
+        return new ConnectionFailed("The connection to {$url} closed in the middle of the answer.");
+    }
+}

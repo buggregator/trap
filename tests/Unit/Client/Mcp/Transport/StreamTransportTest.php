@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Tests\Unit\Client\Mcp\Transport;
+
+use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
+use Buggregator\Trap\Client\Mcp\Transport\Request;
+use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
+use Buggregator\Trap\Tests\Unit\Client\Mcp\Stub\CannedServer;
+use Testo\Assert;
+use Testo\Codecov\Covers;
+use Testo\Expect;
+use Testo\Test;
+
+#[Test]
+#[Covers(StreamTransport::class)]
+final class StreamTransportTest
+{
+    private const ANSWER = '{"jsonrpc":"2.0","id":7,"result":{}}';
+
+    public function sendsOnePostWithCloseAndReadsContentLength(): void
+    {
+        $server = new CannedServer([
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: "
+            . \strlen(self::ANSWER) . "\r\n\r\n" . self::ANSWER,
+        ]);
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->status, 200);
+        Assert::same($response->body, self::ANSWER);
+        Assert::same($response->header('MCP-Session-Id'), 's1');
+        Assert::string($server->request())
+            ->startsWith("POST /mcp HTTP/1.1\r\n")
+            ->contains("\r\nConnection: close\r\n")
+            ->contains("\r\nContent-Type: application/json\r\n")
+            ->contains("\r\nContent-Length: 7\r\n")
+            ->endsWith("\r\n\r\n{\"a\":1}");
+    }
+
+    public function readsChunkedBodyArrivingInPieces(): void
+    {
+        $server = new CannedServer(
+            [
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;x=1\r\n{\"jso",
+                "\r\n",
+                self::chunk(\substr(self::ANSWER, 5)) . "0\r\nX-Trailer: 1\r\n\r\n",
+            ],
+            pause: 0.05,
+        );
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->body, self::ANSWER);
+    }
+
+    public function readsBodyUpToClose(): void
+    {
+        $server = new CannedServer(["HTTP/1.1 202 Accepted\r\n\r\n", 'late'], pause: 0.05);
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->status, 202);
+        Assert::same($response->body, 'late');
+    }
+
+    public function takesMatchingEventOfStreamKeptOpen(): void
+    {
+        $server = new CannedServer(
+            [
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+                self::chunk("id: 1\r\ndata:\r\n\r\n"),
+                self::chunk(": comment\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"),
+                self::chunk("data: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{}}\n\ndata: {\"jsonrpc\":\"2.0\",\r"),
+                self::chunk("\ndata: \"id\":7,\"result\":{}}\r\n\r\n"),
+            ],
+            pause: 0.05,
+            hold: 10.0,
+        );
+        $start = \microtime(true);
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->body, "{\"jsonrpc\":\"2.0\",\n\"id\":7,\"result\":{}}");
+        Assert::float(\microtime(true) - $start)->lessThan(5.0);
+    }
+
+    public function joinsRepeatedHeaders(): void
+    {
+        $server = new CannedServer(["HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 401 Unauthorized\r\nX-A: 1\r\nx-a: 2\r\nContent-Length: 0\r\n\r\n"]);
+
+        $response = (new StreamTransport())->send(self::request($server->url()));
+
+        Assert::same($response->status, 401);
+        Assert::same($response->header('x-a'), '1, 2');
+    }
+
+    public function failsWhenNoAnswerComesInTime(): never
+    {
+        $server = new CannedServer([], hold: 5.0);
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('within the timeout');
+
+        (new StreamTransport())->send(self::request($server->url(), timeout: 0.3));
+    }
+
+    public function failsWhenTheServerClosesWithoutAnswer(): never
+    {
+        $server = new CannedServer([]);
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('without an answer');
+
+        (new StreamTransport())->send(self::request($server->url()));
+    }
+
+    public function failsWhenRefused(): never
+    {
+        $port = self::freePort();
+
+        Expect::exception(ConnectionFailed::class)->withMessageContaining('Unable to connect');
+
+        (new StreamTransport())->send(self::request("http://127.0.0.1:{$port}/mcp", timeout: 2.0));
+    }
+
+    private static function freePort(): int
+    {
+        $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        \socket_bind($socket, '127.0.0.1', 0);
+        \socket_getsockname($socket, $address, $port);
+        \socket_close($socket);
+
+        return (int) $port;
+    }
+
+    private static function request(string $url, float $timeout = 5.0): Request
+    {
+        \assert($url !== '');
+
+        return new Request($url, ['Content-Type' => 'application/json'], '{"a":1}', 7, $timeout);
+    }
+
+    private static function chunk(string $data): string
+    {
+        return \dechex(\strlen($data)) . "\r\n" . $data . "\r\n";
+    }
+}
