@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Protocol;
 
 use Buggregator\Trap\Module\Mcp\Config\Mcp;
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Protocol\JsonRpc;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
@@ -12,6 +13,7 @@ use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Server\Event\AttachedFile;
 use Buggregator\Trap\Server\Event\Event;
@@ -39,6 +41,8 @@ use Testo\Test;
 #[Covers(McpServer::class)]
 #[Covers(Arguments::class)]
 #[Covers(EventAssets::class)]
+#[Covers(ErrorKind::class)]
+#[Covers(ToolError::class)]
 final class McpServerTest
 {
     /**
@@ -165,7 +169,7 @@ final class McpServerTest
     {
         $result = self::server()->request('initialize', ['protocolVersion' => '2025-11-25']);
 
-        Assert::same($result['_meta'], ['buggregator.dev/contract' => '0']);
+        Assert::same($result['_meta'], ['buggregator.dev/contract' => '1']);
     }
 
     public function testEventGetDeclaresNoOutputSchema(): void
@@ -192,6 +196,7 @@ final class McpServerTest
         Assert::same($result, [
             'content' => [['type' => 'text', 'text' => 'Tool echo returned a list instead of an object.']],
             'isError' => true,
+            '_meta' => [ErrorKind::META => 'internal'],
         ]);
     }
 
@@ -199,7 +204,65 @@ final class McpServerTest
     {
         $result = self::server()->request('tools/call', ['name' => 'echo', 'arguments' => ['fail' => 'Broken']]);
 
-        Assert::same($result, ['content' => [['type' => 'text', 'text' => 'Broken']], 'isError' => true]);
+        Assert::same($result, [
+            'content' => [['type' => 'text', 'text' => 'Broken']],
+            'isError' => true,
+            '_meta' => [ErrorKind::META => 'internal'],
+        ]);
+    }
+
+    #[DataSet(['event_get', ['uuid' => ''], 'invalid_argument'], 'malformed argument')]
+    #[DataSet(['events_list', ['type' => []], 'invalid_argument'], 'condition that takes nothing')]
+    #[DataSet(['event_get', ['uuid' => 'missing'], 'not_found'], 'no event')]
+    #[DataSet(['event_pin', ['uuid' => 'missing'], 'not_found'], 'no event to pin')]
+    #[DataSet(['event_delete', ['uuids' => ['missing']], 'not_found'], 'none of the events to delete')]
+    #[DataSet(['profile_summary', ['id' => 'missing'], 'not_found'], 'no profile')]
+    #[DataSet(['xdebug_trace_summary', ['uuid' => 'missing'], 'not_found'], 'no Xdebug trace')]
+    #[DataSet(['xdebug_sessions', [], 'unavailable'], 'Xdebug off')]
+    #[DataSet(['xdebug_eval', ['expression' => '1'], 'unavailable'], 'eval off')]
+    public function testFailedCallTellsItsKind(string $tool, array $arguments, string $kind): void
+    {
+        $server = new McpServer(self::filledTrap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => $tool, 'arguments' => $arguments]);
+
+        Assert::true($result['isError']);
+        Assert::same($result['_meta'], [ErrorKind::META => $kind]);
+    }
+
+    public function testFilterThatHitsAPcreLimitIsLimitExceeded(): void
+    {
+        $trap = new Trap();
+        $trap->add(Trap::dump(\str_repeat('a', 40) . 'b'));
+        $server = new McpServer($trap->get(Tools::class));
+        $limit = \ini_get('pcre.backtrack_limit');
+        $jit = \ini_get('pcre.jit');
+        // Without JIT the limit is of backtracking: the error is the same on every platform
+        \ini_set('pcre.backtrack_limit', '1000');
+        \ini_set('pcre.jit', '0');
+
+        try {
+            $result = $server->request('tools/call', [
+                'name' => 'events_list',
+                'arguments' => ['search' => '(a+)+$', 'regex' => true],
+            ]);
+        } finally {
+            \ini_set('pcre.backtrack_limit', (string) $limit);
+            \ini_set('pcre.jit', (string) $jit);
+        }
+
+        Assert::true($result['isError']);
+        Assert::string($result['content'][0]['text'])->contains('Backtrack limit exhausted');
+        Assert::same($result['_meta'], [ErrorKind::META => 'limit_exceeded']);
+    }
+
+    public function testToolErrorOfAKindKeepsIt(): void
+    {
+        Assert::same(ErrorKind::of(ToolError::notFound('')), ErrorKind::NotFound);
+        Assert::same(ErrorKind::of(ToolError::limitExceeded('')), ErrorKind::LimitExceeded);
+        Assert::same(ErrorKind::of(ToolError::unavailable('')), ErrorKind::Unavailable);
+        Assert::same(ErrorKind::of(new \InvalidArgumentException()), ErrorKind::InvalidArgument);
+        Assert::same(ErrorKind::of(new \LogicException()), ErrorKind::Internal);
     }
 
     public function testWaitingToolFailsInBatch(): void
@@ -212,6 +275,7 @@ final class McpServerTest
 
         Assert::true($waiting['isError']);
         Assert::string($waiting['content'][0]['text'])->contains("`wait` can't run in a JSON-RPC batch");
+        Assert::same($waiting['_meta'], [ErrorKind::META => 'invalid_argument']);
         Assert::false($other['isError']);
         Assert::same($single['content'], [['type' => 'text', 'text' => 'done']]);
     }
@@ -259,7 +323,7 @@ final class McpServerTest
             $unknown[0],
             $tool,
             \implode('`, `', $declared),
-        )]], 'isError' => true]);
+        )]], 'isError' => true, '_meta' => [ErrorKind::META => 'invalid_argument']]);
         // Nothing ran: `events_clear` deleted no events
         Assert::count($trap->store, 2);
     }
@@ -290,7 +354,7 @@ final class McpServerTest
         Assert::same($result, ['content' => [[
             'type' => 'text',
             'text' => 'Unknown arguments `spans`, `0`; `trace_get` takes: `trace_id`, `project`, `format`, `max_length`, `max_spans`.',
-        ]], 'isError' => true]);
+        ]], 'isError' => true, '_meta' => [ErrorKind::META => 'invalid_argument']]);
     }
 
     public function testDeclaredArgumentsRun(): void
@@ -382,7 +446,10 @@ final class McpServerTest
         Assert::same($result, [
             'content' => [['type' => 'text', 'text' => $message]],
             'isError' => true,
-            '_meta' => [McpServer::DEPRECATED => 'renamed to ' . $trap->get(Tools::class)->renamed($tool)?->name()],
+            '_meta' => [
+                McpServer::DEPRECATED => 'renamed to ' . $trap->get(Tools::class)->renamed($tool)?->name(),
+                ErrorKind::META => 'invalid_argument',
+            ],
         ]);
     }
 
@@ -398,7 +465,7 @@ final class McpServerTest
                 'text' => 'No event with UUID `missing`: it may have been deleted. Call `events_list` for the current UUIDs.',
             ]],
             'isError' => true,
-            '_meta' => [McpServer::DEPRECATED => 'renamed to event_get'],
+            '_meta' => [McpServer::DEPRECATED => 'renamed to event_get', ErrorKind::META => 'not_found'],
         ]);
     }
 
@@ -414,6 +481,7 @@ final class McpServerTest
 
         Assert::same($result['content'][0]['text'], $message);
         Assert::true($result['isError']);
+        Assert::same($result['_meta'][ErrorKind::META], 'invalid_argument');
     }
 
     public function testFirstCallOfEachOldNameIsLogged(): void
@@ -454,7 +522,10 @@ final class McpServerTest
 
         Assert::true($result['isError']);
         Assert::string($result['content'][0]['text'])->contains("`wait_for_events` can't run in a JSON-RPC batch");
-        Assert::same($result['_meta'], [McpServer::DEPRECATED => 'renamed to events_wait']);
+        Assert::same($result['_meta'], [
+            McpServer::DEPRECATED => 'renamed to events_wait',
+            ErrorKind::META => 'invalid_argument',
+        ]);
     }
 
     #[DataSet([['name' => 'missing']], 'unknown tool')]

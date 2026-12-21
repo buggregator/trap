@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\DeleteEvent;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
@@ -64,7 +66,7 @@ final class DeleteEventTest
     {
         [$trap] = self::trap();
 
-        Expect::exception(\InvalidArgumentException::class)
+        Expect::exception(ToolError::class)
             ->withMessage('No event with UUID `nope`: it may have been deleted before or pushed out by newer events. Call `events_list` for the current UUIDs.');
 
         $trap->get(DeleteEvent::class)->call(['uuid' => 'nope']);
@@ -80,7 +82,8 @@ final class DeleteEventTest
         try {
             $tool->call(['uuids' => [$id, 'nope']]);
             Assert::fail('The call must fail.');
-        } catch (\InvalidArgumentException $e) {
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::NotFound);
             Assert::string($e->getMessage())->startsWith('None of the UUIDs is of a stored event: they may have been deleted');
         }
 

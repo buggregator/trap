@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Support\SearchWords;
 
 /**
@@ -102,7 +103,7 @@ final class TextSearch
      * @param string|\Closure(): string ...$texts A closure for a text that costs to get: it is called only when
      *        the texts before it do not match.
      *
-     * @throws \InvalidArgumentException When the regular expression hits a PCRE limit, as with nested quantifiers.
+     * @throws ToolError When the regular expression hits a PCRE limit, as with nested quantifiers.
      */
     public function matches(string|\Closure ...$texts): bool
     {
@@ -151,7 +152,7 @@ final class TextSearch
     /**
      * @param non-empty-string $regex
      *
-     * @throws \InvalidArgumentException
+     * @throws ToolError
      */
     private function matchesRegex(string $regex, string $text): bool
     {
@@ -160,7 +161,7 @@ final class TextSearch
         $result === false && \preg_last_error() === \PREG_BAD_UTF8_ERROR
             and $result = \preg_match($regex, \mb_scrub($text, 'UTF-8'));
 
-        $result !== false or throw new \InvalidArgumentException(\sprintf(
+        $result !== false or throw ToolError::limitExceeded(\sprintf(
             'The regular expression in `search` failed: %s. Simplify it, as by avoiding nested quantifiers.',
             \preg_last_error_msg(),
         ));

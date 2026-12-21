@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\MaxLength;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\View\TraceError;
 use Buggregator\Trap\Module\Tracing\Config\Traces;
 use Buggregator\Trap\Module\Tracing\Console\SpanBuffer;
@@ -167,7 +168,7 @@ final class GetTrace implements RenamedTool
         $projects = $project === null ? [] : [$project];
         $trace = $this->store->trace($id);
         $summary = $trace === null ? null : TraceSummary::of($trace, $projects);
-        $summary === null and throw new \InvalidArgumentException(\sprintf(
+        $summary === null and throw ToolError::notFound(\sprintf(
             'No trace with ID `%s`%s: it may have been dropped. Call `traces_list` for the current IDs.',
             $id,
             $project === null || $trace === null ? '' : " in project `$project`",

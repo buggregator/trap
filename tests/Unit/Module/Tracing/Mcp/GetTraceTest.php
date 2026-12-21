@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Tracing\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
@@ -278,6 +279,19 @@ final class GetTraceTest
 
     #[DataSet([['trace_id' => 'ffff'], 'No trace with ID `ffff`: it may have been dropped. Call `traces_list` for the current IDs.'], 'unknown trace')]
     #[DataSet([['trace_id' => self::TRACE, 'project' => 'none'], 'No trace with ID `' . self::TRACE . '` in project `none`: it may have been dropped. Call `traces_list` for the current IDs.'], 'none of the project')]
+    public function testUnknownTraceIsNotFound(array $arguments, string $message): void
+    {
+        $server = new McpServer(self::trap()->get(Tools::class));
+
+        $result = $server->request('tools/call', ['name' => 'trace_get', 'arguments' => $arguments]);
+
+        Assert::same($result, [
+            'content' => [['type' => 'text', 'text' => $message]],
+            'isError' => true,
+            '_meta' => [ErrorKind::META => 'not_found'],
+        ]);
+    }
+
     #[DataSet([[], '`trace_id` must be a non-empty string.'], 'missing ID')]
     #[DataSet([['trace_id' => ''], '`trace_id` must be a non-empty string.'], 'empty ID')]
     #[DataSet([['trace_id' => self::TRACE, 'project' => ''], '`project` must be a non-empty string: leave it out for the whole trace.'], 'empty project')]

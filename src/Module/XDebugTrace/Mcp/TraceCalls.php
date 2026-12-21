@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\XDebugTrace\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\XDebugTrace\Trace\TraceError;
 
 /**
  * @internal
@@ -96,9 +97,13 @@ final class TraceCalls implements Tool
         \is_string($query) or throw new \InvalidArgumentException('`query` must be a string.');
         $query = \trim($query);
 
-        $page = $query === ''
-            ? $tree->children((int) $parent, (int) $from, $limit)
-            : $tree->search($query, \max((int) $from, 0), $limit);
+        try {
+            $page = $query === ''
+                ? $tree->children((int) $parent, (int) $from, $limit)
+                : $tree->search($query, \max((int) $from, 0), $limit);
+        } catch (TraceError $e) {
+            throw Traces::error($e);
+        }
 
         return Traces::object($page);
     }

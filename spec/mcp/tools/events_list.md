@@ -90,13 +90,14 @@ returns the matching events found so far with `has_more: true`:
 - with `order: oldest`, the `cursor` goes on from the first event left unchecked: call again with it;
 - with `order: newest`, the `cursor` still points at the latest change: call again without it.
 
-Trap stops after 5 seconds.
+The limit is at most 10 seconds; Trap stops after 5.
 
 ## Errors
 
 A malformed argument, an argument the tool doesn't take, a [condition that takes nothing](event_filter.md#conditions-that-take-nothing)
 and `limit: 0` with another argument are [argument errors](../conventions.md#errors). A filter that fails while it
-runs, as a pattern that hits a PCRE limit, is a result with `isError: true` too.
+runs, as a pattern that hits a PCRE limit, is a result with `isError: true` too, of
+[kind](../conventions.md#error-kinds) `limit_exceeded`.
 
 ## Annotations
 

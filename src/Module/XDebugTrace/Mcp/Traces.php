@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\XDebugTrace\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\XDebugTrace\Config\Traces as Config;
 use Buggregator\Trap\Module\XDebugTrace\Frame;
 use Buggregator\Trap\Module\XDebugTrace\Trace\CallTree;
+use Buggregator\Trap\Module\XDebugTrace\Trace\TraceError;
 use Buggregator\Trap\Module\XDebugTrace\TraceStorage;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -49,6 +51,18 @@ final class Traces
     }
 
     /**
+     * The failure of a read of a trace file as the tools report it.
+     */
+    public static function error(TraceError $e): \Exception
+    {
+        return match ($e->reason) {
+            TraceError::BAD_OFFSET => new \InvalidArgumentException($e->getMessage(), 0, $e),
+            TraceError::TOO_LARGE => ToolError::limitExceeded($e->getMessage(), $e),
+            default => $e,
+        };
+    }
+
+    /**
      * A JSON object as the tools return it.
      *
      * @return array<array-key, mixed>
@@ -63,6 +77,7 @@ final class Traces
      * @return array{file: string, name: string, url: string, size: int, compressed: bool, summary: array}
      *
      * @throws \InvalidArgumentException
+     * @throws ToolError
      */
     public function payload(array $arguments): array
     {
@@ -73,11 +88,12 @@ final class Traces
 
     /**
      * @throws \InvalidArgumentException
+     * @throws ToolError
      */
     public function tree(array $arguments): CallTree
     {
         $event = $this->event($arguments);
-        $path = $this->storage->path($event->uuid) ?? throw new \InvalidArgumentException(
+        $path = $this->storage->path($event->uuid) ?? throw ToolError::notFound(
             "The file of trace `$event->uuid` is gone: it was pushed out by newer traces.",
         );
 
@@ -88,6 +104,7 @@ final class Traces
      * @return Event<array>
      *
      * @throws \InvalidArgumentException
+     * @throws ToolError
      */
     private function event(array $arguments): Event
     {
@@ -95,7 +112,7 @@ final class Traces
         $uuid = $arguments['uuid'] ?? null;
         \is_string($uuid) && $uuid !== '' or throw new \InvalidArgumentException('`uuid` must be a non-empty string.');
         $event = $this->events->get($uuid);
-        $event !== null && $event->type === Frame::TYPE && \is_array($event->payload) or throw new \InvalidArgumentException(
+        $event !== null && $event->type === Frame::TYPE && \is_array($event->payload) or throw ToolError::notFound(
             "No Xdebug trace with UUID `$uuid`. List them with `events_list` and the type `xdebug-trace`.",
         );
 

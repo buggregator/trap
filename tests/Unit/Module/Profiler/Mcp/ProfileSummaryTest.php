@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Profiler\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Profiler\Frame\Type;
 use Buggregator\Trap\Module\Profiler\Mcp\ProfileAnalyses;
 use Buggregator\Trap\Module\Profiler\Mcp\ProfileAnalysis;
@@ -162,23 +164,26 @@ final class ProfileSummaryTest
 
     public function testUnknownIdFails(): never
     {
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with ID `missing`');
+        Expect::exception(ToolError::class)->withMessageContaining('No event with ID `missing`');
 
         (new Trap())->get(ProfileSummary::class)->call(['id' => 'missing']);
     }
 
-    public function testOtherEventFails(): never
+    public function testOtherEventFails(): void
     {
         $trap = new Trap();
         $record = $trap->add(Trap::dump('not a profile'));
 
-        Expect::exception(\InvalidArgumentException::class)
-            ->withMessage(\sprintf(
+        try {
+            $trap->get(ProfileSummary::class)->call(['id' => $record->event->uuid]);
+            Assert::fail('The call must fail.');
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::NotFound);
+            Assert::same($e->getMessage(), \sprintf(
                 'Event `%s` is a `var-dump` event, not a profile. Call `events_list` with `type: profiler` for the profiles.',
                 $record->event->uuid,
             ));
-
-        $trap->get(ProfileSummary::class)->call(['id' => $record->event->uuid]);
+        }
     }
 
     #[DataSet([[]], 'missing')]

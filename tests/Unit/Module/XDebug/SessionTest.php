@@ -308,6 +308,51 @@ final class SessionTest
         Assert::string($error->getMessage())->contains('Warning in the expression: Undefined variable $x');
     }
 
+    public function testExpressionXdebugRefusesIsAnEvalError(): void
+    {
+        $h = self::harness(pauseOnFirstLine: true);
+        $h->engine->responders['eval'] = static function (array $c): string {
+            $code = \base64_decode(\explode('-- ', $c['args'])[1]);
+            return \str_starts_with($code, '$x +')
+                ? FakeEngine::response('eval', $c['tid'], '', '<error code="206"><message><![CDATA[error evaluating code]]></message></error>')
+                : FakeEngine::response('eval', $c['tid'], '', '<property type="null"></property>');
+        };
+        $h->connect();
+        $h->pump(30);
+
+        $error = $h->call(static function () use ($h): ?DebuggerError {
+            try {
+                $h->session()->evaluate('$x +;');
+            } catch (DebuggerError $e) {
+                return $e;
+            }
+            return null;
+        });
+
+        Assert::same($error?->errorCode, 'eval_error');
+        Assert::string($error->getMessage())->contains('error evaluating code');
+    }
+
+    public function testUnreadableReplyIsAProtocolError(): void
+    {
+        $h = self::harness(pauseOnFirstLine: true);
+        $h->engine->responders['stack_get'] = static fn(array $c): string => FakeEngine::response('stack_get', $c['tid'], '', '<stack');
+        $h->connect();
+        $h->pump(30);
+
+        $error = $h->call(static function () use ($h): ?DebuggerError {
+            try {
+                $h->session()->read('stack_get');
+            } catch (DebuggerError $e) {
+                return $e;
+            }
+            return null;
+        });
+
+        Assert::same($error?->errorCode, 'protocol_error');
+        Assert::same($error->getMessage(), 'Unreadable XML from Xdebug.');
+    }
+
     public function testSendsEvalReleaseWhenExpressionTimesOut(): void
     {
         $h = self::harness();

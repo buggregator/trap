@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\XDebug\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Module\XDebug\Session;
@@ -58,7 +59,7 @@ final class Evaluate extends DebugTool implements WaitingTool
     #[\Override]
     public function call(array $arguments): array
     {
-        $this->debugger->allowEval() or throw new \RuntimeException(DebuggerError::evalDisabled()->getMessage());
+        $this->debugger->allowEval() or throw ToolError::unavailable(DebuggerError::evalDisabled()->getMessage());
         /** @var mixed $expression */
         $expression = $arguments['expression'] ?? null;
         \is_string($expression) && \trim($expression) !== ''

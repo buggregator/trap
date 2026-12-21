@@ -7,7 +7,9 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 use Buggregator\Trap\Module\HttpDump\Frame as HttpFrame;
 use Buggregator\Trap\Module\Mailer\Frame as SmtpFrame;
 use Buggregator\Trap\Module\Mailer\Message as SmtpMessage;
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\ToolResult;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\ReplaceKey;
@@ -130,12 +132,15 @@ final class GetEventTest
         Assert::string($text)->contains("context:\n            n: 1\n            addr: 127.0.0.1:19999\n");
     }
 
-    public function testUnknownEventFails(): never
+    public function testUnknownEventFails(): void
     {
-        Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('No event with UUID `missing`: it may have been deleted. Call `events_list` for the current UUIDs.');
-
-        (new Trap())->get(GetEvent::class)->call(['uuid' => 'missing']);
+        try {
+            (new Trap())->get(GetEvent::class)->call(['uuid' => 'missing']);
+            Assert::fail('The call must fail.');
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::NotFound);
+            Assert::same($e->getMessage(), 'No event with UUID `missing`: it may have been deleted. Call `events_list` for the current UUIDs.');
+        }
     }
 
     public function testDeletedEventFails(): never
@@ -144,7 +149,7 @@ final class GetEventTest
         $record = $trap->add(Trap::log('deleted'));
         $trap->store->delete($record->event->uuid);
 
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('No event with UUID');
+        Expect::exception(ToolError::class)->withMessageContaining('No event with UUID');
 
         $trap->get(GetEvent::class)->call(['uuid' => $record->event->uuid]);
     }

@@ -34,7 +34,9 @@ Any other HTTP client works too: the server is stateless and needs no `initializ
 `result.structuredContent`, or `result.content[0].text` of a tool that returns text. `content` repeats the object as
 JSON only for a request without `MCP-Protocol-Version` (read as `2025-03-26`) or of `2025-03-26`, or with Trap
 run under `TRAP_MCP_CONTENT_JSON=1`. `initialize` tells the contract version in
-`_meta: {"buggregator.dev/contract": "0"}`.
+`_meta: {"buggregator.dev/contract": "1"}`. A failed call is a result with `isError: true` whose text says what to do
+next; its `_meta` `buggregator.dev/error` holds the kind for code (`invalid_argument`, `not_found`,
+`limit_exceeded`, `unavailable`, `internal`).
 
 ## Tools
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\Record;
@@ -42,7 +43,7 @@ final class EventFilter
     }
 
     /**
-     * @throws \InvalidArgumentException When the regular expression of the search fails on the event.
+     * @throws ToolError When the regular expression of the search fails on the event.
      */
     public function matches(Record $record): bool
     {

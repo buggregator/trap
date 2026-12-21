@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\PinEvent;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Testo\Assert;
 use Testo\Codecov\Covers;
-use Testo\Expect;
 use Testo\Test;
 
 #[Test]
@@ -55,12 +56,15 @@ final class PinEventTest
         Assert::true($trap->store->isPinned($id));
     }
 
-    public function testUnknownIdFails(): never
+    public function testUnknownIdFails(): void
     {
-        Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('No event with UUID `nope`: it may have been deleted. Call `events_list` for the current UUIDs.');
-
-        (new Trap())->get(PinEvent::class)->call(['uuid' => 'nope']);
+        try {
+            (new Trap())->get(PinEvent::class)->call(['uuid' => 'nope']);
+            Assert::fail('The call must fail.');
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::NotFound);
+            Assert::same($e->getMessage(), 'No event with UUID `nope`: it may have been deleted. Call `events_list` for the current UUIDs.');
+        }
     }
 
     public function testOldRouteGivesTheOldResult(): void

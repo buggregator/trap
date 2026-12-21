@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Protocol;
 
 use Buggregator\Trap\Module\Mcp\Config\Mcp as Config;
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\Tool;
@@ -138,6 +139,17 @@ final class McpServer
     }
 
     /**
+     * @param array{_meta?: array<non-empty-string, string>} $meta The `_meta` of the call, as of a renamed tool.
+     *
+     * @return array<non-empty-string, mixed>
+     */
+    private static function error(string $text, ErrorKind $kind, array $meta): array
+    {
+        return self::result($text, isError: true)
+            + ['_meta' => ($meta['_meta'] ?? []) + [ErrorKind::META => $kind->value]];
+    }
+
+    /**
      * @param array<array-key, mixed> $params
      *
      * @return array<non-empty-string, mixed>
@@ -182,7 +194,7 @@ final class McpServer
                 + ($this->assets === null ? [] : ['resources' => ['subscribe' => false, 'listChanged' => false]]),
             'serverInfo' => ['name' => Info::NAME, 'version' => Info::version()],
             'instructions' => self::INSTRUCTIONS,
-            '_meta' => [self::CONTRACT => '0'],
+            '_meta' => [self::CONTRACT => '1'],
         ];
     }
 
@@ -205,11 +217,12 @@ final class McpServer
         $tool ??= $old ?? throw RpcError::invalidParams("Unknown tool: $name");
         $meta = $route === null ? [] : ['_meta' => [self::DEPRECATED => "renamed to {$tool->name()}"]];
         if ($batch && $tool instanceof WaitingTool) {
-            return self::result(
+            return self::error(
                 "`$name` can't run in a JSON-RPC batch: the batch is answered once all its calls are done, "
                 . 'so the wait would hold up the rest. Send it as a request of its own.',
-                isError: true,
-            ) + $meta;
+                ErrorKind::InvalidArgument,
+                $meta,
+            );
         }
 
         $arguments = $params['arguments'] ?? [];
@@ -227,7 +240,7 @@ final class McpServer
                     $result = $route->result($tool->call($route->arguments($arguments)));
                 } catch (\Throwable $e) {
                     // The tool names its new arguments, which the old route refuses
-                    return self::result($route->message($e->getMessage()), isError: true) + $meta;
+                    return self::error($route->message($e->getMessage()), ErrorKind::of($e), $meta);
                 }
             }
 
@@ -244,7 +257,7 @@ final class McpServer
 
             return ['content' => [...$content, ...$links], 'isError' => false, 'structuredContent' => $structured] + $meta;
         } catch (\Throwable $e) {
-            return self::result($e->getMessage(), isError: true) + $meta;
+            return self::error($e->getMessage(), ErrorKind::of($e), $meta);
         }
     }
 

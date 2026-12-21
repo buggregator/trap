@@ -66,8 +66,8 @@ The output of [`events_list`](events_list.md#output) with the same `since`, filt
 
 - `timeout` stays below 60 seconds, where common MCP clients, as the TypeScript SDK and Codex, give up on a call by
   default. To wait longer, a client waits again with the returned cursor.
-- A wait in a JSON-RPC batch fails with `isError: true`: a batch is answered once all its calls are done, so the wait
-  would hold up the rest.
+- A wait in a JSON-RPC batch fails with a result of [kind](../conventions.md#error-kinds) `invalid_argument`: a
+  batch is answered once all its calls are done, so the wait would hold up the rest.
 - A server checks the events within the [time limit](events_list.md#time-limit) of `events_list` on each change; a
   check that runs out of time goes on at once from where it stopped. With `timeout: 0` the events already there after
   an older `since` still get that time limit.

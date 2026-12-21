@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -128,7 +130,7 @@ final class TextSearchTest
         TextSearch::fromArguments(['search' => '(unclosed', 'regex' => true]);
     }
 
-    public function testCatastrophicRegexFailsTheCall(): never
+    public function testCatastrophicRegexFailsTheCall(): void
     {
         $limit = \ini_get('pcre.backtrack_limit');
         $jit = \ini_get('pcre.jit');
@@ -137,11 +139,12 @@ final class TextSearchTest
         \ini_set('pcre.jit', '0');
         $search = TextSearch::fromArguments(['search' => '(a+)+$', 'regex' => true]);
 
-        Expect::exception(\InvalidArgumentException::class)
-            ->withMessage('The regular expression in `search` failed: Backtrack limit exhausted. Simplify it, as by avoiding nested quantifiers.');
-
         try {
             $search?->matches(\str_repeat('a', 40) . 'b');
+            Assert::fail('The match must fail.');
+        } catch (ToolError $e) {
+            Assert::same($e->kind, ErrorKind::LimitExceeded);
+            Assert::same($e->getMessage(), 'The regular expression in `search` failed: Backtrack limit exhausted. Simplify it, as by avoiding nested quantifiers.');
         } finally {
             \ini_set('pcre.backtrack_limit', (string) $limit);
             \ini_set('pcre.jit', (string) $jit);

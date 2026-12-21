@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\XDebugTrace\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool;
+use Buggregator\Trap\Module\XDebugTrace\Trace\TraceError;
 
 /**
  * @internal
@@ -71,7 +72,11 @@ final class TraceCall implements Tool
     {
         $tree = $this->traces->tree($arguments);
         $offset = Traces::int($arguments, 'offset') ?? throw new \InvalidArgumentException('`offset` is required.');
-        $page = $tree->children($offset, -1, Traces::DEFAULT_LIMIT);
+        try {
+            $page = $tree->children($offset, -1, Traces::DEFAULT_LIMIT);
+        } catch (TraceError $e) {
+            throw Traces::error($e);
+        }
 
         return Traces::object([
             'call' => $page->parent,

@@ -92,8 +92,8 @@ A payload whose JSON is larger than 1 MiB is left out: the result has the other 
 
 ## Errors
 
-- No event of the `uuid`: deleted, pushed out by newer events, or mistyped: a result with `isError: true` that tells
-  to call `events_list` for the current UUIDs.
+- No event of the `uuid`: deleted, pushed out by newer events, or mistyped: a result with `isError: true` of
+  [kind](../conventions.md#error-kinds) `not_found` that tells to call `events_list` for the current UUIDs.
 - No `uuid`, an unknown `format`, `max_length` below 100 or with `format: payload`, an argument the tool does not
   take: an [argument error](../conventions.md#errors).
 

@@ -139,8 +139,8 @@ The trace as an object in `structuredContent`:
 
 ## Errors
 
-- No trace of the `trace_id`, or none of the `project`: a result with `isError: true` that tells to call
-  `traces_list` for the current IDs.
+- No trace of the `trace_id`, or none of the `project`: a result with `isError: true` of
+  [kind](../conventions.md#error-kinds) `not_found` that tells to call `traces_list` for the current IDs.
 - No `trace_id`, an unknown `format`, an argument of the other format, an argument the tool does not take:
   an [argument error](../conventions.md#errors).
 

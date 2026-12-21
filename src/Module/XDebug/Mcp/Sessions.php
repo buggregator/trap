@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\XDebug\Mcp;
 
-use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Module\XDebug\Session;
 
 /**
@@ -49,7 +48,7 @@ final class Sessions extends DebugTool
     #[\Override]
     public function call(array $arguments): array
     {
-        $this->debugger->isEnabled() or throw new \RuntimeException(DebuggerError::off()->getMessage());
+        $this->assertEnabled();
         $config = $this->debugger->config;
 
         $sessions = $this->debugger->sessions();

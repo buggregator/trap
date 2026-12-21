@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\XDebug\Mcp;
 
+use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\McpStatus;
 use Buggregator\Trap\Module\XDebug\Config\Debugger as Config;
+use Buggregator\Trap\Module\XDebug\Dbgp\ProtocolError;
+use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Module\XDebug\Mcp\BreakpointsTool;
 use Buggregator\Trap\Module\XDebug\Mcp\Control;
 use Buggregator\Trap\Module\XDebug\Mcp\DebugTool;
@@ -170,10 +173,66 @@ final class DebugToolsTest
         $set = self::error(static fn() => (new BreakpointsTool($h->debugger, $mcp))->call(['action' => 'set', 'file' => '/a.php', 'line' => 1]));
         $list = (new BreakpointsTool($h->debugger, $mcp))->call([]);
 
-        Assert::string($eval)->contains('TRAP_XDEBUG_ALLOW_EVAL');
-        Assert::string($step)->contains('TRAP_XDEBUG_ALLOW_CONTROL');
-        Assert::string($set)->contains('TRAP_XDEBUG_ALLOW_CONTROL');
+        Assert::string($eval->getMessage())->contains('TRAP_XDEBUG_ALLOW_EVAL');
+        Assert::string($step->getMessage())->contains('TRAP_XDEBUG_ALLOW_CONTROL');
+        Assert::string($set->getMessage())->contains('TRAP_XDEBUG_ALLOW_CONTROL');
+        Assert::same(\array_map(ErrorKind::of(...), [$eval, $step, $set]), \array_fill(0, 3, ErrorKind::Unavailable));
         Assert::same($list, ['breakpoints' => []]);
+    }
+
+    public function testVariableReadsRefusedForTheirArgumentsHaveTheirKinds(): void
+    {
+        [$h, $mcp] = self::paused();
+        $refuse = static fn(string $command, string $code): \Closure => static fn(array $c): string => FakeEngine::response(
+            $command,
+            $c['tid'],
+            '',
+            "<error code=\"$code\"><message><![CDATA[refused]]></message></error>",
+        );
+        $h->engine->responders['property_get'] = $refuse('property_get', '300');
+        $h->engine->responders['context_get'] = $refuse('context_get', '301');
+        $tool = new Variables($h->debugger, $mcp);
+
+        $noName = self::error(static fn() => $h->call(static fn() => $tool->call(['name' => '$nope'])));
+        $deep = self::error(static fn() => $h->call(static fn() => $tool->call(['frame' => 9])));
+        $h->engine->responders['context_get'] = $refuse('context_get', '999');
+        $other = self::error(static fn() => $h->call(static fn() => $tool->call(['frame' => 1])));
+
+        Assert::same(ErrorKind::of($noName), ErrorKind::NotFound);
+        Assert::same($noName->getMessage(), 'Xdebug error 300: refused');
+        Assert::same(ErrorKind::of($deep), ErrorKind::InvalidArgument);
+        Assert::same(ErrorKind::of($other), ErrorKind::Internal);
+    }
+
+    public function testSessionStateRefusalsAreInternal(): void
+    {
+        $failure = \Closure::bind(static fn(DebuggerError $e): \Exception => DebugTool::failure($e), null, DebugTool::class);
+        $errors = [
+            DebuggerError::notPaused(),
+            DebuggerError::ideAttached('break'),
+            DebuggerError::sessionLive(),
+            DebuggerError::timeout(),
+            DebuggerError::protocol(new ProtocolError('Unreadable XML from Xdebug.')),
+        ];
+
+        $kinds = \array_map(static fn(DebuggerError $e): ErrorKind => ErrorKind::of($failure($e)), $errors);
+
+        Assert::same($kinds, \array_fill(0, 5, ErrorKind::Internal));
+        Assert::same($failure(DebuggerError::timeout())->getMessage(), 'Timed out waiting for Xdebug.');
+    }
+
+    public function testDebuggerErrorsHaveTheirKinds(): void
+    {
+        [$h, $mcp] = self::paused();
+
+        $unknown = self::error(static fn() => (new Stack($h->debugger, $mcp))->call(['session_id' => 'nope']));
+        $noBreakpoint = self::error(static fn() => (new BreakpointsTool($h->debugger, $mcp))->call(['action' => 'remove', 'id' => 99]));
+        $badBreakpoint = self::error(static fn() => (new BreakpointsTool($h->debugger, $mcp))->call(['action' => 'set', 'line' => 1]));
+
+        Assert::same(ErrorKind::of($unknown), ErrorKind::NotFound);
+        Assert::same($unknown->getMessage(), 'No Xdebug session `nope`.');
+        Assert::same(ErrorKind::of($noBreakpoint), ErrorKind::NotFound);
+        Assert::same(ErrorKind::of($badBreakpoint), ErrorKind::InvalidArgument);
     }
 
     public function testListsSessions(): void
@@ -223,14 +282,14 @@ final class DebugToolsTest
         return [$h, new McpStatus()];
     }
 
-    private static function error(\Closure $call): string
+    private static function error(\Closure $call): \Throwable
     {
         try {
             $call();
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return $e;
         }
 
-        return '';
+        Assert::fail('The call must fail.');
     }
 }

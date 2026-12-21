@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
@@ -132,7 +133,7 @@ final class LogLineFilter
     /**
      * @param float|null $time The time of the line, null when it has none in the years 1970 to 9999.
      *
-     * @throws \InvalidArgumentException When the regular expression of the search fails on the line.
+     * @throws ToolError When the regular expression of the search fails on the line.
      */
     public function matches(LogLine $line, ?float $time): bool
     {

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\XDebug\Mcp;
 
 use Buggregator\Trap\Module\Mcp\WaitingTool;
+use Buggregator\Trap\Module\XDebug\Dbgp\EngineError;
 use Buggregator\Trap\Module\XDebug\Dbgp\Protocol;
+use Buggregator\Trap\Module\XDebug\DebuggerError;
 use Buggregator\Trap\Module\XDebug\Session;
 
 /**
@@ -13,6 +15,15 @@ use Buggregator\Trap\Module\XDebug\Session;
  */
 final class Variables extends DebugTool implements WaitingTool
 {
+    /** DBGp error of a `name` with no variable. */
+    private const NO_PROPERTY = '300';
+
+    /** DBGp error of a `frame` past the stack. */
+    private const BAD_DEPTH = '301';
+
+    /** DBGp error of a `context` Xdebug doesn't have. */
+    private const BAD_CONTEXT = '302';
+
     #[\Override]
     public function name(): string
     {
@@ -60,15 +71,33 @@ final class Variables extends DebugTool implements WaitingTool
         \is_string($name) && !\str_contains($name, "\0") or throw new \InvalidArgumentException('`name` must be a string.');
 
         return $this->onSession($arguments, static function (Session $session) use ($frame, $context, $page, $name): array {
-            if ($name === '') {
-                $vars = $session->read('context_get', "-d $frame -c $context")->properties();
-                return [['variables' => $vars], \count($vars) . ' variables'];
+            try {
+                if ($name === '') {
+                    $vars = $session->read('context_get', "-d $frame -c $context")->properties();
+                    return [['variables' => $vars], \count($vars) . ' variables'];
+                }
+
+                $var = $session->read('property_get', "-d $frame -c $context -p $page -n " . Protocol::quote($name))
+                    ->properties()[0] ?? null;
+
+                return [['variable' => $var], $name];
+            } catch (DebuggerError $e) {
+                throw self::refusal($e);
             }
-
-            $var = $session->read('property_get', "-d $frame -c $context -p $page -n " . Protocol::quote($name))
-                ->properties()[0] ?? null;
-
-            return [['variable' => $var], $name];
         });
+    }
+
+    /**
+     * The DBGp errors a read of variables gets for the arguments it was given.
+     */
+    private static function refusal(DebuggerError $e): DebuggerError
+    {
+        $engine = $e->getPrevious();
+
+        return match ($engine instanceof EngineError ? $engine->engineCode : null) {
+            self::NO_PROPERTY => DebuggerError::notFound($e->getMessage()),
+            self::BAD_DEPTH, self::BAD_CONTEXT => DebuggerError::badRequest($e->getMessage()),
+            default => $e,
+        };
     }
 }

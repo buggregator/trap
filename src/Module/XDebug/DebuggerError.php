@@ -66,6 +66,14 @@ final class DebuggerError extends \RuntimeException
         return new self('xdebug_error', 422, $e->getMessage(), previous: $e);
     }
 
+    /**
+     * A reply of Xdebug that is no DBGp response. Unlike `xdebug_error`, a refusal, the command may be sent again.
+     */
+    public static function protocol(Dbgp\ProtocolError $e): self
+    {
+        return new self('protocol_error', 502, $e->getMessage(), previous: $e);
+    }
+
     public static function evalError(string $message): self
     {
         return new self('eval_error', 422, $message);

@@ -66,7 +66,7 @@ final class BreakpointsTool extends DebugTool
     #[\Override]
     public function call(array $arguments): array
     {
-        $this->debugger->isEnabled() or throw new \RuntimeException(DebuggerError::off()->getMessage());
+        $this->assertEnabled();
         $breakpoints = $this->debugger->breakpoints;
         /** @var mixed $action */
         $action = $arguments['action'] ?? 'list';
@@ -92,7 +92,7 @@ final class BreakpointsTool extends DebugTool
                     throw new \InvalidArgumentException('`action` must be list, set or remove.');
             }
         } catch (DebuggerError $e) {
-            throw new \RuntimeException($e->getMessage(), 0, $e);
+            throw self::failure($e);
         }
     }
 

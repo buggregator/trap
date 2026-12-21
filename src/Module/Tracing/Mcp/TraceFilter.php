@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
 use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Support\Json;
 
@@ -176,7 +177,7 @@ final class TraceFilter
     /**
      * @param \Closure(): int $nPlusOne The groups of repeated queries of the trace, asked only when needed.
      *
-     * @throws \InvalidArgumentException When the regular expression of the search fails on the trace.
+     * @throws ToolError When the regular expression of the search fails on the trace.
      */
     public function matches(TraceSummary $trace, TraceCounts $counts, \Closure $nPlusOne): bool
     {

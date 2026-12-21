@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\OldRoute;
 use Buggregator\Trap\Module\Mcp\RenamedTool;
+use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\EventStore;
 
 /**
@@ -110,7 +111,7 @@ final class PinEvent implements RenamedTool
         $pinned = $arguments['pinned'] ?? true;
         \is_bool($pinned) or throw new \InvalidArgumentException('`pinned` must be a boolean.');
 
-        $record = $this->store->record($uuid) ?? throw new \InvalidArgumentException(
+        $record = $this->store->record($uuid) ?? throw ToolError::notFound(
             "No event with UUID `$uuid`: it may have been deleted. Call `events_list` for the current UUIDs.",
         );
         $this->store->pin($uuid, $pinned);
