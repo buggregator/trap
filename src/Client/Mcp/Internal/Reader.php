@@ -223,6 +223,34 @@ final class Reader
         $matched = [];
         /** @var array<string, R> $rejected */
         $rejected = [];
+        /** @param T $item */
+        $take = function (object $item, string $key) use (
+            $resolve,
+            $until,
+            &$matched,
+            &$rejected,
+            $timeout,
+            $count,
+            $since,
+            $filter,
+            $line,
+        ): void {
+            try {
+                $resolved = $resolve($item);
+            } catch (ConnectionFailed $connectionFailed) {
+                throw $this->timedOut($connectionFailed, $timeout, $count, $since, $filter, $matched, $rejected, $line);
+            }
+
+            if ($resolved === null) {
+                unset($matched[$key], $rejected[$key]);
+            } elseif (!$until instanceof \Closure || $until($resolved)) {
+                unset($rejected[$key]);
+                $matched[$key] = $resolved;
+            } else {
+                unset($matched[$key]);
+                $rejected[$key] = $resolved;
+            }
+        };
         $cursor = $since;
         $followUp = false;
         while (true) {
@@ -242,28 +270,25 @@ final class Reader
             }
 
             [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+            // A new version of an item seen before always goes through `$until`; a new item only while matches are
+            // missing, so a read past the deadline resolves no more of them than it needs
+            $deferred = [];
             foreach ($items as $item) {
                 $key = ($this->stream->key)($item);
-                try {
-                    $resolved = $resolve($item);
-                } catch (ConnectionFailed $e) {
-                    throw $this->timedOut($e, $timeout, $count, $since, $filter, $matched, $rejected, $line);
+                if (\count($matched) >= $count && !isset($matched[$key]) && !isset($rejected[$key])) {
+                    $deferred[] = $item;
+                    continue;
                 }
 
-                if ($resolved === null) {
-                    unset($matched[$key], $rejected[$key]);
-                } elseif (!$until instanceof \Closure || $until($resolved)) {
-                    unset($rejected[$key]);
-                    $matched[$key] = $resolved;
-                } else {
-                    unset($matched[$key]);
-                    $rejected[$key] = $resolved;
-                }
+                $take($item, $key);
+            }
 
-                // An answer lists an item once: the items after the last match can't take one back
+            foreach ($deferred as $item) {
                 if (\count($matched) >= $count) {
                     break;
                 }
+
+                $take($item, ($this->stream->key)($item));
             }
 
             if (\count($matched) >= $count) {

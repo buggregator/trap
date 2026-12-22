@@ -308,7 +308,7 @@ $tree->root();                                   // ?Transaction
 $tree->find(op: 'db.sql.query', description: 'SELECT * FROM orders*');   // the first match, or null
 $tree->findAll(service: 'billing');              // every match
 $tree->byId($spanId);                            // a span, or the root
-$tree->children($tree->root());                  // the spans under a span or the root
+$tree->children($span);                          // the spans under a span or the root
 $tree->errors();                                 // the failed spans, the root first when it failed
 ```
 

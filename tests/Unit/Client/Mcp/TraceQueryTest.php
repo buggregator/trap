@@ -394,6 +394,26 @@ final class TraceQueryTest
         Assert::same(\array_column($this->transport->toolCalls(), 'tool'), ['traces_wait', 'trace_get']);
     }
 
+    public function waitForChecksANewVersionOfAMatchEvenWhenTheCountIsMet(): void
+    {
+        $mcp = $this->client(
+            self::waited([self::trace('a')], 't.1:2', hasMore: true),
+            self::tree('a', ['x']),
+            self::waited([self::trace('b'), self::trace('c'), self::trace('a', spans: 9)], 't.1:5'),
+            self::tree('b', ['x']),
+            FakeTransport::toolError('No trace a: call traces_list for the current IDs.', 'not_found'),
+            self::tree('c', ['x']),
+        );
+
+        $trees = $mcp->traces()->since('t.1:0')->waitFor(count: 2, timeout: 0);
+
+        Assert::same(\array_map(static fn(TraceTree $t): string => $t->traceId, $trees), ['b', 'c']);
+        Assert::same(
+            \array_map(static fn(array $c): string => $c['tool'] . ':' . ($c['trace_id'] ?? ''), $this->transport->toolCalls()),
+            ['traces_wait:', 'trace_get:a', 'traces_wait:', 'trace_get:b', 'trace_get:a', 'trace_get:c'],
+        );
+    }
+
     public function waitForTimesOutWithTheTreesThatCame(): void
     {
         $mcp = $this->client(
