@@ -102,6 +102,40 @@ final class ApiControllerTest
         Assert::same($first['last_seen'], Json::time($this->now - 60));
         Assert::string($first['fingerprint'])->matchesRegex('/^[0-9a-f]{16}$/');
         Assert::same([$second['exception_type'], $second['exception_value'], $second['level']], ['', 'Hello', 'info']);
+        Assert::same([$first['message'], $second['message']], [null, 'Hello']);
+    }
+
+    public function testTitlesAChainByTheThrownExceptionNotItsRootCause(): void
+    {
+        $chain = static fn(string $thrown): array => [
+            'exception' => ['values' => [
+                ['type' => 'PDOException', 'value' => 'Deadlock'],
+                ['type' => $thrown, 'value' => 'Card declined', 'stacktrace' => ['frames' => [
+                    ['filename' => 'app/Payments.php', 'lineno' => 12, 'in_app' => true],
+                ]]],
+            ]],
+            'message' => 'Payment failed',
+            'contexts' => ['trace' => ['trace_id' => self::T1]],
+        ];
+        $this->events->add(new Event('c1', 'sentry', $chain('PaymentDeclined'), $this->now - 30, 'shop'));
+        $this->events->add(new Event('c2', 'sentry', $chain('PaymentDeclined'), $this->now - 20, 'shop'));
+        $this->events->add(new Event('c3', 'sentry', $chain('OrderFailed'), $this->now - 10, 'shop'));
+
+        $groups = $this->api->exceptions(grouped: 'true')['data'];
+        $related = $this->api->related(self::T1)['exceptions'][0];
+
+        Assert::same(
+            \array_map(static fn(array $group): array => [$group['exception_type'], $group['count']], $groups),
+            [['PaymentDeclined', 2], ['OrderFailed', 1]],
+        );
+        Assert::same(
+            [$groups[0]['exception_value'], $groups[0]['message']],
+            ['Card declined', 'Payment failed'],
+        );
+        Assert::same(
+            [$related['exception_type'], $related['message'], $related['frame']['file']],
+            ['OrderFailed', 'Payment failed', 'app/Payments.php'],
+        );
     }
 
     public function testFiltersExceptions(): void
@@ -345,6 +379,7 @@ final class ApiControllerTest
                 ]],
             ]]],
             'contexts' => ['trace' => ['trace_id' => self::T1, 'span_id' => 'db']],
+            'timestamp' => $this->now - 21.25,
         ], $this->now - 20, 'shop'));
         $this->events->add(self::monolog('m1', 'ERROR', self::T1, $this->now - 50));
 
@@ -362,10 +397,14 @@ final class ApiControllerTest
             'span_id' => 'db',
             'exception_type' => 'LogicException',
             'exception_value' => 'Nope',
+            'message' => null,
             'frame' => ['file' => 'app/Orders.php', 'line' => 42, 'function' => 'list'],
             'received_at' => Json::time($this->now - 20),
+            'event_ts' => Json::time($this->now - 21.25),
         ]);
         Assert::same([$result['related_errors'][1]['span_id'], $result['related_errors'][1]['frame']], [null, null]);
+        // Without its own `timestamp` an event is of the time Trap received it
+        Assert::same($result['related_errors'][1]['event_ts'], $result['related_errors'][1]['received_at']);
         Assert::same($this->api->trace(self::T1, project: 'shop')['summary']['exceptions'], 2);
     }
 

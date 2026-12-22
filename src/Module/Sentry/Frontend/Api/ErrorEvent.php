@@ -17,8 +17,9 @@ final class ErrorEvent
     /**
      * @param non-empty-string $uuid The feed event, which the UI opens.
      * @param non-empty-string $project
-     * @param non-empty-string $fingerprint 16 hex digits: the first exception type and value, or the message.
-     * @param array|null $exception The first exception as sent, for {@see self::frame()}.
+     * @param non-empty-string $fingerprint 16 hex digits: the type and value of the thrown exception, or the message.
+     * @param string $message The text of `captureMessage`, or the log line sent with the exception; empty without one.
+     * @param array|null $exception The thrown exception as sent, for {@see self::frame()}.
      */
     private function __construct(
         public readonly string $uuid,
@@ -35,6 +36,7 @@ final class ErrorEvent
         public readonly ?string $spanId = null,
         public readonly ?string $parentSpanId = null,
         public readonly ?float $capturedAt = null,
+        public readonly string $message = '',
         private readonly ?array $exception = null,
     ) {}
 
@@ -52,7 +54,10 @@ final class ErrorEvent
             return null;
         }
 
-        $exception = ItemReader::exceptions($payload)[0] ?? null;
+        // Sentry lists a chain from the root cause: the thrown exception is the last
+        $exceptions = ItemReader::exceptions($payload);
+        $exception = $exceptions === [] ? null : \end($exceptions);
+        $message = self::message($payload);
         $type = self::string($exception['type'] ?? null);
         $value = self::string($exception['value'] ?? null);
         /** @var mixed $mechanism */
@@ -62,7 +67,7 @@ final class ErrorEvent
         $handled = \is_bool($handled) ? $handled : null;
 
         if ($exception === null) {
-            $value = self::message($payload);
+            $value = $message;
             $source = 'message|' . \substr($value, 0, 100);
         } else {
             $source = $type . '|' . \substr($value, 0, 100);
@@ -90,6 +95,7 @@ final class ErrorEvent
             spanId: $spanId === '' ? null : $spanId,
             parentSpanId: $parentSpanId === '' ? null : $parentSpanId,
             capturedAt: ItemReader::time($payload['timestamp'] ?? null),
+            message: $message,
             exception: $exception,
         );
     }

@@ -220,6 +220,17 @@ final class ItemReaderTest
         );
     }
 
+    public function testReadsExceptionsOfEveryShape(): void
+    {
+        $thrown = ['type' => 'E', 'value' => 'x', 'stacktrace' => ['frames' => []], 'mechanism' => ['handled' => false]];
+
+        Assert::same(ItemReader::exceptions(['exception' => ['values' => [['type' => 'C'], $thrown]]]), [['type' => 'C'], $thrown]);
+        Assert::same(ItemReader::exceptions(['exception' => [['type' => 'C'], $thrown]]), [['type' => 'C'], $thrown]);
+        Assert::same(ItemReader::exceptions(['exception' => $thrown]), [$thrown], 'A single exception, not its fields.');
+        Assert::same(ItemReader::exceptions(['exception' => ['mechanism' => ['handled' => true]]]), []);
+        Assert::same(ItemReader::exceptions(['exception' => 'x']), []);
+    }
+
     public function testReadsTimes(): void
     {
         Assert::same(ItemReader::time(12), 12.0);

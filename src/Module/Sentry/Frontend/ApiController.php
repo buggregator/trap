@@ -179,6 +179,7 @@ final class ApiController
                 'occurrence_count' => $counts[$error->fingerprint],
                 'exception_type' => $error->type,
                 'exception_value' => $error->value,
+                'message' => self::message($error),
                 'level' => $error->level,
                 'handled' => $error->handled,
                 'transaction' => $error->transaction,
@@ -192,6 +193,7 @@ final class ApiController
          *     fingerprint: string,
          *     exception_type: string,
          *     exception_value: string,
+         *     message: non-empty-string|null,
          *     count: int<1, max>,
          *     first_seen: float,
          *     last_seen: float,
@@ -209,6 +211,7 @@ final class ApiController
                     'fingerprint' => $error->fingerprint,
                     'exception_type' => $error->type,
                     'exception_value' => $error->value,
+                    'message' => self::message($error),
                     'count' => 1,
                     'first_seen' => $error->time,
                     'last_seen' => $error->time,
@@ -627,9 +630,21 @@ final class ApiController
             'span_id' => $error->spanId,
             'exception_type' => $error->type,
             'exception_value' => $error->value,
+            'message' => self::message($error),
             'frame' => $error->frame(),
             'received_at' => Json::time($error->time),
+            'event_ts' => Json::time($error->capturedTime()),
         ];
+    }
+
+    /**
+     * The text of `captureMessage` or the log line sent with the exception; a title only without `exception_type`.
+     *
+     * @return non-empty-string|null
+     */
+    private static function message(ErrorEvent $error): ?string
+    {
+        return $error->message === '' ? null : $error->message;
     }
 
     /**

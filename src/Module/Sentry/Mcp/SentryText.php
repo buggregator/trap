@@ -171,21 +171,7 @@ final class SentryText
      */
     public static function exceptions(array $event): array
     {
-        /** @var mixed $exceptions */
-        $exceptions = $event['exception'] ?? null;
-        if (\is_array($exceptions)) {
-            /** @var mixed $exceptions */
-            $exceptions = match (true) {
-                \array_key_exists('values', $exceptions) => $exceptions['values'],
-                \array_key_exists('type', $exceptions),
-                \array_key_exists('value', $exceptions),
-                \array_key_exists('stacktrace', $exceptions) => [$exceptions],
-                // An object of other keys, such as only a `mechanism`, holds no exception
-                default => \array_is_list($exceptions) ? $exceptions : [],
-            };
-        }
-
-        return self::arrays($exceptions);
+        return ItemReader::exceptions($event);
     }
 
     private static function event(array $event, mixed $itemType = null): string

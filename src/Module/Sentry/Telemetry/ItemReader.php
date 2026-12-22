@@ -74,14 +74,28 @@ final class ItemReader
     }
 
     /**
-     * @return list<array> The exceptions of an event, from `{"values": [...]}` or a bare list.
+     * Of `exception.values`, or of `exception` as older SDKs send it, a list or a single exception:
+     * from the root cause to the thrown one.
+     *
+     * @return list<array>
      */
     public static function exceptions(array $event): array
     {
         /** @var mixed $exception */
         $exception = $event['exception'] ?? null;
+        if (!\is_array($exception)) {
+            return [];
+        }
+
         /** @var mixed $values */
-        $values = \is_array($exception) && \array_key_exists('values', $exception) ? $exception['values'] : $exception;
+        $values = match (true) {
+            \array_key_exists('values', $exception) => $exception['values'],
+            \array_key_exists('type', $exception),
+            \array_key_exists('value', $exception),
+            \array_key_exists('stacktrace', $exception) => [$exception],
+            // An object of other keys, such as only a `mechanism`, holds no exception
+            default => \array_is_list($exception) ? $exception : [],
+        };
 
         return \is_array($values) ? self::arrays($values) : [];
     }

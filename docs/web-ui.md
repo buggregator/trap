@@ -161,7 +161,8 @@ Traces and Logs one Observability screen with a tab each. Traces and Logs are pa
 
 The Sentry section has a page for each kind of data:
 
-- Exceptions: the [Sentry](sentry.md) error events, one by one or grouped by type and message.
+- Exceptions: the [Sentry](sentry.md) error events, one by one or grouped by the type and message of the thrown
+  exception, not of its root cause; an event of `captureMessage()` by its text.
 - Traces: the transactions and spans of [Sentry SDKs](sentry.md#what-an-envelope-gives) and
   [OpenTelemetry](opentelemetry.md#how-the-ui-shows-otlp-data) exporters, one trace even when it crosses both.
   The list filters by source (Sentry or OpenTelemetry), route, service, a duration of the root transaction above a
