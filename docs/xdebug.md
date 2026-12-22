@@ -78,7 +78,9 @@ variables while it is paused. A session driven by Trap gets the [saved breakpoin
 first one, or stops at the first line with `TRAP_XDEBUG_PAUSE_ON_FIRST_LINE`.
 
 A session driven by Trap and left paused for `TRAP_XDEBUG_IDLE_TIMEOUT` seconds with no command is released: the
-script runs on. A closed session stays in the list for 10 minutes.
+script runs on. A closed session stays in the list for 10 minutes, with its `closed_reason`: `finished` when the
+script ran to its end, `stopped` when Stop ended it earlier, `engine_closed`, `ide_closed`, `ide_unreachable`,
+`detached` or `idle_detached`.
 
 ## Breakpoints
 

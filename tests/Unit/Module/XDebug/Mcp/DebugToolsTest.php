@@ -57,6 +57,20 @@ final class DebugToolsTest
         Assert::contains($h->eventNames(), 'agent.call.started');
     }
 
+    public function testRunToTheEndTellsTheSessionFinished(): void
+    {
+        [$h, $mcp] = self::paused();
+        $h->engine->responders['run'] = static fn(array $c): string => FakeEngine::response('run', $c['tid'], ' status="stopping" reason="ok"');
+        $h->engine->responders['stop'] = static function (array $c) use ($h): string {
+            $h->engine->close();
+            return FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"');
+        };
+
+        $run = $h->call(static fn() => (new Control($h->debugger, $mcp))->call(['command' => 'run', 'wait' => 1]));
+
+        Assert::same($run, ['state' => 'stopped', 'paused' => false, 'closed_reason' => Session::CLOSED_FINISHED]);
+    }
+
     public function testStepReturnsFunctionAndSourceLine(): void
     {
         [$h, $mcp] = self::paused();

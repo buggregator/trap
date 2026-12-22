@@ -872,7 +872,10 @@ name the MCP client gave in `initialize`.
 - `xdebug_continue` returns `state` and `paused`, and of the pause `file`, `line`, the function as `where`, the code
   of the line as `source_line`, `exception`, and after `step_out` the `return_value` of the function left, named
   in `returned_from`. Xdebug keeps that function on top of the stack, at its own line, until the next step:
-  `where` is the function of the paused line, the caller, and `xdebug_location` says the same.
+  `where` is the function of the paused line, the caller, and `xdebug_location` says the same. A session that ended
+  while it waited has `state: stopped` and its `closed_reason`, `finished` when the script ran to its end. `stop` and
+  `detach` return at once, before the session closes; `xdebug_sessions` then gives the `closed_reason`, `stopped`
+  for a script that `stop` ended before its end.
 - `xdebug_location` returns the file, line and function without `source`, and a `source_unavailable` note, when
   neither Xdebug nor Trap can read the source.
 - `xdebug_stack` returns the first `limit` frames, 20 by default; `limit: 0` returns all.

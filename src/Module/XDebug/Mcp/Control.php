@@ -34,7 +34,8 @@ final class Control extends DebugTool implements WaitingTool
             . 'Then waits up to `wait` seconds for the next pause and returns the state, the file and line, the '
             . 'function (`where`), the code of that line (`source_line`), at an exception break the `exception`, and '
             . 'after `step_out` the `return_value` of the function left, named in `returned_from`; `where` is then '
-            . 'the caller. '
+            . 'the caller. A session that ended while it waited has `state: stopped` and its `closed_reason`: '
+            . '`finished` when the script ran to its end. `stop` and `detach` return at once, before the session closes. '
             . 'Off with TRAP_XDEBUG_ALLOW_CONTROL=0.';
     }
 
@@ -78,6 +79,7 @@ final class Control extends DebugTool implements WaitingTool
             $paused = \in_array($command, ['stop', 'detach'], true) ? false : $session->waitPause($seq, (float) $wait, $gone);
             [$file, $line] = $session->location();
             $result = ['state' => $session->state(), 'paused' => $paused] + ($paused ? self::pause($session) : []);
+            $session->isClosed() and $result['closed_reason'] = $session->closedReason();
 
             return [$result, $paused ? \basename($file) . ":$line" : $session->state()];
         });

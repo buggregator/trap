@@ -16,6 +16,7 @@ use Buggregator\Trap\Tests\Unit\Module\XDebug\Stub\FakeIde;
 use Buggregator\Trap\Tests\Unit\Module\XDebug\Stub\Harness;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(Session::class)]
@@ -70,7 +71,7 @@ final class SessionTest
         Assert::count(\array_filter($h->engine->commands, static fn(string $c): bool => \str_starts_with($c, 'stack_get')), 1);
     }
 
-    public function testStopsAfterScriptEnds(): void
+    public function testFinishesAfterScriptEnds(): void
     {
         $h = self::harness(pauseOnFirstLine: true);
         $h->engine->responders['run'] = static fn(array $c): string => FakeEngine::response('run', $c['tid'], ' status="stopping" reason="ok"');
@@ -85,11 +86,131 @@ final class SessionTest
         $h->pump(30);
 
         Assert::true($h->session()->isClosed());
-        Assert::same($h->session()->info()['closed_reason'], Session::CLOSED_STOPPED);
+        Assert::same($h->session()->info()['closed_reason'], Session::CLOSED_FINISHED);
         Assert::same($h->session()->state(), 'stopped');
         Assert::same($h->session()->info()['last_continuation_by'], 'ui');
         Assert::contains($h->eventNames(), 'session.closed');
         Assert::false($h->isRunning());
+    }
+
+    public function testStopAtPauseIsStopped(): void
+    {
+        $h = self::harness(pauseOnFirstLine: true);
+        // As Xdebug: the reply `stopped`, then `stopping` with the same ID from its shutdown, which waits for one
+        // more stop before it hangs up
+        $stops = 0;
+        $h->engine->responders['stop'] = static function (array $c) use ($h, &$stops): string {
+            if (++$stops === 1) {
+                $h->engine->emit(FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"'));
+                return FakeEngine::response('stop', $c['tid'], ' status="stopping" reason="ok"');
+            }
+            $h->engine->close();
+            return FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"');
+        };
+        $h->connect();
+        $h->pump(30);
+
+        $h->call(static fn() => $h->session()->continue('stop', Session::BY_UI));
+        $h->pump(30);
+
+        Assert::same($h->session()->info()['closed_reason'], Session::CLOSED_STOPPED);
+        Assert::same($h->session()->state(), 'stopped');
+        Assert::same($stops, 2);
+    }
+
+    #[DataSet([false, Session::CLOSED_FINISHED], 'runs to the end')]
+    #[DataSet([true, Session::CLOSED_STOPPED], 'stopped at a pause')]
+    public function testIdeSessionFinishesOrStops(bool $stopAtPause, string $reason): void
+    {
+        $h = self::harness();
+        $ide = new FakeIde();
+        $h->engine->responders['step_into'] = static fn(array $c): string => FakeEngine::breakAt('step_into', $c['tid'], self::FILE, 3);
+        $h->engine->responders['run'] = static fn(array $c): string => FakeEngine::response('run', $c['tid'], ' status="stopping" reason="ok"');
+        // As Xdebug: a stop at a pause is answered `stopped`, then `stopping` with its ID comes from the shutdown,
+        // which waits for one more stop; a stop after the end is answered and the engine hangs up
+        $stops = 0;
+        $h->engine->responders['stop'] = static function (array $c) use ($h, $stopAtPause, &$stops): string {
+            if (++$stops === 1 && $stopAtPause) {
+                $h->engine->emit(FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"'));
+                return FakeEngine::response('stop', $c['tid'], ' status="stopping" reason="ok"');
+            }
+            $h->engine->close();
+            return FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"');
+        };
+        $h->connect($ide);
+        $ide->command('step_into -i 1');
+        $h->pump(10);
+
+        $stopAtPause or $ide->command('run -i 2');
+        $h->pump(10);
+        $ide->command('stop -i 3');
+        $h->pump(10);
+        // The IDE gets the `stopping` of the shutdown under the ID of its stop, and stops once more
+        if ($stopAtPause) {
+            [$stopped, $stopping] = \array_slice($ide->packets, -2);
+            Assert::string($stopped)->contains('status="stopped"')->contains('transaction_id="3"');
+            Assert::string($stopping)->contains('status="stopping"')->contains('transaction_id="3"');
+        } else {
+            Assert::string(\end($ide->packets))->contains('status="stopped"')->contains('transaction_id="3"');
+        }
+        $stopAtPause and $ide->command('stop -i 4');
+        $h->pump(30);
+
+        Assert::same($h->session()->info()['closed_reason'], $reason);
+    }
+
+    public function testIdeDetachIsDetachedNotFinished(): void
+    {
+        $h = self::harness();
+        $ide = new FakeIde();
+        $h->engine->responders['step_into'] = static fn(array $c): string => FakeEngine::breakAt('step_into', $c['tid'], self::FILE, 3);
+        // As Xdebug: the detach is answered by its shutdown, `stopping`, and the engine hangs up
+        $h->engine->responders['detach'] = static function (array $c) use ($h): string {
+            $h->engine->close();
+            return FakeEngine::response('detach', $c['tid'], ' status="stopping" reason="ok"');
+        };
+        $h->connect($ide);
+        $ide->command('step_into -i 1');
+        $h->pump(10);
+
+        $ide->command('detach -i 2');
+        $h->pump(30);
+
+        Assert::same($h->session()->info()['closed_reason'], Session::CLOSED_DETACHED);
+        Assert::same($h->session()->state(), 'detached');
+    }
+
+    #[DataSet(['detach -i 3'], 'detached after the end')]
+    #[DataSet(['detach -i 2 -x', 'stop -i 3'], 'a detach the engine refused')]
+    public function testIdeSessionThatFinishedIsNotDetached(string ...$commands): void
+    {
+        $h = self::harness();
+        $ide = new FakeIde();
+        $h->engine->responders['step_into'] = static fn(array $c): string => FakeEngine::breakAt('step_into', $c['tid'], self::FILE, 3);
+        $h->engine->responders['run'] = static fn(array $c): string => FakeEngine::response('run', $c['tid'], ' status="stopping" reason="ok"');
+        $h->engine->responders['detach'] = static function (array $c) use ($h): string {
+            if ($c['args'] === '-x') {
+                return FakeEngine::response('detach', $c['tid'], '', '<error code="3"><message>invalid or missing options</message></error>');
+            }
+            $h->engine->close();
+            return FakeEngine::response('detach', $c['tid'], ' status="stopping" reason="ok"');
+        };
+        $h->engine->responders['stop'] = static function (array $c) use ($h): string {
+            $h->engine->close();
+            return FakeEngine::response('stop', $c['tid'], ' status="stopped" reason="ok"');
+        };
+        $h->connect($ide);
+        $ide->command('step_into -i 1');
+        $h->pump(10);
+
+        \count($commands) === 2 and $ide->command(\array_shift($commands));
+        $h->pump(10);
+        $ide->command('run -i 9');
+        $h->pump(10);
+        $ide->command($commands[0]);
+        $h->pump(30);
+
+        Assert::same($h->session()->info()['closed_reason'], Session::CLOSED_FINISHED);
     }
 
     public function testRefusesReadsWhileRunning(): void

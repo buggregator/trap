@@ -35,7 +35,13 @@ final class Session
     public const CLOSED_IDE_UNREACHABLE = 'ide_unreachable';
     public const CLOSED_IDE = 'ide_closed';
     public const CLOSED_ENGINE = 'engine_closed';
+
+    /** Stopped before its end: Stop from the UI, an agent or the IDE */
     public const CLOSED_STOPPED = 'stopped';
+
+    /** The script ran to its end */
+    public const CLOSED_FINISHED = 'finished';
+
     public const CLOSED_DETACHED = 'detached';
     public const CLOSED_IDLE = 'idle_detached';
 
@@ -133,6 +139,12 @@ final class Session
     /** @var array<int, string|false> Replies by transaction ID; false when the session closed first */
     private array $replies = [];
 
+    /** @var array<int, string> The last command of the IDE answered: our transaction ID => the IDE's */
+    private array $lastIde = [];
+
+    /** The transaction ID of the IDE's detach, which an error answer of the engine cancels */
+    private int $ideDetach = 0;
+
     private string $status = 'starting';
 
     /** Continuations sent and not answered yet: the engine runs */
@@ -172,6 +184,13 @@ final class Session
     private string $lastContAgent = '';
     private bool $detaching = false;
     private bool $idleRelease = false;
+
+    /** The engine reported `stopping`: the script is at its end */
+    private bool $reachedEnd = false;
+
+    /** A `stop` sent before the end, so the script did not finish */
+    private bool $stopAsked = false;
+
     private ?float $idleDeadline = null;
     private ?float $idleSent = null;
 
@@ -252,6 +271,11 @@ final class Session
         $tid = (int) $root['tid'];
         $pending = $this->pending[$tid] ?? null;
         unset($this->pending[$tid]);
+        $tid === $this->ideDetach && \str_contains($body, '<error') and $this->detaching = false;
+        // Xdebug's shutdown sends `stopping` with the ID of the last command, answered already: the IDE's stop
+        // waits for it to send a second one
+        $pending === null && isset($this->lastIde[$tid]) and $pending = ['kind' => 'ide', 'cont' => false, 'ide_tid' => $this->lastIde[$tid]];
+        ($pending['kind'] ?? null) === 'ide' and $this->lastIde = [$tid => $pending['ide_tid'] ?? ''];
         $pending !== null && $pending['cont'] and --$this->conts;
 
         $previous = $this->status;
@@ -260,6 +284,7 @@ final class Session
         if ($root['status'] !== '' && $this->conts === 0) {
             [$file, $line] = [$this->file, $this->line];
             $this->status = $root['status'];
+            $this->status === 'stopping' and $this->reachedEnd = true;
             if ($root['status'] === 'break') {
                 // Xdebug puts `status="break"` on plain replies too: only a reply with a location moves the line
                 $reply = Response::parse($body);
@@ -281,7 +306,8 @@ final class Session
         if ($this->driver === self::DRIVER_HERE && $this->status === 'stopping' && $previous !== 'stopping'
             && $this->conts === 0
         ) {
-            // The script has ended: let the engine finish
+            // The script has ended: let the engine finish. After a stop at a pause Xdebug replies `stopped`, then
+            // sends `stopping` from its shutdown and waits for this second stop
             $this->sendOwn('stop', true);
         }
 
@@ -308,6 +334,13 @@ final class Session
         $tid = ++$this->nextTid;
         $cont = \in_array($name, self::CONTINUATIONS, true);
         $this->pending[$tid] = ['kind' => 'ide', 'cont' => $cont, 'ide_tid' => \substr($line, $start, $end - $start)];
+        $this->noteStop($name);
+        // Xdebug answers a detach with `stopping` too: the script runs on, it did not finish. After the end, or after
+        // a stop of the IDE, the reason is already set, whatever ends the session
+        if ($name === 'detach' && $this->status !== 'stopping' && !$this->stopAsked) {
+            $this->detaching = true;
+            $this->ideDetach = $tid;
+        }
         $cont and $this->running();
         $this->engine->send(\substr($line, 0, $start) . $tid . \substr($line, $end) . "\0");
     }
@@ -352,6 +385,7 @@ final class Session
             $reason !== self::CLOSED_ENGINE => $reason,
             $this->idleRelease => self::CLOSED_IDLE,
             $this->detaching => self::CLOSED_DETACHED,
+            $this->reachedEnd && !$this->stopAsked => self::CLOSED_FINISHED,
             $this->status === 'stopping' || $this->status === 'stopped' => self::CLOSED_STOPPED,
             default => $reason,
         };
@@ -397,6 +431,14 @@ final class Session
     public function closedAt(): ?\DateTimeImmutable
     {
         return $this->closedAt;
+    }
+
+    /**
+     * @return string|null One of the `CLOSED_*` reasons; null while the session is open.
+     */
+    public function closedReason(): ?string
+    {
+        return $this->closed ? $this->closeReason : null;
     }
 
     public function pauseSeq(): int
@@ -896,6 +938,14 @@ final class Session
         $this->armIdle();
     }
 
+    /**
+     * A `stop` before the engine reported the end stops the script early; the one after it lets the engine finish.
+     */
+    private function noteStop(string $command): void
+    {
+        $command === 'stop' && $this->status !== 'stopping' and $this->stopAsked = true;
+    }
+
     private function running(): void
     {
         ++$this->conts;
@@ -1095,6 +1145,7 @@ final class Session
         [$name, $args] = \explode(' ', $command, 2) + [1 => ''];
         $tid = ++$this->nextTid;
         $this->pending[$tid] = ['kind' => 'own', 'cont' => $cont];
+        $this->noteStop($name);
         $cont and $this->running();
         $this->engine->send(Protocol::command($name, $tid, $args) . "\0") or $this->detaching = $this->idleRelease = false;
     }

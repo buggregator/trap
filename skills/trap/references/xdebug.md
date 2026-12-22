@@ -45,7 +45,8 @@ two calls. Full reference: <https://github.com/buggregator/trap/blob/master/docs
    name the one you need. Without `session_id` the tools take the only paused session.
 5. `xdebug_continue` with `command`: `step_over`, `step_into`, `step_out`, `run`; it waits `wait` seconds (10) for
    the next pause and returns its `file`, `line`, function (`where`) and `source_line`, and after `step_out` the
-   `return_value`; `state: stopped` with `paused: false` once the script has ended. Finish with `run`, `stop` to
+   `return_value`; `state: stopped`, `paused: false` and `closed_reason: finished` once the script has run to its
+   end. `stop` returns at once; `xdebug_sessions` then shows `closed_reason: stopped`. Finish with `run`, `stop` to
    end the script, or `detach` to let it run on.
 
 ## Breakpoints
