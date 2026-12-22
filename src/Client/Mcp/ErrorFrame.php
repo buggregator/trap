@@ -7,7 +7,7 @@ namespace Buggregator\Trap\Client\Mcp;
 /**
  * A frame of the stack trace of a {@see RelatedError}.
  */
-final class Frame
+final class ErrorFrame
 {
     /**
      * @internal Built by the client.

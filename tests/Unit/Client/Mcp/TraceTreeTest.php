@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Client\Mcp;
 
 use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\ErrorFrame;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
-use Buggregator\Trap\Client\Mcp\Frame;
 use Buggregator\Trap\Client\Mcp\NPlusOneGroup;
 use Buggregator\Trap\Client\Mcp\RelatedError;
 use Buggregator\Trap\Client\Mcp\Span;
@@ -34,7 +34,7 @@ final class TraceTreeTest
         $tree = TraceTree::fromArray(self::data());
 
         Assert::same([$tree->traceId, $tree->durationMs, $tree->relatedLogCount], ['5b8e', 412.5, 4]);
-        $root = $tree->root();
+        $root = $tree->transaction;
         Assert::instanceOf($root, Transaction::class);
         Assert::same(
             [$root->id, $root->transactionName, $root->op, $root->status, $root->timestamp, $root->endTimestamp],
@@ -56,7 +56,7 @@ final class TraceTreeTest
         Assert::same([$group->transactionId, $group->query, $group->count, $group->totalMs, $group->origin, $group->spanIds], ['tx1', 'SELECT 1', 5, 9.5, null, ['s1', 's2']]);
         $error = $tree->relatedErrors[0];
         Assert::same([$error->uuid, $error->spanId, $error->exceptionType, $error->exceptionValue, $error->timestamp], ['u1', 's1', 'RuntimeException', 'Payment declined', 1765102242.4]);
-        Assert::instanceOf($error->frame, Frame::class);
+        Assert::instanceOf($error->frame, ErrorFrame::class);
         Assert::same([$error->frame->file, $error->frame->line, $error->frame->function], ['src/Pay.php', 57, 'Pay::charge']);
         Assert::null($tree->relatedErrors[1]->frame);
         Assert::same([$tree->spansOmitted?->reason, $tree->spansOmitted?->count, $tree->spansOmitted?->limit], ['too_many', 3, 2000]);
@@ -66,11 +66,41 @@ final class TraceTreeTest
     {
         $tree = TraceTree::fromArray(self::data());
 
-        Assert::instanceOf($tree->find(op: 'HTTP.*'), Transaction::class);
-        Assert::same($tree->find(description: 'post /checkout')?->op ?? null, 'http.server');
-        Assert::same($tree->find(op: 'db*', service: 'shop')?->spanId ?? null, 's1');
-        Assert::null($tree->find(op: 'db*', service: 'billing'));
-        Assert::same(\count($tree->findAll(service: '*')), 4);
+        Assert::same($tree->find(op: 'HTTP.*')?->spanId, 'root');
+        Assert::same($tree->find(description: 'post /checkout')?->op, 'http.server');
+        Assert::same($tree->find(op: 'db*', serviceName: 'shop')?->spanId, 's1');
+        Assert::null($tree->find(op: 'db*', serviceName: 'billing'));
+        Assert::same(\count($tree->findAll(serviceName: '*')), 4);
+    }
+
+    public function lookupsGiveTheRootAsASpanBuiltFromTheTransaction(): void
+    {
+        $data = self::data();
+        $data['transaction']['status'] = 'unknown_error';
+
+        $root = TraceTree::fromArray($data)->find(op: 'http.server');
+
+        Assert::instanceOf($root, Span::class);
+        Assert::same(
+            [$root->spanId, $root->parentSpanId, $root->op, $root->description, $root->status, $root->startOffsetMs, $root->durationMs, $root->isError],
+            ['root', null, 'http.server', 'POST /checkout', 'unknown_error', 0.0, 500.0, true],
+        );
+        Assert::same(
+            [$root->source, $root->serviceName, $root->attributes, $root->isTransaction, $root->transactionId, $root->peerType, $root->peerAddress],
+            ['sentry', 'shop', null, true, 'tx1', null, null],
+        );
+    }
+
+    public function rootSpanKeepsTheSpansAsSentAndFallsBackToTheTransactionId(): void
+    {
+        $data = self::data();
+        $data['transaction']['span_id'] = null;
+        $data['transaction']['timestamp'] = null;
+
+        $tree = TraceTree::fromArray($data);
+
+        Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->spans), ['s1', 's2', 's3']);
+        Assert::same([$tree->byId('tx1')?->transactionId, $tree->byId('tx1')?->startOffsetMs], ['tx1', null]);
     }
 
     public function rootStoodForByASpanIsLookedAtOnce(): void
@@ -80,26 +110,26 @@ final class TraceTreeTest
 
         $tree = TraceTree::fromArray($data);
 
-        $all = $tree->findAll(service: '*');
+        $all = $tree->findAll(serviceName: '*');
         Assert::count($all, 4);
-        Assert::same($all[0] instanceof Span ? $all[0]->spanId : null, 'root');
-        Assert::instanceOf($tree->byId('root'), Span::class);
+        Assert::same([$all[0]->spanId, $all[0]->isTransaction], ['root', false]);
+        Assert::same($tree->byId('root'), $all[0]);
     }
 
     public function byIdFindsSpansAndTheRoot(): void
     {
         $tree = TraceTree::fromArray(self::data());
 
-        Assert::same($tree->byId('s2')?->op ?? null, 'cache.get');
-        Assert::instanceOf($tree->byId('root'), Transaction::class);
+        Assert::same($tree->byId('s2')?->op, 'cache.get');
+        Assert::same($tree->byId('root')?->transactionId, 'tx1');
         Assert::null($tree->byId('nope'));
     }
 
     public function childrenFollowTheParentSpanId(): void
     {
         $tree = TraceTree::fromArray(self::data());
-        $root = $tree->root();
-        \assert($root instanceof Transaction);
+        $root = $tree->byId('root');
+        \assert($root instanceof Span);
 
         $children = $tree->children($root);
 
@@ -115,10 +145,7 @@ final class TraceTreeTest
 
         $tree = TraceTree::fromArray($data);
 
-        Assert::same(
-            \array_map(static fn(Span|Transaction $s): string => $s instanceof Span ? $s->spanId : $s->id, $tree->errors()),
-            ['tx1', 's1'],
-        );
+        Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->errors()), ['root', 's1']);
         Assert::count(TraceTree::fromArray(self::data())->errors(), 1);
         // The server takes the status as sent: in another case it is no failure
         $data['transaction']['status'] = 'INTERNAL_ERROR';

@@ -10,7 +10,7 @@ use Buggregator\Trap\Client\Mcp\Internal\Data;
 
 /**
  * A span of a {@see TraceTree}: a Sentry span, an OpenTelemetry span, or a transaction other than the root, where a
- * request entered another service.
+ * request entered another service. The lookups of a {@see TraceTree} give the root transaction as a span too.
  *
  * @see spec/mcp/tools/trace_get.md#format-spans
  */

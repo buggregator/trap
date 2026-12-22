@@ -168,7 +168,7 @@ final class McpClientTest
         Assert::string($mark->traces)->startsWith('t.');
         Assert::same($trees[0]->traceId, self::TRACE_ID);
         Assert::same($trees[0]->summary->spanCount, 4);
-        Assert::same($trees[0]->root()?->transactionName, 'GET /orders');
+        Assert::same($trees[0]->transaction?->transactionName, 'GET /orders');
         $query = $trees[0]->find(description: 'DB.QUERY');
         Assert::instanceOf($query, Span::class);
         Assert::true($query->isError);

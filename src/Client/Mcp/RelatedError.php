@@ -18,8 +18,8 @@ final class RelatedError
      *
      * @param non-empty-string $uuid The event of the error, for {@see \Buggregator\Trap\Client\Mcp::event()}.
      * @param string|null $spanId The span it was raised in, when the SDK tells it.
-     * @param Frame|null $frame The innermost frame of the application, else the innermost one; null without a stack
-     *        trace.
+     * @param ErrorFrame|null $frame The innermost frame of the application, else the innermost one; null without a
+     *        stack trace.
      * @param float|null $timestamp Unix seconds, the microseconds as the fraction.
      */
     public function __construct(
@@ -27,7 +27,7 @@ final class RelatedError
         public readonly ?string $spanId,
         public readonly ?string $exceptionType,
         public readonly ?string $exceptionValue,
-        public readonly ?Frame $frame,
+        public readonly ?ErrorFrame $frame,
         public readonly ?float $timestamp,
     ) {}
 
@@ -50,7 +50,7 @@ final class RelatedError
             Data::optionalString($data, 'span_id', $where),
             Data::optionalString($data, 'exception_type', $where),
             Data::optionalString($data, 'exception_value', $where),
-            $frame === null ? null : new Frame(
+            $frame === null ? null : new ErrorFrame(
                 Data::string($frame, 'file', 'the frame of an error'),
                 Data::optionalInt($frame, 'line', 'the frame of an error'),
                 Data::optionalString($frame, 'function', 'the frame of an error'),

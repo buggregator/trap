@@ -304,16 +304,19 @@ A `TraceTree` has `traceId`, `durationMs`, `transaction` (the root, `null` while
 `spans`, `nPlusOne`, `relatedErrors`, `relatedLogCount` and `spansOmitted`.
 
 ```php
-$tree->root();                                   // ?Transaction
 $tree->find(op: 'db.sql.query', description: 'SELECT * FROM orders*');   // the first match, or null
-$tree->findAll(service: 'billing');              // every match
-$tree->byId($spanId);                            // a span, or the root
-$tree->children($span);                          // the spans under a span or the root
+$tree->findAll(serviceName: 'billing');          // every match
+$tree->byId($spanId);                            // a span, the root included, or null
+$tree->children($span);                          // the spans under a span
 $tree->errors();                                 // the failed spans, the root first when it failed
 ```
 
+- The lookups return `Span`s and look at the root transaction too, first, as a `Span`: the span of the root's ID
+  when the trace has one, else a span built from `transaction`, with `isTransaction`, the root's name as its
+  `description`, `startOffsetMs` 0 (`null` when the root's start is unknown), `isError` by its status, and no
+  parent, attributes or peer. That built span is not in `spans`, which stays as Trap sent it.
 - `find()` and `findAll()` match the whole value in any case, `*` standing for any characters, as the `spans`
-  filter does. They look at the root transaction too, by its op, its name as the description and its service.
+  filter does.
 - A `Span` has `spanId`, `parentSpanId`, `op`, `description`, `status` (as sent), `startOffsetMs`, `durationMs`,
   `isError`, `source`, `serviceName`, `attributes`, `isTransaction`, `transactionId`, `peerType`, `peerAddress`. A
   transaction of another service, where a request entered it, is a span with `isTransaction`.

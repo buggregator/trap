@@ -315,6 +315,15 @@ final class TraceQueryTest
         $query->wait(count: 51);
     }
 
+    public function minSpansTakesOneOrMore(): never
+    {
+        $query = Mcp::create(transport: new FakeTransport())->traces();
+
+        Expect::exception(\InvalidArgumentException::class)->withMessage('`minSpans` takes 1 or more, got 0.');
+
+        $query->minSpans(0);
+    }
+
     public function waitForReadsTheTreeOfEachTraceForUntil(): void
     {
         $mcp = $this->client(

@@ -143,12 +143,16 @@ final class Check
     }
 
     /**
+     * @param int $max {@see \PHP_INT_MAX} for no upper bound.
+     *
      * @throws \InvalidArgumentException
      */
     public static function range(int $value, int $min, int $max, string $name): int
     {
         $value >= $min && $value <= $max or throw new \InvalidArgumentException(
-            "`{$name}` takes {$min} to {$max}, got {$value}.",
+            $max === \PHP_INT_MAX
+                ? "`{$name}` takes {$min} or more, got {$value}."
+                : "`{$name}` takes {$min} to {$max}, got {$value}.",
         );
 
         return $value;
