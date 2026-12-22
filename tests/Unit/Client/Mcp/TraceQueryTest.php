@@ -414,6 +414,27 @@ final class TraceQueryTest
         );
     }
 
+    public function waitForLeavesANewVersionOfATurnedDownTraceOnceTheCountIsMet(): void
+    {
+        $mcp = $this->client(
+            self::waited([self::trace('a')], 't.1:2', hasMore: true),
+            self::tree('a', ['cli']),
+            self::waited([self::trace('b'), self::trace('a', spans: 9)], 't.1:4'),
+            self::tree('b', ['http.server']),
+        );
+
+        $trees = $mcp->traces()->since('t.1:0')->waitFor(
+            timeout: 0,
+            until: static fn(TraceTree $t): bool => $t->find(op: 'http.server') !== null,
+        );
+
+        Assert::same($trees[0]->traceId, 'b');
+        Assert::same(
+            \array_map(static fn(array $c): string => $c['tool'] . ':' . ($c['trace_id'] ?? ''), $this->transport->toolCalls()),
+            ['traces_wait:', 'trace_get:a', 'traces_wait:', 'trace_get:b'],
+        );
+    }
+
     public function waitForTimesOutWithTheTreesThatCame(): void
     {
         $mcp = $this->client(
@@ -435,7 +456,7 @@ final class TraceQueryTest
             Assert::same(\array_map(static fn(TraceTree $t): string => $t->traceId, $waitTimeout->rejected), ['b']);
             Assert::string($waitTimeout->getMessage())
                 ->startsWith('Waited 0 s for 2 traces matching {"has_root":true} since the cursor t.1:0: 1 matched, 1 turned down by `until`.')
-                ->contains("\nMatched:\n  - a (no root): 2 spans, ok\nTurned down by `until`:\n  - b (no root): 2 spans, ok");
+                ->contains("\nMatched:\n  - a GET /a: 2 spans, ok\nTurned down by `until`:\n  - b GET /b: 2 spans, ok");
             Assert::string($waitTimeout->describe())->endsWith("Since the mark came 3 traces, matching or not:\n  - a GET /a: 3 spans, ok\n  - b GET /b: 3 spans, ok\n  - x GET /x: 3 spans, ok");
         }
     }

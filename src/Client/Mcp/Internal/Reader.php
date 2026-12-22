@@ -270,12 +270,12 @@ final class Reader
             }
 
             [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
-            // A new version of an item seen before always goes through `$until`; a new item only while matches are
-            // missing, so a read past the deadline resolves no more of them than it needs
+            // A new version of a match always goes through `$until`, as it may take the match back; any other item
+            // only while matches are missing, so a read past the deadline resolves no more of them than it needs
             $deferred = [];
             foreach ($items as $item) {
                 $key = ($this->stream->key)($item);
-                if (\count($matched) >= $count && !isset($matched[$key]) && !isset($rejected[$key])) {
+                if (\count($matched) >= $count && !isset($matched[$key])) {
                     $deferred[] = $item;
                     continue;
                 }

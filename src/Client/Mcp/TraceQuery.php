@@ -381,12 +381,26 @@ final class TraceQuery
             static fn(TraceTree $tree): string => \sprintf(
                 '%s %s: %d spans, %s',
                 $tree->traceId,
-                $tree->transaction?->transactionName ?? '(no root)',
+                $tree->transaction?->transactionName ?? self::rootSpan($tree)?->description ?? '(no root)',
                 $tree->summary->spanCount,
                 $tree->summary->status,
             ),
             $until === null ? null : \Closure::fromCallable($until),
         );
+    }
+
+    /**
+     * The span without a parent, which names a trace while its root transaction has not arrived, as in a trace row.
+     */
+    private static function rootSpan(TraceTree $tree): ?Span
+    {
+        foreach ($tree->spans as $span) {
+            if ($span->parentSpanId === null) {
+                return $span;
+            }
+        }
+
+        return null;
     }
 
     /**

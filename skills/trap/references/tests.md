@@ -31,7 +31,7 @@ self::assertStringContainsString('#42', $mail->read());
   (5 s) by default; `until` for what no filter expresses. Each version of an item updated in place goes through
   `until`: passing, it replaces the older one; failing, the item leaves the matched ones for the rejected ones.
   The timeout is soft: past it, items already stored are read on; the overrun is at most the call in flight, the
-  client's timeout and one more server check (5 s in Trap).
+  client's timeout and one more server check (5 s in Trap), plus the `trace_get` calls of a trace wait.
 - To assert that nothing came, wait a moment and check the wait is empty:
   `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
   own loop, so an item sent just before the check may not be listed yet: a read with `all()` races with delivery.
