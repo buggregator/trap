@@ -281,7 +281,7 @@ final class Reader
      * @param array<array-key, I> $items
      * @param \Closure(I): string $line
      */
-    private static function lines(string $title, array $items, \Closure $line): string
+    private function lines(string $title, array $items, \Closure $line): string
     {
         if ($items === []) {
             return '';
@@ -362,7 +362,7 @@ final class Reader
         );
         $message .= $rejected === [] ? '.' : \sprintf(', %d turned down by `until`.', \count($rejected));
         !$previous instanceof \Throwable or $message .= ' The last call got no answer in time: ' . $previous->getMessage();
-        $message .= self::lines('Matched', $matched, $line) . self::lines('Turned down by `until`', $rejected, $line);
+        $message .= $this->lines('Matched', $matched, $line) . $this->lines('Turned down by `until`', $rejected, $line);
 
         return new WaitTimeout(
             $message,
@@ -399,7 +399,7 @@ final class Reader
             $hasMore ? ' more than' : '',
             \count($items),
             $this->stream->noun,
-            self::lines('', $items, $this->stream->line),
+            $this->lines('', $items, $this->stream->line),
         );
     }
 }

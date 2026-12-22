@@ -54,8 +54,8 @@ final class SpanCondition
         $op === null or $fields['op'] = Check::match($op, 'spans.op');
         $description === null or $fields['description'] = Check::match($description, 'spans.description');
         $serviceName === null or $fields['service_name'] = Check::match($serviceName, 'spans.service_name');
-        $source === null or $fields['source'] = self::oneOf($source, self::SOURCES, 'spans.source');
-        $peerType === null or $fields['peer_type'] = self::oneOf($peerType, self::PEER_TYPES, 'spans.peer_type');
+        $source === null or $fields['source'] = $this->oneOf($source, self::SOURCES, 'spans.source');
+        $peerType === null or $fields['peer_type'] = $this->oneOf($peerType, self::PEER_TYPES, 'spans.peer_type');
         $isError === null or $fields['is_error'] = $isError;
         $attributes === null or $fields['attributes'] = Check::where($attributes, 'spans.attributes');
         $fields === [] and throw new \InvalidArgumentException('A span condition takes one field at least.');
@@ -137,7 +137,7 @@ final class SpanCondition
      *
      * @throws \InvalidArgumentException
      */
-    private static function oneOf(string|array $value, array $allowed, string $name): string|array
+    private function oneOf(string|array $value, array $allowed, string $name): string|array
     {
         if (\is_string($value)) {
             return Check::oneOf([$value], $allowed, $name)[0];

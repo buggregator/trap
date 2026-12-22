@@ -83,7 +83,7 @@ final class LogQuery
      */
     public function channel(string $channel): self
     {
-        return $this->withFilter('channel', self::trimmed($channel, 'channel'));
+        return $this->withFilter('channel', $this->trimmed($channel, 'channel'));
     }
 
     /**
@@ -93,7 +93,7 @@ final class LogQuery
      */
     public function service(string $service): self
     {
-        return $this->withFilter('service', self::trimmed($service, 'service'));
+        return $this->withFilter('service', $this->trimmed($service, 'service'));
     }
 
     /**
@@ -202,7 +202,7 @@ final class LogQuery
     {
         [$page, $answer] = $this->reader()->pageAndAnswer($this->listArguments(\microtime(true)));
 
-        return new LogPage($page->items, $page->cursor, $page->hasMore, self::total($answer, 'logs_list'));
+        return new LogPage($page->items, $page->cursor, $page->hasMore, $this->total($answer, 'logs_list'));
     }
 
     /**
@@ -272,7 +272,7 @@ final class LogQuery
             $result->cursor,
             $result->hasMore,
             $result->timedOut,
-            self::total($answer, 'logs_wait'),
+            $this->total($answer, 'logs_wait'),
         );
     }
 
@@ -323,7 +323,7 @@ final class LogQuery
      *
      * @throws \InvalidArgumentException
      */
-    private static function trimmed(string $value, string $name): string
+    private function trimmed(string $value, string $name): string
     {
         $value = Check::string($value, $name);
         \trim($value) === '' and throw new \InvalidArgumentException("`{$name}` must not be only spaces.");
@@ -336,7 +336,7 @@ final class LogQuery
      *
      * @throws McpException
      */
-    private static function total(array $answer, string $tool): int
+    private function total(array $answer, string $tool): int
     {
         return Data::int($answer, 'total', "the result of `{$tool}`");
     }

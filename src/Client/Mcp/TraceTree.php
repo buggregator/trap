@@ -122,7 +122,7 @@ final class TraceTree
 
         $root = $this->transaction;
 
-        return $root !== null && ($root->spanId ?? $root->id) === $spanId ? $root : null;
+        return $root instanceof Transaction && ($root->spanId ?? $root->id) === $spanId ? $root : null;
     }
 
     /**
@@ -164,7 +164,7 @@ final class TraceTree
     {
         $patterns = [];
         foreach (['op' => $op, 'description' => $description, 'service' => $service] as $name => $value) {
-            $value === null or $patterns[$name] = self::pattern(Check::string($value, $name));
+            $value === null or $patterns[$name] = $this->pattern(Check::string($value, $name));
         }
         $patterns === [] and throw new \InvalidArgumentException('find() takes `op`, `description` or `service`.');
 
@@ -204,7 +204,7 @@ final class TraceTree
      *
      * @return non-empty-string
      */
-    private static function pattern(string $value): string
+    private function pattern(string $value): string
     {
         $parts = \array_map(static fn(string $part): string => \preg_quote($part, '/'), \explode('*', $value));
 
@@ -219,7 +219,7 @@ final class TraceTree
     private function nodes(): array
     {
         $root = $this->transaction;
-        if ($root === null) {
+        if (!$root instanceof Transaction) {
             return $this->spans;
         }
 
