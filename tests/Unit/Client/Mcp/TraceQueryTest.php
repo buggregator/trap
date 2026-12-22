@@ -435,6 +435,45 @@ final class TraceQueryTest
         );
     }
 
+    public function waitForTimeoutNamesATraceWithoutRootByTheSpanWhoseParentHasNotArrived(): void
+    {
+        $span = static fn(string $id, ?string $parent, string $description, float $start): array => [
+            'span_id' => $id,
+            'parent_span_id' => $parent,
+            'op' => 'db.sql.query',
+            'description' => $description,
+            'status' => 'ok',
+            'start_offset_ms' => $start,
+            'duration_ms' => 1.0,
+            'is_error' => false,
+            'source' => 'otel',
+            'service_name' => 'shop',
+            'peer_type' => null,
+            'peer_address' => null,
+            'attributes' => null,
+        ];
+        $mcp = $this->client(
+            self::waited([self::trace('a')], 't.1:2', timedOut: true),
+            FakeTransport::tool([
+                'trace_id' => 'a',
+                'duration_ms' => 2.0,
+                'transaction' => null,
+                'summary' => ['status' => 'ok', 'span_count' => 3, 'error_count' => 0, 'failed_spans' => 0, 'exceptions' => 0, 'error_logs' => 0],
+                'spans' => [$span('c2', 'c1', 'child', 0.0), $span('c1', 'p0', 'SELECT 1', 1.0), $span('c3', 'p0', 'later', 2.0)],
+                'n_plus_one' => [],
+                'related_errors' => [],
+                'related_log_count' => 0,
+            ]),
+        );
+
+        try {
+            $mcp->traces()->since('t.1:0')->waitFor(timeout: 0, until: static fn(): bool => false);
+            Assert::fail('No timeout.');
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::string($waitTimeout->getMessage())->contains("\n  - a SELECT 1: 3 spans, ok");
+        }
+    }
+
     public function waitForTimesOutWithTheTreesThatCame(): void
     {
         $mcp = $this->client(

@@ -381,7 +381,7 @@ final class TraceQuery
             static fn(TraceTree $tree): string => \sprintf(
                 '%s %s: %d spans, %s',
                 $tree->traceId,
-                $tree->transaction?->transactionName ?? self::rootSpan($tree)?->description ?? '(no root)',
+                $tree->transaction?->transactionName ?? self::rootName($tree),
                 $tree->summary->spanCount,
                 $tree->summary->status,
             ),
@@ -390,17 +390,32 @@ final class TraceQuery
     }
 
     /**
-     * The span without a parent, which names a trace while its root transaction has not arrived, as in a trace row.
+     * The name of a trace while its root transaction has not arrived, by the rule of a trace row: the description of
+     * a span without a parent before one whose parent has not arrived, then of the earliest.
      */
-    private static function rootSpan(TraceTree $tree): ?Span
+    private static function rootName(TraceTree $tree): string
     {
+        $ids = [];
         foreach ($tree->spans as $span) {
-            if ($span->parentSpanId === null) {
-                return $span;
+            $ids[$span->spanId] = true;
+        }
+
+        $root = null;
+        foreach ($tree->spans as $span) {
+            $parentId = $span->parentSpanId;
+            if ($parentId !== null && ($parentId === $span->spanId || isset($ids[$parentId]))) {
+                continue;
+            }
+
+            $rank = [$parentId === null ? 0 : 1, $span->startOffsetMs ?? \INF];
+            if ($root === null || $rank < $root[0]) {
+                $root = [$rank, $span];
             }
         }
 
-        return null;
+        $description = $root[1]->description ?? null;
+
+        return $description === null || $description === '' ? '(no root)' : $description;
     }
 
     /**
