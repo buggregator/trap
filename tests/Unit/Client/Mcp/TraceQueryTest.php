@@ -419,6 +419,17 @@ final class TraceQueryTest
         $mcp->traces()->since('t.1:0')->waitFor();
     }
 
+    public function waitForLeavesATimeoutOfACallInUntilToTheCaller(): never
+    {
+        $mcp = $this->client(self::waited([self::trace('a')], 't.1:2'), self::tree('a', ['x']));
+
+        Expect::exception(ConnectionFailed::class)->withMessage('No answer to the call in until.');
+
+        $mcp->traces()->since('t.1:0')->waitFor(until: static function (): bool {
+            throw new ConnectionFailed('No answer to the call in until.', timedOut: true);
+        });
+    }
+
     public function rowReadsItsTreeAndTextInItsSingleProject(): void
     {
         $mcp = $this->client(

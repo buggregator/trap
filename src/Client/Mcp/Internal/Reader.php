@@ -230,29 +230,35 @@ final class Reader
             // Before the deadline a call waits for the items still missing; past it, it reads as many as it may
             $missing = $wait > 0.0 ? $count - \count($matched) : $this->stream->maxCount;
             $arguments['since'] = $cursor;
+            // A request of the wait that hits its HTTP timeout ends the wait; a call made by `$until` is the caller's
             try {
                 $answer = $this->client->structured(
                     $this->stream->wait,
                     $arguments + ['count' => \min($missing, $this->stream->maxCount), 'timeout' => $wait],
                     $wait + Limits::SCAN,
                 );
-                [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
-                foreach ($items as $item) {
-                    $key = ($this->stream->key)($item);
-                    $resolved = $resolve($item);
-                    if ($resolved === null) {
-                        unset($matched[$key], $rejected[$key]);
-                    } elseif (!$until instanceof \Closure || $until($resolved)) {
-                        unset($rejected[$key]);
-                        $matched[$key] = $resolved;
-                    } else {
-                        unset($matched[$key]);
-                        $rejected[$key] = $resolved;
-                    }
-                }
             } catch (ConnectionFailed $e) {
-                $e->timedOut or throw $e;
-                throw $this->timeout($timeout, $count, $since, $filter, $matched, $rejected, $line, $e);
+                throw $this->timedOut($e, $timeout, $count, $since, $filter, $matched, $rejected, $line);
+            }
+
+            [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+            foreach ($items as $item) {
+                $key = ($this->stream->key)($item);
+                try {
+                    $resolved = $resolve($item);
+                } catch (ConnectionFailed $e) {
+                    throw $this->timedOut($e, $timeout, $count, $since, $filter, $matched, $rejected, $line);
+                }
+
+                if ($resolved === null) {
+                    unset($matched[$key], $rejected[$key]);
+                } elseif (!$until instanceof \Closure || $until($resolved)) {
+                    unset($rejected[$key]);
+                    $matched[$key] = $resolved;
+                } else {
+                    unset($matched[$key]);
+                    $rejected[$key] = $resolved;
+                }
             }
 
             if (\count($matched) >= $count) {
@@ -330,6 +336,34 @@ final class Reader
             $cursor,
             Data::bool($answer, 'has_more', $where),
         ];
+    }
+
+    /**
+     * A request that got no answer in time ends the wait; any other connection failure is rethrown.
+     *
+     * @template R of object
+     *
+     * @param array<string, R> $matched
+     * @param array<string, R> $rejected
+     * @param \Closure(R): string $line
+     *
+     * @return WaitTimeout<R>
+     *
+     * @throws ConnectionFailed
+     */
+    private function timedOut(
+        ConnectionFailed $e,
+        float $timeout,
+        int $count,
+        string $since,
+        string $filter,
+        array $matched,
+        array $rejected,
+        \Closure $line,
+    ): WaitTimeout {
+        $e->timedOut or throw $e;
+
+        return $this->timeout($timeout, $count, $since, $filter, $matched, $rejected, $line, $e);
     }
 
     /**
