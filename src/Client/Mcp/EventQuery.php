@@ -12,9 +12,9 @@ use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Check;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
+use Buggregator\Trap\Client\Mcp\Internal\QueryState;
 use Buggregator\Trap\Client\Mcp\Internal\Reader;
 use Buggregator\Trap\Client\Mcp\Internal\Stream;
-use Buggregator\Trap\Client\Mcp\Internal\Time;
 
 /**
  * An immutable query of events: each filter method returns a new query, a terminal method calls the server.
@@ -32,16 +32,8 @@ use Buggregator\Trap\Client\Mcp\Internal\Time;
  */
 final class EventQuery
 {
-    /** @var non-empty-string|null */
-    private ?string $since = null;
+    use QueryState;
 
-    /** @var array<non-empty-string, mixed> The filter arguments but the times. */
-    private array $filter = [];
-
-    private float|string|null $from = null;
-    private float|string|null $to = null;
-    private bool $newest = false;
-    private ?int $limit = null;
     private ?int $maxLength = null;
 
     /**
@@ -58,12 +50,7 @@ final class EventQuery
      */
     public function since(Mark|string $since): self
     {
-        $since instanceof Mark and $since = $since->events;
-        $since === '' and throw new \InvalidArgumentException(
-            '`since` must not be empty: take a mark before the code runs, with $mcp->mark().',
-        );
-
-        return $this->with(static fn(self $query): Mark|string => $query->since = $since);
+        return $this->withSince($since instanceof Mark ? $since->events : $since);
     }
 
     /**
@@ -125,7 +112,7 @@ final class EventQuery
      */
     public function search(string $words): self
     {
-        return $this->withFilter('search', Check::words($words));
+        return $this->withSearch($words);
     }
 
     /**
@@ -135,10 +122,7 @@ final class EventQuery
      */
     public function match(string $pattern): self
     {
-        $query = $this->withFilter('search', Check::string($pattern, 'match'));
-        $query->filter['regex'] = true;
-
-        return $query;
+        return $this->withMatch($pattern);
     }
 
     /**
@@ -149,10 +133,7 @@ final class EventQuery
      */
     public function from(float|int|\DateTimeInterface|string $time): self
     {
-        $time = Time::check($time, 'from');
-        $this->from === null or throw $this->alreadySet('from');
-
-        return $this->with(static fn(self $query): float|string => $query->from = $time);
+        return $this->withFrom($time);
     }
 
     /**
@@ -162,10 +143,7 @@ final class EventQuery
      */
     public function to(float|int|\DateTimeInterface|string $time): self
     {
-        $time = Time::check($time, 'to');
-        $this->to === null or throw $this->alreadySet('to');
-
-        return $this->with(static fn(self $query): float|string => $query->to = $time);
+        return $this->withTo($time);
     }
 
     /**
@@ -173,7 +151,7 @@ final class EventQuery
      */
     public function newest(): self
     {
-        return $this->with(static fn(self $query): true => $query->newest = true);
+        return $this->withNewest();
     }
 
     /**
@@ -195,9 +173,7 @@ final class EventQuery
      */
     public function limit(int $limit): self
     {
-        $limit = Check::range($limit, 1, 200, 'limit');
-
-        return $this->with(static fn(self $query): int => $query->limit = $limit);
+        return $this->withLimit($limit, 200);
     }
 
     /**
@@ -222,7 +198,7 @@ final class EventQuery
      */
     public function all(): array
     {
-        $this->refuse('all()', newest: true);
+        $this->refuseState('events()->all()', newest: true);
 
         return $this->reader()->all($this->listArguments(\microtime(true)) + $this->textArguments());
     }
@@ -236,7 +212,7 @@ final class EventQuery
      */
     public function first(): ?Event
     {
-        $this->refuse('first()', limit: true);
+        $this->refuseState('events()->first()', limit: true);
 
         return $this->reader()->first($this->listArguments(\microtime(true)) + $this->textArguments(), $this->newest);
     }
@@ -267,11 +243,8 @@ final class EventQuery
      */
     public function wait(int $count = 1, ?float $timeout = null): WaitResult
     {
-        $this->refuse('wait()', newest: true, limit: true);
-        Check::range($count, 1, 50, 'count');
-        $timeout === null || $timeout >= 0.0 && $timeout <= Limits::WAIT or throw new \InvalidArgumentException(
-            'The timeout of one wait() is 0 to 50 seconds: waitFor() waits longer.',
-        );
+        $this->refuseState('events()->wait()', newest: true, limit: true);
+        self::checkWait($count, 50, $timeout);
         $arguments = $this->filterArguments(\microtime(true)) + $this->textArguments();
         $arguments['since'] = $this->since ?? $this->reader()->mark();
 
@@ -300,22 +273,20 @@ final class EventQuery
      */
     public function waitFor(int $count = 1, ?float $timeout = null, ?callable $until = null): array
     {
-        $this->refuse('waitFor()', newest: true, limit: true);
-        $count >= 1 or throw new \InvalidArgumentException("`count` takes 1 or more, got {$count}.");
-        $timeout === null || $timeout >= 0.0 && \is_finite($timeout) or throw new \InvalidArgumentException(
-            'The timeout of waitFor() is 0 seconds or more.',
-        );
+        $this->refuseState('events()->waitFor()', newest: true, limit: true);
+        self::checkWaitFor($count, $timeout);
         $filter = $this->filterArguments(\microtime(true));
-        $since = $this->since ?? $this->reader()->mark();
 
         /** @var non-empty-list<Event> */
         return $this->reader()->waitFor(
             $filter + $this->textArguments(),
-            $since,
+            $this->since ?? $this->reader()->mark(),
             $count,
             $timeout ?? $this->client->timeout,
+            self::describeFilter($filter),
+            static fn(Event $event): Event => $event,
+            Stream::events($this->client)->line,
             $until === null ? null : \Closure::fromCallable($until),
-            $this->describe($filter),
         );
     }
 
@@ -333,7 +304,8 @@ final class EventQuery
      */
     public function clear(bool $all = false, bool $includePinned = false): ClearResult
     {
-        $this->refuse('clear()', newest: true, limit: true, text: true);
+        $this->refuseState('events()->clear()', newest: true, limit: true);
+        $this->maxLength === null or throw new \LogicException("events()->clear() can't send withText().");
         $narrowed = $this->since !== null || $this->filter !== [] || $this->from !== null || $this->to !== null;
         $narrowed || $all or throw new \LogicException(
             'clear() of a query without since() and without a filter deletes every event: pass `all: true` for that.',
@@ -357,88 +329,6 @@ final class EventQuery
         } while ($incomplete);
 
         return new ClearResult($removed, $keptPinned);
-    }
-
-    /**
-     * @param array<non-empty-string, mixed> $filter
-     */
-    private function describe(array $filter): string
-    {
-        return $filter === []
-            ? 'any filter'
-            : \json_encode($filter, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_PRESERVE_ZERO_FRACTION);
-    }
-
-    /**
-     * A condition given again would replace the first one and widen the query, as a second `type()` before a
-     * `clear()`.
-     */
-    private function alreadySet(string $name): \LogicException
-    {
-        return new \LogicException("The query has `{$name}` already: build a new query for another one.");
-    }
-
-    /**
-     * @param \Closure(self): mixed $change
-     */
-    private function with(\Closure $change): self
-    {
-        $query = clone $this;
-        $change($query);
-
-        return $query;
-    }
-
-    /**
-     * @param non-empty-string $name
-     *
-     * @throws \LogicException For a filter the query holds already.
-     */
-    private function withFilter(string $name, mixed $value): self
-    {
-        \array_key_exists($name, $this->filter) and throw $this->alreadySet($name === 'search' && isset($this->filter['regex']) ? 'match' : $name);
-        $query = clone $this;
-        /** @psalm-suppress MixedAssignment */
-        $query->filter[$name] = $value;
-
-        return $query;
-    }
-
-    /**
-     * @throws \LogicException
-     */
-    private function refuse(string $terminal, bool $newest = false, bool $limit = false, bool $text = false): void
-    {
-        $newest && $this->newest and throw new \LogicException("events()->{$terminal} can't send newest().");
-        $limit && $this->limit !== null and throw new \LogicException("events()->{$terminal} can't send limit().");
-        $text && $this->maxLength !== null and throw new \LogicException("events()->{$terminal} can't send withText().");
-    }
-
-    /**
-     * The filter, with a duration of `from` or `to` fixed as the timestamp it counts back to from `$now`.
-     *
-     * @return array<non-empty-string, mixed>
-     */
-    private function filterArguments(float $now): array
-    {
-        $arguments = $this->filter;
-        $this->from === null or $arguments['from'] = Time::fix($this->from, $now);
-        $this->to === null or $arguments['to'] = Time::fix($this->to, $now);
-
-        return $arguments;
-    }
-
-    /**
-     * @return array<non-empty-string, mixed>
-     */
-    private function listArguments(float $now): array
-    {
-        $arguments = $this->filterArguments($now);
-        $this->since === null or $arguments['since'] = $this->since;
-        $this->newest and $arguments['order'] = 'newest';
-        $this->limit === null or $arguments['limit'] = $this->limit;
-
-        return $arguments;
     }
 
     /**

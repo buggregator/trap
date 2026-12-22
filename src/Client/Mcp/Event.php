@@ -82,6 +82,20 @@ final class Event
     }
 
     /**
+     * @internal
+     *
+     * @throws NotFound
+     * @throws McpException
+     */
+    public static function get(Caller $client, string $uuid): self
+    {
+        $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
+
+        // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
+        return self::fromArray($client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']), $client);
+    }
+
+    /**
      * The text of the event, as a reader sees it: the header line, the summary, an empty line and the body. Each
      * length is read once.
      *
