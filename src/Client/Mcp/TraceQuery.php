@@ -78,7 +78,8 @@ final class TraceQuery
      */
     public function project(string ...$projects): self
     {
-        $projects = Check::strings(\array_values($projects), 'project');
+        // A repeated project is one project: the trees of the rows hold only its part then
+        $projects = \array_values(\array_unique(Check::strings(\array_values($projects), 'project')));
 
         return $this->withFilter('project', \count($projects) === 1 ? $projects[0] : $projects);
     }

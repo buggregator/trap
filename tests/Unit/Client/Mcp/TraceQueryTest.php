@@ -353,14 +353,18 @@ final class TraceQueryTest
             self::tree('a', ['x']),
             self::waited([self::trace('b')], 't.1:3'),
             self::tree('b', ['x']),
+            self::waited([self::trace('c')], 't.1:4'),
+            self::tree('c', ['x']),
         );
 
         $mcp->traces()->since('t.1:0')->project('shop')->waitFor();
         $mcp->traces()->since('t.1:0')->project('shop', 'billing')->waitFor();
+        $mcp->traces()->since('t.1:0')->project('shop', 'shop')->waitFor();
 
         $calls = $this->transport->toolCalls();
         Assert::same($calls[1]['project'] ?? null, 'shop');
         Assert::false(\array_key_exists('project', $calls[3]));
+        Assert::same([$calls[4]['project'] ?? null, $calls[5]['project'] ?? null], ['shop', 'shop']);
     }
 
     public function waitForDropsATraceGoneBeforeItsTreeWasRead(): void
