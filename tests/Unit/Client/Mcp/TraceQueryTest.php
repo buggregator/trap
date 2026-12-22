@@ -381,6 +381,19 @@ final class TraceQueryTest
         Assert::same(\array_column($this->transport->toolCalls(), 'count'), [2, 1, 2]);
     }
 
+    public function waitForStopsReadingTreesOnceTheCountIsMet(): void
+    {
+        $mcp = $this->client(
+            self::waited([self::trace('a'), self::trace('b'), self::trace('c')], 't.1:4', timedOut: true),
+            self::tree('a', ['x']),
+        );
+
+        $trees = $mcp->traces()->since('t.1:0')->waitFor(timeout: 0);
+
+        Assert::same($trees[0]->traceId, 'a');
+        Assert::same(\array_column($this->transport->toolCalls(), 'tool'), ['traces_wait', 'trace_get']);
+    }
+
     public function waitForTimesOutWithTheTreesThatCame(): void
     {
         $mcp = $this->client(

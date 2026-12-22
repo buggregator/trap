@@ -80,7 +80,9 @@ final class TraceTreeTest
 
         $tree = TraceTree::fromArray($data);
 
-        Assert::count($tree->findAll(service: '*'), 4);
+        $all = $tree->findAll(service: '*');
+        Assert::count($all, 4);
+        Assert::same($all[0] instanceof Span ? $all[0]->spanId : null, 'root');
         Assert::instanceOf($tree->byId('root'), Span::class);
     }
 
@@ -109,7 +111,7 @@ final class TraceTreeTest
     public function errorsAreTheFailedSpansAndAFailedRoot(): void
     {
         $data = self::data();
-        $data['transaction']['status'] = 'INTERNAL_ERROR';
+        $data['transaction']['status'] = 'internal_error';
 
         $tree = TraceTree::fromArray($data);
 
@@ -118,6 +120,9 @@ final class TraceTreeTest
             ['tx1', 's1'],
         );
         Assert::count(TraceTree::fromArray(self::data())->errors(), 1);
+        // The server takes the status as sent: in another case it is no failure
+        $data['transaction']['status'] = 'INTERNAL_ERROR';
+        Assert::count(TraceTree::fromArray($data)->errors(), 1);
     }
 
     public function findTakesAField(): never

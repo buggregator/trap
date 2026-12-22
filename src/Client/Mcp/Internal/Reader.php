@@ -259,6 +259,11 @@ final class Reader
                     unset($matched[$key]);
                     $rejected[$key] = $resolved;
                 }
+
+                // An answer lists an item once: the items after the last match can't take one back
+                if (\count($matched) >= $count) {
+                    break;
+                }
             }
 
             if (\count($matched) >= $count) {

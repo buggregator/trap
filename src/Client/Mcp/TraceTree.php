@@ -195,7 +195,7 @@ final class TraceTree
             $this->nodes(),
             static fn(Span|Transaction $node): bool => $node instanceof Span
                 ? $node->isError
-                : \in_array(\strtolower($node->status), self::FAILED, true),
+                : \in_array($node->status, self::FAILED, true),
         ));
     }
 
@@ -212,7 +212,7 @@ final class TraceTree
     }
 
     /**
-     * The root transaction, unless a span of its ID stands for it, then the spans.
+     * The root transaction, or the span of its ID that stands for it, then the other spans.
      *
      * @return list<Span|Transaction>
      */
@@ -224,9 +224,12 @@ final class TraceTree
         }
 
         $rootId = $root->spanId ?? $root->id;
-        foreach ($this->spans as $span) {
+        foreach ($this->spans as $i => $span) {
             if ($span->spanId === $rootId) {
-                return $this->spans;
+                $spans = $this->spans;
+                unset($spans[$i]);
+
+                return [$span, ...$spans];
             }
         }
 
