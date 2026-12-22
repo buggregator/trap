@@ -4,8 +4,9 @@
 sent, waits for the dump of a worker, reads a log record. It talks to the [MCP server](mcp.md) of a Trap started
 with `--mcp` over the MCP contract Trap shares with Buggregator Server, and needs no other package.
 
-The client covers events: dumps, Monolog records, Sentry events, mails, HTTP dumps, profiles. Traces and log lines
-are to come; until then, [`call()`](#any-tool) reaches their tools.
+The client covers events (dumps, Monolog records, Sentry events, mails, HTTP dumps, profiles), traces of Sentry
+and OpenTelemetry, and the log lines of every source. The other tools, as the profiler and Xdebug ones, go through
+[`call()`](#any-tool).
 
 - [Connecting](#connecting)
 - [Marks](#marks)
@@ -13,6 +14,8 @@ are to come; until then, [`call()`](#any-tool) reaches their tools.
 - [Queries](#queries)
 - [Events](#events)
 - [Clearing events](#clearing-events)
+- [Traces](#traces)
+- [Log lines](#log-lines)
 - [Timeouts](#timeouts)
 - [Errors](#errors)
 - [Any tool](#any-tool)
@@ -84,10 +87,11 @@ $checkout->placeOrder($order);
 ```
 
 - `mark()` takes the cursors of now of the events, the traces and the logs: three short calls.
-- `$mcp->events()->mark()` takes the cursor of the events alone, a string.
-- `since()` takes a `Mark` or the `cursor` of an earlier page.
-- A query without `since()` reads every event Trap holds. A wait without `since()` takes the mark first, when the
-  wait starts: an event sent before that is missed, so take the mark before the code runs.
+- `$mcp->events()->mark()`, `$mcp->traces()->mark()` and `$mcp->logs()->mark()` take the cursor of one stream, a
+  string.
+- `since()` takes a `Mark`, of which each query takes the cursor of its stream, or the `cursor` of an earlier page.
+- A query without `since()` reads all Trap holds. A wait without `since()` takes the mark first, when the wait
+  starts: what is sent before that is missed, so take the mark before the code runs.
 
 ## Waiting for events
 
@@ -240,6 +244,144 @@ $mcp->events()->clear(all: true, includePinned: true);
   the store; `all: true` with a filter is refused too.
 - A clear Trap cuts at its time limit goes on in more calls; `removed` and `keptPinned` add them up.
 
+## Traces
+
+`$mcp->traces()` is a query of the traces Trap caught from Sentry SDKs and OpenTelemetry exporters, one row per
+trace ID. A trace comes in parts, an SDK sends its spans in batches, so a test waits for the filter that says the
+trace is whole, and checks the rest in `until`:
+
+```php
+use Buggregator\Trap\Client\Mcp\TraceTree;
+
+$mark = $mcp->mark();
+
+$client->request('POST', '/checkout');
+
+[$tree] = $mcp->traces()->since($mark)->name('POST /checkout')->hasRoot()
+    ->waitFor(until: fn(TraceTree $t): bool => count($t->findAll(op: 'db.sql.*')) >= 3);
+```
+
+| Method                       | Matches                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `traceId(...$ids)`           | These traces; a trace ID in any case                                                  |
+| `project(...$projects)`      | The part of each trace sent to these projects                                         |
+| `source($source)`            | Traces with a part from `sentry` or `otel`                                            |
+| `hasErrors()`                | Traces with a failed span, a Sentry error or an error log line                        |
+| `nPlusOne()`                 | Traces with a group of repeated queries                                               |
+| `service(...$services)`      | Traces with a part of these services; `*` stands for any characters                   |
+| `name($pattern)`             | Traces whose root is named so, as `GET /api/*`                                        |
+| `minDurationMs($ms)`         | Traces that last this long or longer                                                  |
+| `spans(...$conditions)`      | Traces where each condition is met by a span; see [Span conditions](#span-conditions) |
+| `minSpans($count)`           | Traces of at least this many spans and transactions                                   |
+| `hasRoot($hasRoot = true)`   | Traces whose root transaction has arrived: the service is done with the request       |
+| `search()`, `match()`        | Traces whose spans hold the words, or match the pattern                               |
+| `from($time)`, `to($time)`   | Traces last changed from or until the time                                            |
+
+`newest()` and `limit()` (1 to 100, 20 by default) shape a page, and the terminal methods are those of events but
+`clear()`. `page()`, `all()`, `first()` and `wait()` return `Trace` rows; `waitFor()` returns `TraceTree`s.
+
+- A `Trace` row has the fields of `traces_list`: `traceId`, `transactionId`, `transactionName`, `op`, `status`,
+  `rootStatus`, `timestamp`, `updatedTimestamp`, `durationMs`, `services`, `sources`, `projects`, `spanCount`,
+  `errorCount`, `failedSpans`, `exceptions`, `errorLogs`, `nPlusOneCount`. `$row->tree()` reads its spans,
+  `$row->read()` its text, as a reader sees it.
+- `$mcp->trace($traceId)` reads one tree and throws `NotFound`; `$mcp->findTrace($traceId)` returns `null` instead.
+- A tree holds at most 2 000 spans, the earliest first, by default; `tree(maxSpans: 100)` and
+  `trace($id, maxSpans: 100)` take fewer. A tree cut there has `spansOmitted`.
+- With one `project()`, the rows and the trees of a query hold the part of each trace sent to that project; with
+  several, a tree holds the whole trace.
+
+### Waiting for a trace
+
+`waitFor()` waits with `traces_wait`, then reads the tree of each trace that came with `trace_get`, and hands it to
+`until`. A trace comes again whenever it changes, as when more spans arrive, and each version goes through `until`:
+a check over a growing trace passes once the trace has grown enough. A trace pushed out or cleared before its tree
+was read leaves the result. The rest is as in [Waiting for events](#waiting-for-events), with the `trace_get` calls
+on top of the overrun.
+
+### Trace trees
+
+A `TraceTree` has `traceId`, `durationMs`, `transaction` (the root, `null` while none has arrived), `summary`,
+`spans`, `nPlusOne`, `relatedErrors`, `relatedLogCount` and `spansOmitted`.
+
+```php
+$tree->root();                                   // ?Transaction
+$tree->find(op: 'db.sql.query', description: 'SELECT * FROM orders*');   // the first match, or null
+$tree->findAll(service: 'billing');              // every match
+$tree->byId($spanId);                            // a span, or the root
+$tree->children($tree->root());                  // the spans under a span or the root
+$tree->errors();                                 // the failed spans, the root first when it failed
+```
+
+- `find()` and `findAll()` match the whole value in any case, `*` standing for any characters, as the `spans`
+  filter does. They look at the root transaction too, by its op, its name as the description and its service.
+- A `Span` has `spanId`, `parentSpanId`, `op`, `description`, `status` (as sent), `startOffsetMs`, `durationMs`,
+  `isError`, `source`, `serviceName`, `attributes`, `isTransaction`, `transactionId`, `peerType`, `peerAddress`. A
+  transaction of another service, where a request entered it, is a span with `isTransaction`.
+- A `Transaction` has `id`, `transactionName`, `op`, `status`, `timestamp`, `endTimestamp`, `durationMs`,
+  `sources`, `spanId`, `source`, `serviceName`, `profileUuid`.
+- `summary` holds the `status` and the counts of the row; `nPlusOne` the groups of repeated queries (`query`,
+  `count`, `totalMs`, `origin`, `spanIds`); `relatedErrors` the Sentry errors (`uuid`, `spanId`, `exceptionType`,
+  `exceptionValue`, `frame` with `file`, `line`, `function`), the newest first.
+
+### Span conditions
+
+`spans()` takes `SpanCondition`s, or their arrays by the keys of the contract. A trace matches when each condition is
+met by a span of it; another `spans()` adds its conditions.
+
+```php
+use Buggregator\Trap\Client\Mcp\SpanCondition;
+
+$mcp->traces()->since($mark)->spans(
+    new SpanCondition(op: 'http.server', description: 'POST /checkout'),
+    ['op' => 'db*', 'attributes' => ['db.system' => 'mysql']],
+);
+```
+
+| Field                         | Matches                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `op`                          | The operation, as `db.sql.query`                                        |
+| `description`                 | The SQL or the URL of a Sentry span; the name of an OpenTelemetry span  |
+| `serviceName`, `service_name` | The service                                                             |
+| `source`                      | `sentry` or `otel`                                                      |
+| `peerType`, `peer_type`       | What the span called: `db`, `http`, `cache`, `queue`, `unknown`         |
+| `isError`, `is_error`         | `true` for a failed span, `false` for another                           |
+| `attributes`                  | A map: each attribute given must match                                  |
+
+A value is a string, matched in any case with `*` for any characters, a number, or a list of them, matched when
+any matches; `isError` takes one boolean. A condition takes one field at least.
+
+## Log lines
+
+`$mcp->logs()` is a query of the log lines of every source in one stream: Monolog records, Sentry logs and
+OpenTelemetry logs.
+
+```php
+$errors = $mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')->waitFor();
+```
+
+| Method                      | Matches                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `source(...$sources)`       | Lines of `monolog`, `sentry`, `otel`                                              |
+| `level(...$levels)`         | Lines of `trace`, `debug`, `info`, `warn`, `error`, `fatal`                       |
+| `channel($channel)`         | Monolog records of this channel, as sent                                          |
+| `service($service)`         | Sentry and OpenTelemetry logs of this service, as sent                            |
+| `traceId($id)`              | Lines of this trace, in any case: the logs of one request                         |
+| `spanId($id)`               | Lines of this span; Monolog records have none                                     |
+| `project(...$projects)`     | Lines of these projects                                                           |
+| `search()`, `match()`       | Lines whose message or attribute values hold the words, or match the pattern      |
+| `from($time)`, `to($time)`  | Lines made from or until the time; a line without a time is left out              |
+
+- A Monolog `NOTICE` is `info`, `WARNING` is `warn`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`.
+- `limit()` takes 1 to 200, 50 by default, and a wait call takes up to 200 lines.
+- `newest()` sorts a `page()` by the time a line was made. Trap checks the lines in the order they came, so a page
+  its time limit cut may leave out a line newer than those it returns: `first()` refuses `newest()`.
+- `page()` returns a `LogPage` and `wait()` a `LogWaitResult`: they add `total`, the lines of the stream that match
+  the filter, whatever `since` and the limit.
+
+A `LogLine` has `source`, `id`, `level`, `levelName` (as sent), `body`, `channel`, `serviceName`, `traceId`,
+`spanId`, `timestamp`, `project`, `attributes` (`context` and `extra` of a Monolog record). `$line->event()` reads the
+`Event` of a Monolog record; it is `null` for a Sentry or OpenTelemetry log, and for a record whose event is gone.
+
 ## Timeouts
 
 One timeout per client, 5 seconds by default: how long the client waits for an answer beyond the time Trap is
@@ -251,7 +393,7 @@ $slow = $mcp->withTimeout(30.0);    // another client for some calls; $mcp keeps
 ```
 
 - `withTimeout()` copies share the connection state, so a copy runs no new handshake.
-- The queries and the events a client returns call with its timeout.
+- The queries, events, trace rows and log lines a client returns call with its timeout.
 - A request holds the PHP process until it is answered, a wait included: requests of parallel fibers run one after
   another.
 
@@ -267,7 +409,7 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `UnsupportedServer`    | A server without the MCP contract `1`, as a Trap older than the client                       |
 | `CallFailed`           | Trap refused or failed a call: `method`, `target` (the tool), `arguments`, `kind`            |
 | `InvalidArgument`      | An argument Trap refused; extends `CallFailed`                                               |
-| `NotFound`             | No event of the UUID: deleted, pushed out by newer events, or mistyped; extends `CallFailed` |
+| `NotFound`             | No event or trace of the ID: deleted, pushed out, or mistyped; extends `CallFailed`          |
 | `UnsupportedTool`      | Trap has no such tool; extends `CallFailed`                                                  |
 | `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
 | `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
@@ -281,16 +423,16 @@ A mistake in the calling code, as an empty filter, is an `InvalidArgumentExcepti
 (the items as sent), `structured` (the `structuredContent`, or `null`), `meta` and `text()`.
 
 ```php
-$traces = $mcp->call('traces_list', ['since' => $mark->traces, 'has_errors' => true])->structured['traces'];
+$top = $mcp->call('profile_top', ['id' => $profile->uuid, 'limit' => 10])->structured['functions'];
 ```
 
 A failed call throws as above.
 
-The answer may take the client's timeout plus the server's time limit of a check. A `*_wait` tool, as `logs_wait`
-or `traces_wait`, gets the wait it asks for on top, its `timeout` argument or the default 30 seconds, up to 50:
+The answer may take the client's timeout plus the server's time limit of a check. A `*_wait` tool, as `xdebug_wait`,
+gets the wait it asks for on top, its `timeout` argument or the default 30 seconds, up to 50:
 
 ```php
-$logs = $mcp->call('logs_wait', ['since' => $mark->logs, 'level' => 'error', 'timeout' => 10])->structured['logs'];
+$paused = $mcp->call('xdebug_wait', ['timeout' => 10])->text();
 ```
 
 A tool that waits under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait
