@@ -301,7 +301,6 @@ final class LogQuery
         $this->refuseState('logs()->waitFor()', newest: true, limit: true);
         self::checkWaitFor($count, $timeout);
         $filter = $this->filterArguments(\microtime(true));
-        $stream = Stream::logs($this->client);
 
         /** @var non-empty-list<LogLine> */
         return $this->reader()->waitFor(
@@ -310,8 +309,6 @@ final class LogQuery
             $count,
             $timeout ?? $this->client->timeout,
             self::describeFilter($filter),
-            static fn(LogLine $line): LogLine => $line,
-            $stream->line,
             $until === null ? null : \Closure::fromCallable($until),
         );
     }

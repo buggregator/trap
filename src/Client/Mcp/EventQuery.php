@@ -284,8 +284,6 @@ final class EventQuery
             $count,
             $timeout ?? $this->client->timeout,
             self::describeFilter($filter),
-            static fn(Event $event): Event => $event,
-            Stream::events($this->client)->line,
             $until === null ? null : \Closure::fromCallable($until),
         );
     }

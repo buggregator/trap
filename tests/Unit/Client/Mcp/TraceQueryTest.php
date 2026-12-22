@@ -448,46 +448,7 @@ final class TraceQueryTest
         );
     }
 
-    public function waitForTimeoutNamesATraceWithoutRootByTheSpanWhoseParentHasNotArrived(): void
-    {
-        $span = static fn(string $id, ?string $parent, string $description, float $start): array => [
-            'span_id' => $id,
-            'parent_span_id' => $parent,
-            'op' => 'db.sql.query',
-            'description' => $description,
-            'status' => 'ok',
-            'start_offset_ms' => $start,
-            'duration_ms' => 1.0,
-            'is_error' => false,
-            'source' => 'otel',
-            'service_name' => 'shop',
-            'peer_type' => null,
-            'peer_address' => null,
-            'attributes' => null,
-        ];
-        $mcp = $this->client(
-            self::waited([self::trace('a')], 't.1:2', timedOut: true),
-            FakeTransport::tool([
-                'trace_id' => 'a',
-                'duration_ms' => 2.0,
-                'transaction' => null,
-                'summary' => ['status' => 'ok', 'span_count' => 3, 'error_count' => 0, 'failed_spans' => 0, 'exceptions' => 0, 'error_logs' => 0],
-                'spans' => [$span('c2', 'c1', 'child', 0.0), $span('c1', 'p0', 'SELECT 1', 1.0), $span('c3', 'p0', 'later', 2.0)],
-                'n_plus_one' => [],
-                'related_errors' => [],
-                'related_log_count' => 0,
-            ]),
-        );
-
-        try {
-            $mcp->traces()->since('t.1:0')->waitFor(timeout: 0, until: static fn(): bool => false);
-            Assert::fail('No timeout.');
-        } catch (WaitTimeout $waitTimeout) {
-            Assert::string($waitTimeout->getMessage())->contains("\n  - a SELECT 1: 3 spans, ok");
-        }
-    }
-
-    public function waitForTimesOutWithTheTreesThatCame(): void
+    public function waitForTimesOutWithTheTreesThatCameNamedAsTheirRowsWereListed(): void
     {
         $mcp = $this->client(
             self::waited([self::trace('a'), self::trace('b')], 't.1:2', timedOut: true),
@@ -508,7 +469,7 @@ final class TraceQueryTest
             Assert::same(\array_map(static fn(TraceTree $t): string => $t->traceId, $waitTimeout->rejected), ['b']);
             Assert::string($waitTimeout->getMessage())
                 ->startsWith('Waited 0 s for 2 traces matching {"has_root":true} since the cursor t.1:0: 1 matched, 1 turned down by `until`.')
-                ->contains("\nMatched:\n  - a GET /a: 2 spans, ok\nTurned down by `until`:\n  - b GET /b: 2 spans, ok");
+                ->contains("\nMatched:\n  - a GET /a: 3 spans, ok\nTurned down by `until`:\n  - b GET /b: 3 spans, ok");
             Assert::string($waitTimeout->describe())->endsWith("Since the mark came 3 traces, matching or not:\n  - a GET /a: 3 spans, ok\n  - b GET /b: 3 spans, ok\n  - x GET /x: 3 spans, ok");
         }
     }

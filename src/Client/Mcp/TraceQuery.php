@@ -38,9 +38,6 @@ final class TraceQuery
 
     private const SOURCES = ['sentry', 'otel'];
 
-    /** The most spans of the trees a wait reads: the server's default of 300 would cut the trees a test looks into. */
-    private const MAX_SPANS = 2_000;
-
     /**
      * @internal Built by {@see Mcp::traces()}.
      */
@@ -361,62 +358,23 @@ final class TraceQuery
         $this->refuseState('traces()->waitFor()', newest: true, limit: true);
         self::checkWaitFor($count, $timeout);
         $filter = $this->filterArguments(\microtime(true));
-        $since = $this->since ?? $this->reader()->mark();
-        $client = $this->client;
-        $project = $this->singleProject();
 
         /** @var non-empty-list<TraceTree> */
         return $this->reader()->waitFor(
             $filter,
-            $since,
+            $this->since ?? $this->reader()->mark(),
             $count,
-            $timeout ?? $client->timeout,
+            $timeout ?? $this->client->timeout,
             self::describeFilter($filter),
-            static function (Trace $trace) use ($client, $project): ?TraceTree {
+            $until === null ? null : \Closure::fromCallable($until),
+            static function (Trace $trace): ?TraceTree {
                 try {
-                    return TraceTree::get($client, $trace->traceId, $project, self::MAX_SPANS);
+                    return $trace->tree();
                 } catch (NotFound) {
                     return null;
                 }
             },
-            static fn(TraceTree $tree): string => \sprintf(
-                '%s %s: %d spans, %s',
-                $tree->traceId,
-                $tree->transaction?->transactionName ?? self::rootName($tree),
-                $tree->summary->spanCount,
-                $tree->summary->status,
-            ),
-            $until === null ? null : \Closure::fromCallable($until),
         );
-    }
-
-    /**
-     * The name of a trace while its root transaction has not arrived, by the rule of a trace row: the description of
-     * a span without a parent before one whose parent has not arrived, then of the earliest.
-     */
-    private static function rootName(TraceTree $tree): string
-    {
-        $ids = [];
-        foreach ($tree->spans as $span) {
-            $ids[$span->spanId] = true;
-        }
-
-        $root = null;
-        foreach ($tree->spans as $span) {
-            $parentId = $span->parentSpanId;
-            if ($parentId !== null && ($parentId === $span->spanId || isset($ids[$parentId]))) {
-                continue;
-            }
-
-            $rank = [$parentId === null ? 0 : 1, $span->startOffsetMs ?? \INF];
-            if ($root === null || $rank < $root[0]) {
-                $root = [$rank, $span];
-            }
-        }
-
-        $description = $root[1]->description ?? null;
-
-        return $description === null || $description === '' ? '(no root)' : $description;
     }
 
     /**
