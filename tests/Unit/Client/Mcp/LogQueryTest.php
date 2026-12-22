@@ -237,6 +237,19 @@ final class LogQueryTest
         }
     }
 
+    public function waitForTimeoutCutsALongLine(): void
+    {
+        $mcp = $this->client(self::waited([['body' => \str_repeat('é', 300)] + self::line('a')], 'l.1:2', timedOut: true));
+
+        try {
+            $mcp->logs()->since('l.1:0')->waitFor(timeout: 0, until: static fn(): bool => false);
+            Assert::fail('No timeout.');
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::string($waitTimeout->getMessage())
+                ->endsWith("\n  - error a: " . \str_repeat('é', 200 - \strlen('error a: ')) . '…');
+        }
+    }
+
     public function eventOfAMonologLineIsReadByItsId(): void
     {
         $mcp = $this->client(

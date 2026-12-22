@@ -96,11 +96,15 @@ final class TraceTreeTest
         $data = self::data();
         $data['transaction']['span_id'] = null;
         $data['transaction']['timestamp'] = null;
+        $data['spans'][0]['parent_span_id'] = 'tx1';
 
         $tree = TraceTree::fromArray($data);
 
         Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->spans), ['s1', 's2', 's3']);
-        Assert::same([$tree->byId('tx1')?->transactionId, $tree->byId('tx1')?->startOffsetMs], ['tx1', null]);
+        $root = $tree->byId('tx1');
+        Assert::same([$root?->transactionId, $root?->startOffsetMs], ['tx1', null]);
+        \assert($root instanceof Span);
+        Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->children($root)), ['s1']);
     }
 
     public function rootStoodForByASpanIsLookedAtOnce(): void

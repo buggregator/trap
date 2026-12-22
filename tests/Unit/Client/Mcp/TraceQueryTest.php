@@ -474,6 +474,21 @@ final class TraceQueryTest
         }
     }
 
+    public function waitForTimeoutNamesARowWithoutRoot(): void
+    {
+        $mcp = $this->client(
+            self::waited([['transaction_name' => null] + self::trace('a')], 't.1:2', timedOut: true),
+            self::tree('a', ['x']),
+        );
+
+        try {
+            $mcp->traces()->since('t.1:0')->waitFor(timeout: 0, until: static fn(): bool => false);
+            Assert::fail('No timeout.');
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::string($waitTimeout->getMessage())->endsWith("\n  - a (no root): 3 spans, ok");
+        }
+    }
+
     public function waitForEndsWithTimeoutWhenTheTreeGetsNoAnswerInTime(): never
     {
         $mcp = $this->client(

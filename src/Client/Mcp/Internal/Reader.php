@@ -281,6 +281,14 @@ final class Reader
     }
 
     /**
+     * A line cut to 200 characters: a log line's body may hold a whole stack trace.
+     */
+    private function cut(string $line): string
+    {
+        return \preg_match('/^.{200}(?=.)/su', $line, $match) === 1 ? $match[0] . '…' : $line;
+    }
+
+    /**
      * @param list<T> $items
      */
     private function lines(string $title, array $items): string
@@ -291,7 +299,7 @@ final class Reader
 
         $text = $title === '' ? '' : "\n{$title}:";
         foreach ($items as $item) {
-            $text .= "\n  - " . \str_replace(["\r", "\n"], ' ', ($this->stream->line)($item));
+            $text .= "\n  - " . $this->cut(\str_replace(["\r", "\n"], ' ', ($this->stream->line)($item)));
         }
 
         return $text;
