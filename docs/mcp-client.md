@@ -98,7 +98,7 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 | `$port`         | a free one                  | The port to listen on                                                                         |
 | `$host`         | `127.0.0.1`                 | The host the port listens on; `0.0.0.0` lets containers reach it, the client stays local      |
 | `$token`        | none                        | The token the MCP server asks for; `TRAP_MCP_TOKEN` of the environment is not used            |
-| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came in the output; not `ui`         |
+| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came; not `ui` or `xdebug`           |
 | `$ui`           | `false`                     | Turns on the [web UI](web-ui.md) on the same port                                             |
 | `$options`      | none                        | More options of [`trap run`](cli.md#run), as `['--xdebug=9013']`                              |
 | `$env`          | none                        | Variables to add to the inherited environment; `null` removes one                             |
@@ -117,12 +117,14 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; inherited ones are dropped, the UI ones too when `$ui` is
-  off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`, `--silent` in `$options`, `-p` and `-q` in a
-  group of short options too, as `-vq`, and the `ui` sender in `$senders`. It sets `XDEBUG_MODE=off` unless `$env`
+  off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet`, `--silent` in `$options`,
+  `-p`, `-s` and `-q` in a group of short options too, as `-vq`, and the `ui` and `xdebug` senders in `$senders`:
+  each would listen on a port of its own. It sets `XDEBUG_MODE=off` unless `$env`
   names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
   [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set. It sets `XDEBUG_PROXY_ENABLED=false` unless `$env` names it, so
-  an inherited one does not open the [Xdebug debugger](xdebug.md)'s port; `--xdebug` in `$options` still does.
+  an inherited one does not open the [Xdebug debugger](xdebug.md)'s port; `--xdebug=<port>` in `$options` or
+  `XDEBUG_PROXY_ENABLED=true` in `$env` still does.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
   a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no

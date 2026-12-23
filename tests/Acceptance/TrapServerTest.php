@@ -143,6 +143,8 @@ final class TrapServerTest
      */
     public function restartsOnTheSamePortAtOnce(): void
     {
+        \in_array(\PHP_OS_FAMILY, ['Linux', 'Windows'], true)
+            or throw new SkipTest('The TIME_WAIT of a closed connection holds the port here.');
         $first = TrapServer::start();
         $port = $first->port;
         TrapProcess::http($port, 'GET', '/before-the-restart');

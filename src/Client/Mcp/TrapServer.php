@@ -130,15 +130,22 @@ final class TrapServer
         $token !== '' or throw new \InvalidArgumentException('The token must not be empty: pass null for none.');
         foreach ($senders as $sender) {
             $sender !== '' or throw new \InvalidArgumentException('A sender must not be empty.');
-            // Without `--ui` the sender would take its port from an inherited `TRAP_UI_PORT`, or none
+            // Without `--ui` or `--xdebug` these senders listen on a port the OS picks, beside the one of Trap
             \strtolower($sender) === 'ui' and throw new \InvalidArgumentException(
                 'The `ui` sender is set from the arguments of start(): pass `ui: true`.',
+            );
+            \strtolower($sender) === 'xdebug' and throw new \InvalidArgumentException(
+                'The `xdebug` sender takes a port of its own: pass `--xdebug=<port>` in the options, or'
+                . ' `XDEBUG_PROXY_ENABLED` in the env.',
             );
         }
         foreach ($options as $option) {
             // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
             \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the port or ui there.",
+            );
+            \preg_match('/^(?:-[^-ps]*s|--sender\b)/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` is set from the arguments of start(): pass the senders there.",
             );
             // Trap's start line tells that it took the port
             \preg_match('/^(?:-[^-ps]*q|--quiet\b|--silent\b)/', $option) and throw new \InvalidArgumentException(

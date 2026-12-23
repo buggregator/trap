@@ -120,14 +120,15 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   ```
 
   One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
-  containers), `token`, `senders: ['console']` to see what came in its output (not `ui`), `ui: true`, `options`,
-  `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s),
-  `timeout` (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
-  `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses the `-p`, `--port`, `--mcp`, `--ui` ones and
-  `-q`, grouped (`-vq`) too: Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off` unless `env`
-  names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets
-  `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger's port opens only with `--xdebug` in `options`
-  or that variable in `env`. A taken
+  containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
+  `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
+  (10 s), `timeout` (of the client). The ports, hosts, token and senders go as arguments: `env` refuses their
+  `TRAP_*` variables and `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses `-p`, `--port`,
+  `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`, and `-p`, `-s`, `-q` grouped (`-vq`) too:
+  Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and
+  traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets `XDEBUG_PROXY_ENABLED=false`
+  unless `env` names it: the debugger opens a port of its own only with `--xdebug=<port>` in `options` or
+  `XDEBUG_PROXY_ENABLED=true` in `env`. A taken
   port, a Trap that exits or stays silent past `startTimeout` (per port tried), or another server on the port
   throws `StartFailed` with Trap's `output`. A port another process listens on or holds bound fails at once as
   `Port <port> is taken: <reason>.` with an empty `output` (for `0.0.0.0` and `::`, also one held on `127.0.0.1` or
