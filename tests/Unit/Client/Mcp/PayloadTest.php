@@ -87,7 +87,7 @@ final class PayloadTest
         $samePayload = $pinned->payload();
         $newer = $pinned->unpin()->payload();
 
-        Assert::same($samePayload, $event->payload());
+        Assert::same($samePayload->data, ['v' => 1]);
         Assert::same($newer->data, ['v' => 2]);
         Assert::same(\array_slice($this->transport->toolCalls(), 3), [
             ['tool' => 'event_get', 'uuid' => 'u2', 'format' => 'payload'],
@@ -118,10 +118,11 @@ final class PayloadTest
     public function answerWithoutPayloadOrOmittedIsAProtocolError(): never
     {
         $mcp = $this->client(FakeTransport::tool(self::EVENT));
+        $event = $mcp->event('u1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`payload` and `payload_omitted`');
 
-        $mcp->event('u1');
+        $event->payload();
     }
 
     public function assetWithoutSizeIsAProtocolError(): never
@@ -129,10 +130,11 @@ final class PayloadTest
         $mcp = $this->client(FakeTransport::tool(
             self::EVENT + ['payload' => [], 'assets' => [['uri' => self::URI, 'name' => 'a', 'mime_type' => null]]],
         ));
+        $event = $mcp->event('u1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`size` of an asset');
 
-        $mcp->event('u1');
+        $event->payload();
     }
 
     public function payloadOfEventGoneIsNotFound(): never

@@ -24,6 +24,9 @@ final class Event
 
     private ?Payload $payload = null;
 
+    /** @var array<array-key, mixed>|null The answer of `event_get` the event was read from, for {@see payload()}. */
+    private ?array $payloadAnswer = null;
+
     /**
      * @internal Built by the client: a test that needs an event gets it through a fake transport.
      *
@@ -96,7 +99,8 @@ final class Event
         // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
         $data = $client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']);
         $event = self::fromArray($data, $client);
-        $event->payload = Payload::fromArray($data, $client);
+        // Parsed on the first `payload()`: a payload the client fails to read leaves the event readable
+        $event->payloadAnswer = $data;
 
         return $event;
     }
@@ -128,10 +132,13 @@ final class Event
      */
     public function payload(): Payload
     {
-        return $this->payload ??= Payload::fromArray(
-            $this->client->structured('event_get', ['uuid' => $this->uuid, 'format' => 'payload']),
+        $this->payload ??= Payload::fromArray(
+            $this->payloadAnswer ?? $this->client->structured('event_get', ['uuid' => $this->uuid, 'format' => 'payload']),
             $this->client,
         );
+        $this->payloadAnswer = null;
+
+        return $this->payload;
     }
 
     /**
@@ -210,7 +217,10 @@ final class Event
             $this->client,
         );
         // Another UUID is a newer event, with a payload of its own
-        $event->uuid === $this->uuid and $event->payload = $this->payload;
+        if ($event->uuid === $this->uuid) {
+            $event->payload = $this->payload;
+            $event->payloadAnswer = $this->payloadAnswer;
+        }
 
         return $event;
     }
