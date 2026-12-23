@@ -16,8 +16,13 @@ to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendo
 | `--mcp`    |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.      |
 | `--xdebug` |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`. |
 
-The `-v` option prints more messages of the server, and `-vv` also prints its debug messages and errors, e.g. a port
-it can't listen on. The other options are the standard ones of Symfony Console: `--help`, `--quiet`, `--version`,
+A port Trap can't listen on, as one another process holds, it reports once with the reason, as
+`Can't listen on port 4318: Socket bind failed: Address already in use. Retrying every second.`, and keeps retrying
+it while it works on the other ports. Trap restarted right after a stop takes its ports at once: outside Windows its
+sockets reuse the address, so the connections it just closed don't hold them.
+
+The `-v` option prints more messages of the server, and `-vv` also prints its debug messages and errors, e.g. each
+retry of a port. The other options are the standard ones of Symfony Console: `--help`, `--quiet`, `--version`,
 `--ansi`/`--no-ansi`, `--no-interaction`.
 
 Examples:

@@ -87,8 +87,12 @@ final class Server implements Processable, Cancellable, Destroyable
         $ipv6 and @\socket_set_option($this->socket, \IPPROTO_IPV6, \IPV6_V6ONLY, 0);
         @\socket_set_nonblock($this->socket)
             ?: throw new \RuntimeException('Socket set nonblock failed.');
-        @\socket_bind($this->socket, $host, $port)
-            ?: throw new \RuntimeException('Socket bind failed.');
+        // A restart within a minute finds the port held by the connections Trap closed: Linux refuses the bind until
+        // their TIME_WAIT ends. Not on Windows: there the option lets another socket take a port that is listened on.
+        \PHP_OS_FAMILY === 'Windows' or @\socket_set_option($this->socket, \SOL_SOCKET, \SO_REUSEADDR, 1);
+        @\socket_bind($this->socket, $host, $port) ?: throw new \RuntimeException(
+            'Socket bind failed: ' . \rtrim(\socket_strerror(\socket_last_error($this->socket)), ". \r\n"),
+        );
 
         /** @link https://github.com/buggregator/trap/pull/14 */
         // \socket_set_option($this->socket, \SOL_SOCKET, \SO_LINGER, ['l_linger' => 0, 'l_onoff' => 1]);
