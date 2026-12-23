@@ -32,6 +32,7 @@ final class TrapServer
         'TRAP_MCP_TOKEN',
         'TRAP_UI_PORT',
         'TRAP_UI_HOST',
+        'SHELL_VERBOSITY',
     ];
 
     /** Tries of a free port when another server took the one picked before Trap bound it. */
@@ -116,10 +117,14 @@ final class TrapServer
             \preg_match('/^(?:-p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the port or ui there.",
             );
+            // Trap's start line tells that it took the port
+            \preg_match('/^(?:-q|--quiet\b|--silent\b)/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` would hide the line that tells Trap took its port.",
+            );
         }
         foreach (\array_keys($env) as $name) {
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
-                "`{$name}` is set from the arguments of start(): pass the port, host, token or ui there.",
+                "`{$name}` is set by start(): the port, host, token and ui go as its arguments.",
             );
         }
         $command === null || $command !== [] or throw new \InvalidArgumentException('The command must not be empty.');
@@ -239,6 +244,8 @@ final class TrapServer
             'TRAP_MCP_PORT' => (string) $port,
             'TRAP_MCP_HOST' => $host,
             'TRAP_MCP_TOKEN' => $token ?? '',
+            // Symfony Console reads it before the options; a quiet run of a command in the suite leaves it at -1
+            'SHELL_VERBOSITY' => '0',
         ];
         $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
         $argv = [
@@ -443,9 +450,10 @@ final class TrapServer
 
             $status = \proc_get_status($this->process);
             $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before its MCP server answered at {$this->url}.");
+            // A port held by a socket that never answers, as of an outgoing connection, shows only as no bind
             \microtime(true) < $deadline or $this->fail(
                 $other ?? "Trap did not answer at {$this->url} within {$startTimeout} s.",
-                $other === null ? null : new PortLost('Port taken after Trap started.'),
+                $this->hasBound() ? null : new PortLost('Trap has not taken the port.'),
             );
             \usleep(50_000);
         }
