@@ -65,7 +65,9 @@ final class TrapServer
     /**
      * Starts Trap and waits until its MCP server answers.
      *
-     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments.
+     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments, and
+     * `XDEBUG_MODE=off` unless `$env` names it: a debug session or coverage of the suite would hold Trap up. Trap
+     * then watches for Xdebug profiles and traces only in `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`.
      *
      * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
      *        null picks a free one, and picks another if a different process takes it before Trap does.
@@ -259,10 +261,14 @@ final class TrapServer
 
         $process = @\proc_open(
             $argv,
-            [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['file', $file, 'a']],
+            // Not two `file` handles: on Windows each keeps its own position, and one writes over the other
+            [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['redirect', 1]],
             $pipes,
             null,
-            self::environment($own + self::withoutUnset($env), $env),
+            self::environment(
+                $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']),
+                $env,
+            ),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -281,6 +287,9 @@ final class TrapServer
             $outputFile === null,
             $logger,
         );
+        // A fatal error skips destructors but runs shutdown functions; a weak reference keeps the destructor's turn
+        $reference = \WeakReference::create($server);
+        \register_shutdown_function(static fn() => $reference->get()?->stop());
         $server->waitUntilReady($startTimeout, $timeout);
 
         return $server;
@@ -289,18 +298,21 @@ final class TrapServer
     /**
      * The `trap` proxy Composer put next to the running tool, as `vendor/bin/testo`, sets the autoloader of the
      * project; the package's own script finds it by its place, which fails for a package symlinked from a path
-     * repository.
+     * repository. The proxy counts only when it runs this copy of the package, not a global tool's Trap.
      */
     private static function script(): string
     {
+        $package = \dirname(__DIR__, 3);
         /** @var mixed $binDir Set by the Composer proxies */
         $binDir = $GLOBALS['_composer_bin_dir'] ?? null;
-        if (\is_string($binDir) && \is_file("{$binDir}/trap")) {
+        if (\is_string($binDir) && \is_file("{$binDir}/trap")
+            && \realpath("{$binDir}/../buggregator/trap") === \realpath($package)
+        ) {
             return "{$binDir}/trap";
         }
 
         $phar = \class_exists(\Phar::class) ? \Phar::running(false) : '';
-        return $phar !== '' ? $phar : \dirname(__DIR__, 3) . '/bin/trap';
+        return $phar !== '' ? $phar : $package . '/bin/trap';
     }
 
     /**
@@ -363,6 +375,20 @@ final class TrapServer
     private static function withoutUnset(array $env): array
     {
         return \array_filter($env, static fn(?string $value): bool => $value !== null);
+    }
+
+    /**
+     * Whether `$env` has the variable, in any case on Windows, as {@see environment()} compares names there.
+     *
+     * @param array<non-empty-string, string|null> $env
+     */
+    private static function names(array $env, string $name): bool
+    {
+        if (\PHP_OS_FAMILY !== 'Windows') {
+            return \array_key_exists($name, $env);
+        }
+
+        return \in_array($name, \array_map(\strtoupper(...), \array_keys($env)), true);
     }
 
     /**

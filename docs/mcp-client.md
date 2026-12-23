@@ -113,14 +113,17 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; and `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`,
-  `--silent` in `$options`.
+  `--silent` in `$options`. It sets `XDEBUG_MODE=off` unless `$env` names it, so a debug session or coverage of
+  the suite does not hold Trap up; Trap then picks up [Xdebug profiles](profiles.md) and
+  [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. A free port it picks and loses to another process before
   Trap takes it, it replaces, twice at most; Trap waits for a taken port rather than exiting, so a port held
   silently is told only at `$startTimeout`.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
-- `stop()` ends the process, on Windows with its child processes, and does nothing the second time. `output()`
+- `stop()` ends the process, on Windows with its child processes, and does nothing the second time. A suite that
+  dies of a fatal error stops it too. `output()`
   gives what Trap printed, without color codes; `isRunning()` tells whether it still runs.
 
 ## Marks

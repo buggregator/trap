@@ -124,7 +124,8 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s), `timeout`
   (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
   `SHELL_VERBOSITY`, `options` the `-p`, `--port`, `--mcp`, `--ui` ones and `-q`: Trap's start line tells it took
-  the port. A taken port, a Trap that exits or stays silent past `startTimeout`, or
+  the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need
+  `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past `startTimeout`, or
   another server on the port throws `StartFailed` with Trap's `output`.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
