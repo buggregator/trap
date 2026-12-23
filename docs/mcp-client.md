@@ -306,6 +306,7 @@ A `TraceTree` has `traceId`, `durationMs`, `transaction` (the root, `null` while
 ```php
 $tree->find(op: 'db.sql.query', description: 'SELECT * FROM orders*');   // the first match, or null
 $tree->findAll(serviceName: 'billing');          // every match
+$tree->rootSpan();                               // the root as a span, or null while none has arrived
 $tree->byId($spanId);                            // a span, the root included, or null
 $tree->children($span);                          // the spans under a span
 $tree->errors();                                 // the failed spans, the root first when it failed

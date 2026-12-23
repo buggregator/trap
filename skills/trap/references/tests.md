@@ -84,7 +84,7 @@ use Buggregator\Trap\Client\Mcp\TraceTree;
   `tree()` and `read()`.
 - `TraceTree`: `transaction` (the root, or `null`), `summary`, `spans`, `nPlusOne`, `relatedErrors`,
   `relatedLogCount`, `spansOmitted`; `find(op:, description:, serviceName:)` and `findAll()` match in any case with
-  `*`. They, `byId()`, `children()` and `errors()` take and return `Span`s, the root first as a `Span`,
+  `*`. They, `rootSpan()`, `byId()`, `children()` and `errors()` take and return `Span`s, the root first as a `Span`,
   built from `transaction` when no span has its ID; `spans` stays as Trap sent it.
 - A `SpanCondition` takes `op`, `description`, `serviceName`, `source`, `peerType`, `isError`, `attributes`; or pass
   its array by the contract's keys, `['op' => 'db*', 'service_name' => 'shop']`. A trace matches when each condition

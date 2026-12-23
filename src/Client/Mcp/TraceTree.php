@@ -110,6 +110,15 @@ final class TraceTree
     }
 
     /**
+     * The root as the lookups give it: the span of the root's ID, or the span built from {@see $transaction};
+     * null while the root has not arrived.
+     */
+    public function rootSpan(): ?Span
+    {
+        return $this->transaction instanceof Transaction ? $this->nodes[0] : null;
+    }
+
+    /**
      * The span of the ID, the root included.
      */
     public function byId(string $spanId): ?Span

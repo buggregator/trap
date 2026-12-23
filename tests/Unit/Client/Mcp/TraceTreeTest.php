@@ -91,6 +91,14 @@ final class TraceTreeTest
         );
     }
 
+    public function rootSpanIsNullWhileTheRootHasNotArrived(): void
+    {
+        $data = self::data();
+        $data['transaction'] = null;
+
+        Assert::null(TraceTree::fromArray($data)->rootSpan());
+    }
+
     public function rootSpanKeepsTheSpansAsSentAndFallsBackToTheTransactionId(): void
     {
         $data = self::data();
@@ -101,7 +109,8 @@ final class TraceTreeTest
         $tree = TraceTree::fromArray($data);
 
         Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->spans), ['s1', 's2', 's3']);
-        $root = $tree->byId('tx1');
+        $root = $tree->rootSpan();
+        Assert::same($tree->byId('tx1'), $root);
         Assert::same([$root?->transactionId, $root?->startOffsetMs], ['tx1', null]);
         \assert($root instanceof Span);
         Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->children($root)), ['s1']);
@@ -116,6 +125,8 @@ final class TraceTreeTest
 
         $all = $tree->findAll(serviceName: '*');
         Assert::count($all, 4);
+        Assert::same($tree->rootSpan(), $all[0]);
+        Assert::false($all[0]->isTransaction);
         Assert::same([$all[0]->spanId, $all[0]->isTransaction], ['root', false]);
         Assert::same($tree->byId('root'), $all[0]);
     }
