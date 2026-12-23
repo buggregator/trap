@@ -242,7 +242,7 @@ files: the attachments of a mail, the files uploaded with a request, the raw byt
 [$mail] = $mcp->events()->since($mark)->type('smtp')->waitFor();
 $payload = $mail->payload();
 
-$payload->data['subject'];               // the shape the web UI reads for the type
+$payload->data['subject'] ?? null;       // the shape the web UI reads for the type; null when omitted
 foreach ($payload->assets as $asset) {
     $asset->name;                        // invoice.pdf
     $asset->mimeType;                    // application/pdf, or null when none was sent
@@ -255,7 +255,8 @@ foreach ($payload->assets as $asset) {
   their `payload()` makes no call.
 - A payload whose JSON is larger than 1 MiB comes without `data`: `data` is `null`, and `omitted` tells why
   (`reason` `too_large`, `size` and `limit` in bytes). The assets are still there, and `$event->read($maxLength)`
-  gives the text, cut at that length.
+  gives the text, cut at that length. A mail's payload holds its raw source, attachments included, so a mail with
+  about 750 KiB of attachments comes without `data`: its `fields` keep the subject and the addresses.
 - A link of the web UI to an asset in `data`, as an attachment in the HTML of a mail, is the asset's `uri`.
 - `$asset->read()` reads the bytes on each call, within the client's timeout. Trap gives at most 32 MiB: a larger
   asset throws `TooLarge` with its `size` (the limit plus one for an asset of unknown size) and the `limit`. The
