@@ -31,6 +31,8 @@ final class TrapServerTest
     #[DataSet([['command' => []], 'The command must not be empty.'], 'empty command')]
     #[DataSet([['startTimeout' => 0.0], 'The start timeout must be a number of seconds above 0, got 0.'], 'zero start timeout')]
     #[DataSet([['startTimeout' => \INF], 'The start timeout must be a number of seconds above 0, got INF.'], 'infinite start timeout')]
+    #[DataSet([['timeout' => -1.0], 'The timeout must be a number of seconds above 0, got -1.'], 'negative client timeout')]
+    #[DataSet([['outputFile' => ''], 'The output file must not be empty'], 'empty output file')]
     public function refusesAnArgument(array $arguments, string $message): never
     {
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining($message);

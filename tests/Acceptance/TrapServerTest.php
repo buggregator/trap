@@ -116,13 +116,13 @@ final class TrapServerTest
     }
 
     /**
-     * A socket that listens and never reads holds the port: Trap waits for it, and the client gets no answer.
+     * A socket bound without listening holds the port: Trap waits for it, and the client is refused.
      */
     public function aPortThatNeverAnswersFailsAtTheStartTimeout(): never
     {
         $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
-        \socket_bind($socket, '127.0.0.1', 0) && \socket_listen($socket) && \socket_getsockname($socket, $address, $port)
-            or throw new \RuntimeException('Unable to listen.');
+        \socket_bind($socket, '127.0.0.1', 0) && \socket_getsockname($socket, $address, $port)
+            or throw new \RuntimeException('Unable to bind.');
         \assert($port >= 1 && $port <= 65535);
 
         Expect::exception(StartFailed::class)
@@ -133,5 +133,14 @@ final class TrapServerTest
         } finally {
             \socket_close($socket);
         }
+    }
+
+    public function aPortAnotherTrapListensOnIsRefused(): never
+    {
+        $this->trap = $other = TrapServer::start();
+
+        Expect::exception(StartFailed::class)->withMessageContaining("Port {$other->port} is taken");
+
+        TrapServer::start(port: $other->port);
     }
 }

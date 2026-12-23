@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Client\Mcp\Exception;
 
 /**
- * A Trap started by {@see \Buggregator\Trap\Client\Mcp\TrapServer} exited, did not answer in time, or something
- * else answered on its port. The process is stopped already.
+ * {@see \Buggregator\Trap\Client\Mcp\TrapServer} found its port taken, or the Trap it started exited, did not answer
+ * in time, or something else answered on its port. The process is stopped already.
  */
 final class StartFailed extends \RuntimeException implements McpException
 {

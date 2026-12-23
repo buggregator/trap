@@ -88,7 +88,7 @@ final class TrapServer
      * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
      * @param float $timeout The timeout of {@see client()}.
      *
-     * @throws StartFailed Trap exited, did not answer in time, or another server answered on the port.
+     * @throws StartFailed The port is taken, Trap exited, did not answer in time, or another server answered.
      * @throws \InvalidArgumentException
      */
     public static function start(
@@ -122,6 +122,9 @@ final class TrapServer
         $startTimeout > 0.0 && \is_finite($startTimeout) or throw new \InvalidArgumentException(
             "The start timeout must be a number of seconds above 0, got {$startTimeout}.",
         );
+        $timeout > 0.0 && \is_finite($timeout) or throw new \InvalidArgumentException(
+            "The timeout must be a number of seconds above 0, got {$timeout}.",
+        );
 
         $command ??= [\PHP_BINARY, self::script()];
         /** @var list<non-empty-string> $senders */
@@ -142,7 +145,7 @@ final class TrapServer
                     $timeout,
                 );
             } catch (StartFailed $e) {
-                // Trap waits for a taken port instead of exiting, so only an answer of another server tells
+                // A free port lost to another process between the pick and the start: a listener, or a server answering
                 $retry = $port === null && $attempt < self::ATTEMPTS
                     && ($e->getPrevious() instanceof ConnectionFailed || $e->getPrevious() instanceof ProtocolError);
                 $retry or throw $e;
@@ -216,6 +219,15 @@ final class TrapServer
         float $startTimeout,
         float $timeout,
     ): self {
+        $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
+        $client = Mcp::create($url, $token ?? '', $timeout);
+        // Trap waits for a taken port without a word, and the client would talk to whatever holds it
+        self::isListening(self::clientHost($host), $port) and throw new StartFailed(
+            "Port {$port} is taken: another process listens on it.",
+            '',
+            new ConnectionFailed("Port {$port} accepts connections before Trap starts."),
+        );
+
         $file = $outputFile ?? self::tempFile();
         // One file for both streams, opened for appending by each: a pipe nobody drains would block Trap once full
         \file_put_contents($file, '') !== false or throw new \InvalidArgumentException("Unable to write to `{$file}`.");
@@ -243,7 +255,7 @@ final class TrapServer
             $pipes,
             null,
             self::environment(
-                $own + self::withoutUnset($env) + (\array_key_exists('XDEBUG_MODE', $env) ? [] : ['XDEBUG_MODE' => 'off']),
+                $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']),
                 $env,
             ),
             ['bypass_shell' => true],
@@ -254,18 +266,17 @@ final class TrapServer
         }
         \fclose($pipes[0]);
 
-        $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
         $server = new self(
             $process,
             $port,
             $url,
-            Mcp::create($url, $token ?? '', $timeout),
+            $client,
             \proc_get_status($process)['pid'],
             $file,
             $outputFile === null,
             $logger,
         );
-        $server->waitUntilReady($startTimeout);
+        $server->waitUntilReady($startTimeout, $timeout);
 
         return $server;
     }
@@ -326,6 +337,31 @@ final class TrapServer
         };
 
         return \str_contains($host, ':') ? "[{$host}]" : $host;
+    }
+
+    private static function isListening(string $host, int $port): bool
+    {
+        $socket = @\stream_socket_client("tcp://{$host}:{$port}", $errno, $error, 0.5);
+        if ($socket === false) {
+            return false;
+        }
+
+        \fclose($socket);
+        return true;
+    }
+
+    /**
+     * Whether `$env` has the variable, in any case on Windows, as {@see environment()} compares names there.
+     *
+     * @param array<non-empty-string, string|null> $env
+     */
+    private static function names(array $env, string $name): bool
+    {
+        if (\PHP_OS_FAMILY !== 'Windows') {
+            return \array_key_exists($name, $env);
+        }
+
+        return \in_array($name, \array_map(\strtoupper(...), \array_keys($env)), true);
     }
 
     /**
@@ -395,13 +431,15 @@ final class TrapServer
     /**
      * @throws StartFailed
      */
-    private function waitUntilReady(float $startTimeout): void
+    private function waitUntilReady(float $startTimeout, float $timeout): void
     {
         \assert($this->process !== null);
         $deadline = \microtime(true) + $startTimeout;
         while (true) {
             try {
-                if ($this->client->isReady()) {
+                // A handshake that hangs takes no more than the time left
+                $left = \max(0.05, \min($deadline - \microtime(true), $timeout));
+                if ($this->client->withTimeout($left)->isReady()) {
                     return;
                 }
             } catch (McpException $e) {
