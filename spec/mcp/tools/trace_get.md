@@ -110,6 +110,9 @@ The trace as an object in `structuredContent`:
   continues a remote call; `is_error` as in
   [Errors of a trace](traces_list.md#errors-of-a-trace); `attributes`, null when it has none, are those of an
   OpenTelemetry entry span or of a Sentry span-stream segment, and `contexts.trace.data` of a Sentry transaction.
+- A span of the root's ID, sent beside the root transaction, stands for the root: it stays in `spans`, `summary`
+  counts it and not the transaction, and a client takes it for the root node of the tree. `transaction` keeps the
+  fields of the transaction as sent, so its `status`, `is_error` and `attributes` may differ from that span's.
 - `start_offset_ms` of a span counts from `transaction.timestamp`; while `transaction` or its `timestamp` is null,
   from the earliest known start of any span, so no span has a negative one then. A span that started before the
   root transaction has a negative one.
