@@ -31,6 +31,10 @@ final class TrapServerTest
     #[DataSet([['command' => []], 'The command must not be empty.'], 'empty command')]
     #[DataSet([['startTimeout' => 0.0], 'The start timeout must be a number of seconds above 0, got 0.'], 'zero start timeout')]
     #[DataSet([['startTimeout' => \INF], 'The start timeout must be a number of seconds above 0, got INF.'], 'infinite start timeout')]
+    #[DataSet([['options' => ['-v', '--port=1025']], '`--port=1025` is set from the arguments'], 'port option')]
+    #[DataSet([['options' => ['-p1025']], '`-p1025` is set from the arguments'], 'short port option')]
+    #[DataSet([['options' => ['--mcp']], '`--mcp` is set from the arguments'], 'mcp option')]
+    #[DataSet([['options' => ['--ui=8080']], '`--ui=8080` is set from the arguments'], 'ui option')]
     #[DataSet([['timeout' => -1.0], 'The timeout must be a number of seconds above 0, got -1.'], 'negative client timeout')]
     #[DataSet([['outputFile' => ''], 'The output file must not be empty'], 'empty output file')]
     public function refusesAnArgument(array $arguments, string $message): never

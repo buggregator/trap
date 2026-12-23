@@ -112,12 +112,13 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   `vendor/bin/testo`, else the `bin/trap` of the package.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
-  `TRAP_UI_PORT`, `TRAP_UI_HOST`. It sets `XDEBUG_MODE=off` unless `$env` names it, so a run with coverage does
-  not slow Trap down.
+  `TRAP_UI_PORT`, `TRAP_UI_HOST`; and `-p`, `--port`, `--mcp`, `--ui` in `$options`.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. A free port it picks and loses to another process before
   Trap starts, it replaces, twice at most. Trap waits for a port held by a socket that does not listen rather than
   exiting, so such a port ends at `$startTimeout`.
+- Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
+  signals the started process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time. `output()`
   gives what Trap printed, without color codes; `isRunning()` tells whether it still runs.
 

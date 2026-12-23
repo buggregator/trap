@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Client\Mcp;
 
 use Buggregator\Trap\Client\Mcp;
-use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
-use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
 use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
+use Buggregator\Trap\Client\Mcp\Internal\PortLost;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -65,11 +64,10 @@ final class TrapServer
     /**
      * Starts Trap and waits until its MCP server answers.
      *
-     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments, and
-     * `XDEBUG_MODE=off` unless `$env` names it, so a run with coverage does not slow Trap down.
+     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments.
      *
      * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
-     *        null picks a free one, and picks another if a different server takes it before Trap does.
+     *        null picks a free one, and picks another if a different process takes it before Trap does.
      * @param string $host Where the port listens; `0.0.0.0` lets containers reach it. The client
      *        connects to `127.0.0.1` then.
      * @param string|null $token The token the MCP server asks for; null asks for none, whatever
@@ -77,11 +75,13 @@ final class TrapServer
      * @param list<string> $senders Where else Trap sends what it gets, as `console` to see it in the
      *        output; none by default.
      * @param bool $ui Turns on the web UI on the same port.
-     * @param list<string> $options More options of `trap run`, as `--xdebug=9013`.
+     * @param list<string> $options More options of `trap run`, as `--xdebug=9013`; not the port ones.
      * @param array<non-empty-string, string|null> $env Variables to add; null removes one. The variables of the
      *        arguments above are refused here.
      * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY` with
-     *        the `trap` of the Composer bin directory of the running tool, else the one of this package.
+     *        the `trap` of the Composer bin directory of the running tool, else the one of this package. Trap's
+     *        output has to reach the output file: it tells that Trap took the port. Outside Windows only the
+     *        started process gets the stop signal, so a wrapper script hands it on, as with `exec`.
      * @param string|null $outputFile Where Trap's output goes; kept after {@see stop()}. By default a
      *        temporary file, removed then.
      * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
@@ -111,6 +111,11 @@ final class TrapServer
         $token !== '' or throw new \InvalidArgumentException('The token must not be empty: pass null for none.');
         foreach ($senders as $sender) {
             $sender !== '' or throw new \InvalidArgumentException('A sender must not be empty.');
+        }
+        foreach ($options as $option) {
+            \preg_match('/^(?:-p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` is set from the arguments of start(): pass the port or ui there.",
+            );
         }
         foreach (\array_keys($env) as $name) {
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
@@ -145,10 +150,7 @@ final class TrapServer
                     $timeout,
                 );
             } catch (StartFailed $e) {
-                // A free port lost to another process between the pick and the start: a listener, or a server answering
-                $retry = $port === null && $attempt < self::ATTEMPTS
-                    && ($e->getPrevious() instanceof ConnectionFailed || $e->getPrevious() instanceof ProtocolError);
-                $retry or throw $e;
+                $port === null && $attempt < self::ATTEMPTS && $e->getPrevious() instanceof PortLost or throw $e;
             }
         }
     }
@@ -221,11 +223,10 @@ final class TrapServer
     ): self {
         $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
         $client = Mcp::create($url, $token ?? '', $timeout);
-        // Trap waits for a taken port without a word, and the client would talk to whatever holds it
         self::isListening(self::clientHost($host), $port) and throw new StartFailed(
             "Port {$port} is taken: another process listens on it.",
             '',
-            new ConnectionFailed("Port {$port} accepts connections before Trap starts."),
+            new PortLost("Port {$port} accepts connections before Trap starts."),
         );
 
         $file = $outputFile ?? self::tempFile();
@@ -254,10 +255,7 @@ final class TrapServer
             [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['file', $file, 'a']],
             $pipes,
             null,
-            self::environment(
-                $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']),
-                $env,
-            ),
+            self::environment($own + self::withoutUnset($env), $env),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -351,20 +349,6 @@ final class TrapServer
     }
 
     /**
-     * Whether `$env` has the variable, in any case on Windows, as {@see environment()} compares names there.
-     *
-     * @param array<non-empty-string, string|null> $env
-     */
-    private static function names(array $env, string $name): bool
-    {
-        if (\PHP_OS_FAMILY !== 'Windows') {
-            return \array_key_exists($name, $env);
-        }
-
-        return \in_array($name, \array_map(\strtoupper(...), \array_keys($env)), true);
-    }
-
-    /**
      * @param array<non-empty-string, string|null> $env
      *
      * @return array<non-empty-string, string>
@@ -435,22 +419,44 @@ final class TrapServer
     {
         \assert($this->process !== null);
         $deadline = \microtime(true) + $startTimeout;
+        $other = null;
         while (true) {
+            $ready = false;
             try {
                 // A handshake that hangs takes no more than the time left
                 $left = \max(0.05, \min($deadline - \microtime(true), $timeout));
-                if ($this->client->withTimeout($left)->isReady()) {
+                $ready = $this->client->withTimeout($left)->isReady();
+            } catch (McpException $e) {
+                $this->hasBound() or $this->fail(
+                    "Another server answered at {$this->url}: {$e->getMessage()}",
+                    new PortLost('Port taken after Trap started.', previous: $e),
+                );
+                $this->fail("Trap refused the client at {$this->url}: {$e->getMessage()}", $e);
+            }
+            // Trap retries a taken port without exiting, and another Trap there answers the handshake as well
+            if ($ready) {
+                if ($this->hasBound()) {
                     return;
                 }
-            } catch (McpException $e) {
-                $this->fail("Another server answered on port {$this->port}, or Trap refused the client: {$e->getMessage()}", $e);
+                $other = "Another MCP server answers at {$this->url}, and Trap has not taken port {$this->port}.";
             }
 
             $status = \proc_get_status($this->process);
             $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before its MCP server answered at {$this->url}.");
-            \microtime(true) < $deadline or $this->fail("Trap did not answer at {$this->url} within {$startTimeout} s.");
+            \microtime(true) < $deadline or $this->fail(
+                $other ?? "Trap did not answer at {$this->url} within {$startTimeout} s.",
+                $other === null ? null : new PortLost('Port taken after Trap started.'),
+            );
             \usleep(50_000);
         }
+    }
+
+    /**
+     * Whether Trap printed that it listens on the port; it does so once the port is bound.
+     */
+    private function hasBound(): bool
+    {
+        return \preg_match('/Server started on \S+:' . $this->port . '\b/', $this->output()) === 1;
     }
 
     /**
