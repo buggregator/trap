@@ -45,6 +45,19 @@ final class TrapServerTest
         Assert::same($clientHost, $expected);
     }
 
+    #[DataSet(["Can't listen on port 8000: Socket bind failed: Address already in use. Retrying every second.", 8000, true], 'the port')]
+    #[DataSet(["Can't listen on port 80001: Socket bind failed: Address already in use.", 8000, false], 'a longer port')]
+    #[DataSet(["Can't listen on port 4318: Socket bind failed: Address already in use.", 8000, false], 'another port')]
+    #[DataSet([" App  Server started on 127.0.0.1:8000", 8000, false], 'a bound port')]
+    public function tellsAPortTrapCanNotListenOn(string $output, int $port, bool $expected): void
+    {
+        $server = (new \ReflectionClass(TrapServer::class))->newInstanceWithoutConstructor();
+
+        $cannot = (new \ReflectionMethod(TrapServer::class, 'cannotListen'))->invoke($server, $output, $port);
+
+        Assert::same($cannot, $expected);
+    }
+
     /**
      * The vendor directory comes from the autoloader's path, so a bin directory set apart from it still counts.
      */

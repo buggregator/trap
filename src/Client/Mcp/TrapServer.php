@@ -239,14 +239,16 @@ final class TrapServer
         $client = Mcp::create($url, $token ?? '', $timeout);
         $reuse = \PHP_OS_FAMILY === 'Linux';
         $taken = self::bind($host, $port, $reuse);
-        // Windows and BSD let the wildcard address be bound beside a listener on the loopback one, which would then
-        // take the client's connections
-        $loopback = match (\trim($host, '[]')) {
-            '0.0.0.0' => '127.0.0.1',
-            '::' => '::1',
-            default => null,
+        // Windows and BSD let the wildcard address be bound beside a listener on a loopback one, which would then take
+        // the connections of the client, or of an application pointed at 127.0.0.1
+        $loopbacks = match (\trim($host, '[]')) {
+            '0.0.0.0' => ['127.0.0.1'],
+            '::' => ['::1', '127.0.0.1'],
+            default => [],
         };
-        \is_int($taken) && $loopback !== null and $taken = self::bind($loopback, $port, $reuse);
+        foreach ($loopbacks as $loopback) {
+            \is_int($taken) and $taken = self::bind($loopback, $port, $reuse);
+        }
         \is_string($taken) and throw new StartFailed(
             "Port {$port} is taken: {$taken}",
             '',
@@ -361,7 +363,9 @@ final class TrapServer
     }
 
     /**
-     * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to.
+     * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to,
+     * except on Windows for a socket on the wildcard address: a loopback one binds beside it, as Trap does, and takes
+     * its local connections.
      *
      * @param non-empty-string $host
      * @param bool $reuse As Trap binds on Linux: a port held only by closed connections is free to it.
@@ -470,6 +474,14 @@ final class TrapServer
         return $file;
     }
 
+    /**
+     * Whether Trap printed that it failed to bind the port, as it does once before it retries.
+     */
+    private function cannotListen(string $output, int $port): bool
+    {
+        return \preg_match("/Can't listen on port {$port}:/", $output) === 1;
+    }
+
     private function readOutput(string $file): string
     {
         $output = (string) @\file_get_contents($file);
@@ -520,6 +532,11 @@ final class TrapServer
 
             $status = \proc_get_status($this->process);
             $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before its MCP server answered at {$this->url}.");
+            // Another process took the port after the probe: Trap would retry it until the deadline
+            $this->cannotListen($this->output(), $this->port) and $this->fail(
+                "Trap can't listen on port {$this->port}: it was taken after start() checked it.",
+                new PortLost('Port taken after the probe.'),
+            );
             // A port held by a socket that never answers, as of an outgoing connection, shows only as no bind
             \microtime(true) < $deadline or $this->fail(
                 "Trap did not answer at {$this->url} within {$startTimeout} s.",

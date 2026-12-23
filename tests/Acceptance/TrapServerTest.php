@@ -15,6 +15,7 @@ use Psr\Log\LogLevel;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Core\Exception\SkipTest;
+use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Lifecycle\AfterTest;
 use Testo\Test;
@@ -155,7 +156,9 @@ final class TrapServerTest
     /**
      * Windows and BSD let Trap bind the wildcard address beside the listener, which would answer the client.
      */
-    public function aWildcardPortListenedOnLocallyIsRefused(): never
+    #[DataSet(['0.0.0.0'], 'IPv4')]
+    #[DataSet(['::'], 'IPv6 and IPv4')]
+    public function aWildcardPortListenedOnLocallyIsRefused(string $host): never
     {
         $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
         \socket_bind($socket, '127.0.0.1', 0) && \socket_listen($socket) && \socket_getsockname($socket, $address, $port)
@@ -165,7 +168,7 @@ final class TrapServerTest
         Expect::exception(StartFailed::class)->withMessageContaining("Port {$port} is taken: ");
 
         try {
-            TrapServer::start(port: $port, host: '0.0.0.0');
+            TrapServer::start(port: $port, host: $host);
         } finally {
             \socket_close($socket);
         }

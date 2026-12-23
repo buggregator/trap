@@ -115,7 +115,7 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
   ```php
   $trap = TrapServer::start(logger: $logger);  // a free port; returns once MCP answers
-  $mcp = $trap->client();                       // send everything to 127.0.0.1:$trap->port
+  $mcp = $trap->client();                       // send everything to the host of $trap->url, $trap->port
   $trap->stop();                                // after the suite; the destructor stops it too
   ```
 
@@ -128,7 +128,9 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past
   `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's `output`; a port
   another process listens on or holds bound fails at once, with an empty `output` (for `0.0.0.0` and `::`, also one
-  held on `127.0.0.1` or `::1`). On macOS a fixed `port` stays taken for up to a minute after its Trap stopped; the
+  held on `127.0.0.1` or `::1`), except on Windows for a process on the wildcard address, as Docker Desktop or a
+  Trap on `0.0.0.0`: Trap starts beside it and takes its local traffic. A port taken after that check fails as soon
+  as Trap prints `Can't listen on port`. On macOS a fixed `port` stays taken for up to a minute after its Trap stopped; the
   default free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`. Under phpdbg Trap runs
   with `php` of `PATH`. `stop()` and the destructor do nothing in a child the suite forked.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
