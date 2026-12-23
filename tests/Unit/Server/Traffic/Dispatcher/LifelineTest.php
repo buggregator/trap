@@ -22,7 +22,7 @@ final class LifelineTest
     #[DataSet(['TRAP-LIFELINE/1 ', 5.0, true], 'the marker of a client gone silent')]
     #[DataSet(['', 0.0, null], 'nothing yet')]
     #[DataSet(['TRAP-LIFE', 0.0, null], 'a part of the marker')]
-    #[DataSet(['TRAP-LIFE', 5.0, false], 'a part of the marker of a client gone silent')]
+    #[DataSet(['TRAP-LIFE', 60.0, null], 'a part of the marker of a client stalled')]
     #[DataSet(["GET / HTTP/1.1\r\n", 0.0, false], 'HTTP')]
     #[DataSet(['{"message":"m"}' . "\n", 0.0, false], 'Monolog')]
     #[DataSet(["YToxOntzOjE6Im0iO30=\n", 0.0, false], 'VarDumper')]
@@ -59,14 +59,14 @@ final class LifelineTest
         }
         Assert::same($state['received'], Lifeline::ANSWER);
         Assert::false($fiber->isTerminated());
-        Assert::false($lifelines->isCut());
+        Assert::null($lifelines->stopReason());
 
         $state['open'] = false;
         while (!$fiber->isTerminated()) {
             $fiber->resume();
         }
         Assert::same($fiber->getReturn(), []);
-        Assert::true($lifelines->isCut());
+        Assert::same($lifelines->stopReason(), 'The process that started Trap is gone: stopping.');
     }
 
     #[DataSet(["TRAP-LIFELINE/1 beef\n"], 'another token')]
@@ -86,7 +86,7 @@ final class LifelineTest
         Assert::same($frames, []);
         Assert::same($state['received'], '');
         Assert::true($stream->isDisconnected());
-        Assert::false($lifelines->isCut());
+        Assert::null($lifelines->stopReason());
     }
 
     public function closesALineTooLong(): void
@@ -103,7 +103,7 @@ final class LifelineTest
 
         Assert::same($frames, []);
         Assert::true($stream->isDisconnected());
-        Assert::false($lifelines->isCut());
+        Assert::null($lifelines->stopReason());
     }
 
     private static function dispatcher(string $token): Lifeline

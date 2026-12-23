@@ -34,18 +34,45 @@ final class LifelinesTest
         Assert::false($lifelines->accepts(''));
     }
 
-    public function isCutOnlyWhenTheLastLifelineCloses(): void
+    public function stopsOnlyWhenTheLastLifelineCloses(): void
     {
         $lifelines = self::lifelines('f00d');
-        Assert::false($lifelines->isCut());
+        Assert::null($lifelines->stopReason());
 
         $lifelines->hold();
         $lifelines->hold();
         $lifelines->release();
-        Assert::false($lifelines->isCut());
+        Assert::null($lifelines->stopReason());
 
         $lifelines->release();
-        Assert::true($lifelines->isCut());
+        Assert::same($lifelines->stopReason(), 'The process that started Trap is gone: stopping.');
+    }
+
+    public function stopsWhenNoLifelineCameInTime(): void
+    {
+        $lifelines = self::lifelines('f00d', wait: 0.05);
+        Assert::null($lifelines->stopReason());
+
+        \usleep(60_000);
+
+        Assert::same($lifelines->stopReason(), 'No lifeline came within 0.05 s: stopping.');
+    }
+
+    public function aLifelineThatCameInTimeKeepsTrapPastTheWait(): void
+    {
+        $lifelines = self::lifelines('f00d', wait: 0.05);
+        $lifelines->hold();
+
+        \usleep(60_000);
+
+        Assert::null($lifelines->stopReason());
+    }
+
+    public function waitsForNoLifelineWhenTheyAreOff(): void
+    {
+        $lifelines = self::lifelines('', wait: 0.0);
+
+        Assert::null($lifelines->stopReason());
     }
 
     public function refusesAReleaseOfNoLifeline(): never
@@ -55,10 +82,11 @@ final class LifelinesTest
         self::lifelines('f00d')->release();
     }
 
-    private static function lifelines(string $token): Lifelines
+    private static function lifelines(string $token, float $wait = 60.0): Lifelines
     {
         $config = new Lifeline();
         $config->token = $token;
+        $config->wait = $wait;
 
         return new Lifelines($config);
     }

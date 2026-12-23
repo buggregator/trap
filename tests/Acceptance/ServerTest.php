@@ -1076,7 +1076,7 @@ final class ServerTest
     }
 
     /**
-     * Trap stops cleanly once the last lifeline closes: a child the suite forked holds a copy of it.
+     * Trap stops cleanly once the last of its lifelines closes, not with the first.
      */
     public function testTrapStopsWhenTheLastLifelineCloses(): void
     {

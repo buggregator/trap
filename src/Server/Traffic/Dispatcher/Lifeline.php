@@ -23,9 +23,6 @@ final class Lifeline implements Dispatcher
     public const MARKER = 'TRAP-LIFELINE/1 ';
     public const ANSWER = self::MARKER . "OK\n";
 
-    /** Seconds a client may stop in the middle of the marker before it is given up */
-    public const SILENCE = 1.0;
-
     /** Bytes of the first line read at most: the token is far shorter */
     private const MAX_LINE = 1024;
 
@@ -64,7 +61,8 @@ final class Lifeline implements Dispatcher
             return true;
         }
 
-        return \str_starts_with(self::MARKER, $data) && $silence <= self::SILENCE ? null : false;
+        // Undecided however long a client stalls in the marker: taken for another protocol, its token would show
+        return \str_starts_with(self::MARKER, $data) ? null : false;
     }
 
     /**

@@ -65,6 +65,11 @@ final class Buffer
         return $this->isOverflow() || $this->timer?->isReady() === true;
     }
 
+    public function isEmpty(): bool
+    {
+        return $this->frames === [];
+    }
+
     public function getSize(): int
     {
         return $this->currentSize;

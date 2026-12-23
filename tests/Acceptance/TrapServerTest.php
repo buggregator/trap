@@ -304,17 +304,20 @@ final class TrapServerTest
         Assert::string($trap->output())->notContains('The process that started Trap is gone');
     }
 
-    public function anInheritedLifelineTokenIsReplaced(): void
+    /**
+     * Without a lifeline of its own an inherited token would still reach Trap, unless it is dropped.
+     */
+    public function anInheritedLifelineTokenIsDropped(): void
     {
         $saved = \getenv('TRAP_LIFELINE');
         \putenv('TRAP_LIFELINE=inherited');
         try {
-            $this->trap = $trap = TrapServer::start();
+            $this->trap = $trap = TrapServer::start(stopWithParent: false);
         } finally {
             \putenv($saved === false ? 'TRAP_LIFELINE' : "TRAP_LIFELINE={$saved}");
         }
 
-        Assert::same(TrapProcess::exchange($trap->port, "TRAP-LIFELINE/1 inherited\n"), '');
+        Assert::same(TrapProcess::exchange($trap->port, "TRAP-LIFELINE/1 inherited\n", timeout: 1.0), '');
         Assert::true($trap->isRunning());
     }
 
@@ -347,7 +350,9 @@ final class TrapServerTest
             $pipes,
         ) ?: throw new \RuntimeException('Unable to start the holder.');
         \fclose($pipes[0]);
+        // Trap inherits the pipes of the holder on Windows: a blocking read would wait for Trap too
         \stream_set_blocking($pipes[1], false);
+        \stream_set_blocking($pipes[2], false);
 
         $line = '';
         $deadline = \microtime(true) + 15.0;

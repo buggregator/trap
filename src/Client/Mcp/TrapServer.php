@@ -66,6 +66,9 @@ final class TrapServer
      */
     private $lifeline = null;
 
+    /** Seconds of {@see \microtime()} Trap is to answer the lifeline by */
+    private float $lifelineDueBy = 0.0;
+
     /** The process that started Trap: a child forked by the suite leaves Trap and its output to it */
     private readonly int $owner;
 
@@ -380,8 +383,8 @@ final class TrapServer
         // A fatal error skips destructors but runs shutdown functions; a weak reference keeps the destructor's turn
         $reference = \WeakReference::create($server);
         \register_shutdown_function(static fn() => $reference->get()?->stop());
-        $server->waitUntilReady($startTimeout, $timeout);
-        $lifeline === null or $server->holdLifeline($lifeline, $timeout);
+        $server->waitUntilReady($startTimeout, $timeout, $lifeline);
+        $lifeline === null or $server->awaitLifeline($lifeline, $timeout);
 
         return $server;
     }
@@ -661,13 +664,19 @@ final class TrapServer
     }
 
     /**
+     * @param non-empty-string|null $lifeline The token of the lifeline to open as soon as Trap listens; null for none.
+     *
      * @throws StartFailed
      */
-    private function waitUntilReady(float $startTimeout, float $timeout): void
+    private function waitUntilReady(float $startTimeout, float $timeout, ?string $lifeline = null): void
     {
         \assert($this->process !== null);
         $deadline = \microtime(true) + $startTimeout;
         while (true) {
+            // Before the MCP server answers: a process killed while Trap starts takes Trap along
+            if ($lifeline !== null && $this->lifeline === null && $this->hasBound()) {
+                $this->openLifeline($lifeline, $timeout);
+            }
             $ready = false;
             try {
                 // A handshake that hangs takes no more than the time left
@@ -707,22 +716,36 @@ final class TrapServer
     }
 
     /**
-     * Opens the lifeline and waits for Trap to take it.
+     * Opens the lifeline and sends its token; {@see awaitLifeline()} reads the answer within the same `$timeout`.
      *
      * @param non-empty-string $token
      *
      * @throws StartFailed
      */
-    private function holdLifeline(string $token, float $timeout): void
+    private function openLifeline(string $token, float $timeout): void
     {
+        $this->lifelineDueBy = \microtime(true) + $timeout;
         $host = \str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
         $stream = @\stream_socket_client("tcp://{$host}:{$this->port}", $errorCode, $error, $timeout);
         \is_resource($stream) or $this->fail("Unable to open the lifeline to Trap at {$host}:{$this->port}: {$error}.");
         $this->lifeline = $stream;
+        @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
+    }
 
-        \stream_set_timeout($stream, (int) $timeout, (int) (\fmod($timeout, 1.0) * 1_000_000.0));
-        $sent = @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
-        $answer = $sent === false ? false : @\fgets($stream, \strlen(self::LIFELINE_ANSWER) + 1);
+    /**
+     * Waits for Trap to take the lifeline, opening it first unless the readiness loop did.
+     *
+     * @param non-empty-string $token
+     *
+     * @throws StartFailed
+     */
+    private function awaitLifeline(string $token, float $timeout): void
+    {
+        $this->lifeline === null and $this->openLifeline($token, $timeout);
+        \assert($this->lifeline !== null);
+        $left = \max(0.001, $this->lifelineDueBy - \microtime(true));
+        \stream_set_timeout($this->lifeline, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+        $answer = @\fgets($this->lifeline, \strlen(self::LIFELINE_ANSWER) + 1);
         $answer === self::LIFELINE_ANSWER or $this->fail(
             "Trap did not take the lifeline within {$timeout} s, as a Trap older than this client would not: pass"
             . ' `stopWithParent: false` to run it.',

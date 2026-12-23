@@ -21,4 +21,10 @@ final class Lifeline
      */
     #[Env('TRAP_LIFELINE')]
     public string $token = '';
+
+    /**
+     * Seconds Trap waits for the first lifeline before it stops: the starter connects as soon as Trap listens, so
+     * none by then means it died before it could. A minute outlasts a boot on a loaded machine many times over.
+     */
+    public float $wait = 60.0;
 }

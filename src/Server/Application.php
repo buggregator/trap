@@ -116,7 +116,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $gc === null or \gc_disable();
         $pacer = new LoopPacer($sleep);
 
-        while (!$this->lifelines->isCut()) {
+        while (($stop = $this->lifelines->stopReason()) === null) {
             $this->process($this->senders);
             if ($gc?->isReady()) {
                 \gc_collect_cycles();
@@ -130,7 +130,8 @@ final class Application implements Processable, Cancellable, Destroyable
             }
         }
 
-        $this->logger->print('The process that started Trap is gone: stopping.');
+        $this->logger->print($stop);
+        $this->flush();
         $this->destroy();
     }
 
@@ -373,6 +374,25 @@ final class Application implements Processable, Cancellable, Destroyable
         }
 
         return [$read, $write];
+    }
+
+    /**
+     * Lets what came just before the end reach the senders: the connections closed with the lifeline take a few
+     * passes of the loop to become frames. The senders then run for a second at most.
+     */
+    private function flush(): void
+    {
+        $grace = \microtime(true) + 0.1;
+        while (\microtime(true) < $grace) {
+            $this->process($this->senders);
+            \usleep(1_000);
+        }
+        $this->buffer->isEmpty() or $this->sendBuffer($this->senders);
+        $deadline = \microtime(true) + 1.0;
+        while ($this->fibers !== [] && \microtime(true) < $deadline) {
+            $this->process();
+            \usleep(1_000);
+        }
     }
 
     /**

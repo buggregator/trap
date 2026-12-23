@@ -8,7 +8,7 @@ use Buggregator\Trap\Server\Config\Lifeline;
 
 /**
  * Connections that keep Trap alive: the process that started Trap holds one open, and the OS closes it however that
- * process dies. Trap stops once the last of them closes; before the first one comes, it runs on.
+ * process dies. Trap stops once the last of them closes, or when none comes within {@see Lifeline::$wait}.
  *
  * A child that process forks or starts inherits a copy of the socket: the connection closes only with the last copy.
  *
@@ -21,10 +21,16 @@ final class Lifelines
     private int $held = 0;
 
     private bool $cut = false;
+    private bool $came = false;
+
+    /** Seconds of {@see \microtime()} the first lifeline is due by */
+    private readonly float $dueBy;
 
     public function __construct(
         private readonly Lifeline $config,
-    ) {}
+    ) {
+        $this->dueBy = \microtime(true) + $config->wait;
+    }
 
     public function enabled(): bool
     {
@@ -42,6 +48,7 @@ final class Lifelines
     public function hold(): void
     {
         ++$this->held;
+        $this->came = true;
     }
 
     public function release(): void
@@ -52,10 +59,17 @@ final class Lifelines
     }
 
     /**
-     * Whether the last lifeline closed: Trap is to stop.
+     * Why Trap is to stop: the last lifeline closed, or lifelines are on and none came in time; null while it runs on.
+     *
+     * @return non-empty-string|null
      */
-    public function isCut(): bool
+    public function stopReason(): ?string
     {
-        return $this->cut;
+        return match (true) {
+            $this->cut => 'The process that started Trap is gone: stopping.',
+            $this->enabled() && !$this->came && \microtime(true) >= $this->dueBy
+                => \sprintf('No lifeline came within %s s: stopping.', $this->config->wait),
+            default => null,
+        };
     }
 }

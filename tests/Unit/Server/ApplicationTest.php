@@ -14,6 +14,7 @@ use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Application;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Bootstrap;
+use Buggregator\Trap\Server\Config\Lifeline as LifelineConfig;
 use Buggregator\Trap\Server\Config\SocketServer;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
@@ -32,6 +33,7 @@ use Buggregator\Trap\Server\Traffic\Dispatcher\Http;
 use Buggregator\Trap\Server\Traffic\Inspector;
 use Buggregator\Trap\Server\Traffic\Parser;
 use Buggregator\Trap\Server\Traffic\StreamClient;
+use Buggregator\Trap\Support\StreamHelper;
 use Buggregator\Trap\Tests\Unit\Module\Frontend\Stub\TakingHttpUi;
 use Buggregator\Trap\Tests\Unit\Server\Event\Stub\EventSender;
 use Psr\Http\Message\ResponseInterface;
@@ -289,6 +291,50 @@ final class ApplicationTest
 
         Assert::same($this->output->fetch(), "The process that started Trap is gone: stopping.\n");
         Assert::same(self::read($app, 'processors'), []);
+    }
+
+    /**
+     * A dump sent just before the suite died is buffered, not yet sent, when the lifeline closes.
+     */
+    public function testRunHandsTheBufferedFramesToTheSendersWhenItStops(): void
+    {
+        $sender = new class implements Sender {
+            /** @var list<Frame> */
+            public array $frames = [];
+
+            public function send(iterable $frames): void
+            {
+                foreach ($frames as $frame) {
+                    $this->frames[] = $frame;
+                }
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $frame = new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable());
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame($frame);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+
+        $app->run();
+
+        Assert::same($sender->frames, [$frame]);
+    }
+
+    public function testRunStopsWhenNoLifelineCameInTime(): void
+    {
+        $container = Bootstrap::init()->withConfig(environment: ['TRAP_LIFELINE' => 'f00d'])->finish();
+        $output = new BufferedOutput();
+        $container->set(new Logger($output));
+        $container->set(new Modules($container, []));
+        $container->get(LifelineConfig::class)->wait = 0.0;
+
+        (new Application($container))->run();
+
+        Assert::same($output->fetch(), "No lifeline came within 0 s: stopping.\n");
     }
 
     /**
