@@ -50,6 +50,22 @@ final class Reader
     }
 
     /**
+     * One page, and the answer it came in, for the fields a stream adds to a page.
+     *
+     * @param array<non-empty-string, mixed> $arguments
+     *
+     * @return array{Page<T>, array<array-key, mixed>}
+     *
+     * @throws McpException
+     */
+    public function pageAndAnswer(array $arguments): array
+    {
+        $answer = $this->client->structured($this->stream->list, $arguments, Limits::SCAN);
+
+        return [new Page(...$this->read($answer, $this->stream->list)), $answer];
+    }
+
+    /**
      * Pages in oldest order until no matching item is left. An item changed while paging is listed again; it keeps
      * the place of its first version, with the data of its latest.
      *
@@ -138,14 +154,30 @@ final class Reader
      */
     public function wait(array $arguments, int $count, float $timeout): WaitResult
     {
+        return $this->waitAndAnswer($arguments, $count, $timeout)[0];
+    }
+
+    /**
+     * One wait call, and the answer it came in, for the fields a stream adds to a wait result.
+     *
+     * @param array<non-empty-string, mixed> $arguments With `since`.
+     * @param float $timeout Seconds, 0 to 50.
+     *
+     * @return array{WaitResult<T>, array<array-key, mixed>}
+     *
+     * @throws McpException
+     */
+    public function waitAndAnswer(array $arguments, int $count, float $timeout): array
+    {
         $answer = $this->client->structured(
             $this->stream->wait,
             $arguments + ['count' => $count, 'timeout' => $timeout],
             $timeout + Limits::SCAN,
         );
         [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+        $timedOut = Data::bool($answer, 'timed_out', "the result of `{$this->stream->wait}`");
 
-        return new WaitResult($items, $cursor, $hasMore, Data::bool($answer, 'timed_out', "the result of `{$this->stream->wait}`"));
+        return [new WaitResult($items, $cursor, $hasMore, $timedOut), $answer];
     }
 
     /**
@@ -159,16 +191,21 @@ final class Reader
      * server's time limit cut, gets one more call. The overrun is at most the call in flight at the deadline, plus
      * the client's timeout of reading on, plus one server check of the last call started within it.
      *
+     * @template R of object
+     *
      * @param array<non-empty-string, mixed> $arguments The filter, without `since`.
      * @param non-empty-string $since
      * @param positive-int $count
      * @param float $timeout Seconds; a soft deadline for the whole wait.
-     * @param (\Closure(T): bool)|null $until
      * @param string $filter The filter as the message of a timeout names it.
+     * @param (\Closure(R): bool)|null $until
+     * @param (\Closure(T): (R|null))|null $resolve What `$until` gets and the wait returns for a listed item, as the
+     *        tree of a trace row; the item itself without it. Null drops the item, an earlier version included, as
+     *        a trace gone before it was read.
      *
-     * @return list<T>
+     * @return list<R>
      *
-     * @throws WaitTimeout
+     * @throws WaitTimeout<R>
      * @throws McpException
      */
     public function waitFor(
@@ -176,46 +213,55 @@ final class Reader
         string $since,
         int $count,
         float $timeout,
-        ?\Closure $until,
         string $filter,
+        ?\Closure $until = null,
+        ?\Closure $resolve = null,
     ): array {
         $deadline = \microtime(true) + $timeout;
-        /** @var array<string, T> $matched */
-        $matched = [];
-        /** @var array<string, T> $rejected */
-        $rejected = [];
+        /** @var WaitState<T, R> $wait */
+        $wait = new WaitState($count, $timeout, $since, $filter, $until);
         $cursor = $since;
         $followUp = false;
         while (true) {
-            $wait = \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
+            $seconds = \min(\max(0.0, $deadline - \microtime(true)), Limits::WAIT);
             // Before the deadline a call waits for the items still missing; past it, it reads as many as it may
-            $missing = $wait > 0.0 ? $count - \count($matched) : $this->stream->maxCount;
+            $missing = $seconds > 0.0 ? $wait->missing() : $this->stream->maxCount;
             $arguments['since'] = $cursor;
+            // A request of the wait that hits its HTTP timeout ends the wait; a call made by `$until` is the caller's
             try {
                 $answer = $this->client->structured(
                     $this->stream->wait,
-                    $arguments + ['count' => \min($missing, $this->stream->maxCount), 'timeout' => $wait],
-                    $wait + Limits::SCAN,
+                    $arguments + ['count' => \min($missing, $this->stream->maxCount), 'timeout' => $seconds],
+                    $seconds + Limits::SCAN,
                 );
             } catch (ConnectionFailed $e) {
-                $e->timedOut or throw $e;
-                throw $this->timeout($timeout, $count, $since, $filter, $matched, $rejected, $e);
+                throw $this->timedOut($wait, $e);
             }
 
             [$items, $cursor, $hasMore] = $this->read($answer, $this->stream->wait);
+            // A new version of a match always goes through `$until`, as it may take the match back; any other item
+            // only while matches are missing, so a read past the deadline resolves no more of them than it needs
+            $deferred = [];
             foreach ($items as $item) {
                 $key = ($this->stream->key)($item);
-                if (!$until instanceof \Closure || $until($item)) {
-                    unset($rejected[$key]);
-                    $matched[$key] = $item;
-                } else {
-                    unset($matched[$key]);
-                    $rejected[$key] = $item;
+                if ($wait->isMet() && !$wait->isMatched($key)) {
+                    $deferred[] = $item;
+                    continue;
                 }
+
+                $this->take($wait, $item, $key, $resolve);
             }
 
-            if (\count($matched) >= $count) {
-                return \array_slice(\array_values($matched), 0, $count);
+            foreach ($deferred as $item) {
+                if ($wait->isMet()) {
+                    break;
+                }
+
+                $this->take($wait, $item, ($this->stream->key)($item), $resolve);
+            }
+
+            if ($wait->isMet()) {
+                return \array_slice($wait->matched(), 0, $count);
             }
 
             $now = \microtime(true);
@@ -229,9 +275,34 @@ final class Reader
                     continue;
                 }
 
-                throw $this->timeout($timeout, $count, $since, $filter, $matched, $rejected);
+                throw $this->timeout($wait);
             }
         }
+    }
+
+    /**
+     * A line cut to 200 characters: a log line's body may hold a whole stack trace.
+     */
+    private function cut(string $line): string
+    {
+        return \preg_match('/^.{200}(?=.)/su', $line, $match) === 1 ? $match[0] . '…' : $line;
+    }
+
+    /**
+     * @param list<T> $items
+     */
+    private function lines(string $title, array $items): string
+    {
+        if ($items === []) {
+            return '';
+        }
+
+        $text = $title === '' ? '' : "\n{$title}:";
+        foreach ($items as $item) {
+            $text .= "\n  - " . $this->cut(\str_replace(["\r", "\n"], ' ', ($this->stream->line)($item)));
+        }
+
+        return $text;
     }
 
     private function seconds(float $seconds): string
@@ -248,9 +319,7 @@ final class Reader
      */
     private function list(array $arguments): Page
     {
-        $answer = $this->client->structured($this->stream->list, $arguments, Limits::SCAN);
-
-        return new Page(...$this->read($answer, $this->stream->list));
+        return $this->pageAndAnswer($arguments)[0];
     }
 
     /**
@@ -274,39 +343,75 @@ final class Reader
     }
 
     /**
-     * @param array<string, T> $matched
-     * @param array<string, T> $rejected
+     * @template R of object
      *
-     * @return WaitTimeout<T>
+     * @param WaitState<T, R> $wait
+     * @param T $item
+     * @param (\Closure(T): (R|null))|null $resolve
+     *
+     * @throws WaitTimeout<R>
+     * @throws McpException
      */
-    private function timeout(
-        float $timeout,
-        int $count,
-        string $since,
-        string $filter,
-        array $matched,
-        array $rejected,
-        ?\Throwable $previous = null,
-    ): WaitTimeout {
+    private function take(WaitState $wait, object $item, string $key, ?\Closure $resolve): void
+    {
+        try {
+            /** @var R|null $resolved */
+            $resolved = $resolve instanceof \Closure ? $resolve($item) : $item;
+        } catch (ConnectionFailed $connectionFailed) {
+            throw $this->timedOut($wait, $connectionFailed);
+        }
+
+        $wait->put($key, $item, $resolved);
+    }
+
+    /**
+     * A request that got no answer in time ends the wait; any other connection failure is rethrown.
+     *
+     * @template R of object
+     *
+     * @param WaitState<T, R> $wait
+     *
+     * @return WaitTimeout<R>
+     *
+     * @throws ConnectionFailed
+     */
+    private function timedOut(WaitState $wait, ConnectionFailed $e): WaitTimeout
+    {
+        $e->timedOut or throw $e;
+
+        return $this->timeout($wait, $e);
+    }
+
+    /**
+     * @template R of object
+     *
+     * @param WaitState<T, R> $wait
+     *
+     * @return WaitTimeout<R>
+     */
+    private function timeout(WaitState $wait, ?\Throwable $previous = null): WaitTimeout
+    {
+        $matched = $wait->matched();
+        $rejected = $wait->rejected();
         $message = \sprintf(
             'Waited %s s for %d %s matching %s since the cursor %s: %d matched',
-            $this->seconds($timeout),
-            $count,
+            $this->seconds($wait->timeout),
+            $wait->count,
             $this->stream->noun,
-            $filter,
-            $since,
+            $wait->filter,
+            $wait->since,
             \count($matched),
         );
         $message .= $rejected === [] ? '.' : \sprintf(', %d turned down by `until`.', \count($rejected));
         !$previous instanceof \Throwable or $message .= ' The last call got no answer in time: ' . $previous->getMessage();
-        $message .= $this->lines('Matched', $matched) . $this->lines('Turned down by `until`', $rejected);
-
+        $message .= $this->lines('Matched', $wait->matchedRows())
+            . $this->lines('Turned down by `until`', $wait->rejectedRows());
         return new WaitTimeout(
             $message,
-            $timeout,
-            \array_values($matched),
-            \array_values($rejected),
-            fn(): string => $this->describe($since),
+            $wait->timeout,
+            $matched,
+            $rejected,
+            fn(): string => $this->describe($wait->since),
             $previous,
         );
     }
@@ -338,22 +443,5 @@ final class Reader
             $this->stream->noun,
             $this->lines('', $items),
         );
-    }
-
-    /**
-     * @param array<array-key, T> $items
-     */
-    private function lines(string $title, array $items): string
-    {
-        if ($items === []) {
-            return '';
-        }
-
-        $text = $title === '' ? '' : "\n{$title}:";
-        foreach ($items as $item) {
-            $text .= "\n  - " . \str_replace(["\r", "\n"], ' ', ($this->stream->line)($item));
-        }
-
-        return $text;
     }
 }

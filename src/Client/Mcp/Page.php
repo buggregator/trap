@@ -9,7 +9,7 @@ namespace Buggregator\Trap\Client\Mcp;
  *
  * @template-covariant T of object
  */
-final class Page
+class Page
 {
     /**
      * @internal Built by the client.

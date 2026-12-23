@@ -60,6 +60,73 @@ final class Data
      *
      * @throws ProtocolError
      */
+    public static function optionalFloat(array $data, string $key, string $where): ?float
+    {
+        /** @var mixed $value */
+        $value = $data[$key] ?? null;
+        $value === null || \is_int($value) || \is_float($value) or throw self::invalid($key, 'a number', $where);
+
+        return $value === null ? null : (float) $value;
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     *
+     * @throws ProtocolError
+     */
+    public static function optionalInt(array $data, string $key, string $where): ?int
+    {
+        /** @var mixed $value */
+        $value = $data[$key] ?? null;
+        $value === null || \is_int($value) or throw self::invalid($key, 'an integer', $where);
+
+        return $value;
+    }
+
+    /**
+     * An object or a list, or null.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>|null
+     *
+     * @throws ProtocolError
+     */
+    public static function optionalArray(array $data, string $key, string $where): ?array
+    {
+        /** @var mixed $value */
+        $value = $data[$key] ?? null;
+        $value === null || \is_array($value) or throw self::invalid($key, 'an object or an array', $where);
+
+        return $value;
+    }
+
+    /**
+     * A list of strings; `[]` when absent.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return list<string>
+     *
+     * @throws ProtocolError
+     */
+    public static function strings(array $data, string $key, string $where): array
+    {
+        $items = [];
+        /** @var mixed $item */
+        foreach (self::array($data, $key, $where) as $item) {
+            \is_string($item) or throw self::invalid($key, 'a list of strings', $where);
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     *
+     * @throws ProtocolError
+     */
     public static function int(array $data, string $key, string $where, ?int $default = null): int
     {
         /** @var mixed $value */

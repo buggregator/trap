@@ -1,9 +1,8 @@
 # Tests that read Trap
 
-`Buggregator\Trap\Client\Mcp` reads Trap's events from PHP: a test of the project asserts on the mail, dump, log
-record or Sentry event the code under test sent. It ships with Trap, needs a Trap started with `--mcp`, and covers
-events only; traces and logs go through `call()`. Full docs:
-<https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
+`Buggregator\Trap\Client\Mcp` reads what the code under test sent to Trap, from PHP: a test of the project asserts
+on the mail, dump, log record, Sentry event, trace or log line. It ships with Trap and needs a Trap started with
+`--mcp`. Full docs: <https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
 
 ## The pattern
 
@@ -14,7 +13,7 @@ use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Event;
 
 $mcp = Mcp::create();                        // TRAP_MCP_URL, TRAP_MCP_TOKEN from $_SERVER, $_ENV or getenv(); no I/O yet
-$mark = $mcp->mark();                        // before the code runs
+$mark = $mcp->mark();                        // before the code runs: the cursors of events, traces and logs
 
 $checkout->placeOrder($order);               // the code under test
 
@@ -24,39 +23,80 @@ self::assertStringContainsString('#42', $mail->read());
 ```
 
 - Take the mark before the code runs: a wait without `since()` counts only what comes after the wait starts.
-- `waitFor()` blocks on the server until the events come, so the test needs no sleep or retry loop. It returns
-  `list<Event>` and throws `WaitTimeout` whose message names the filter and each event that came; let it fail the
-  test as it is. `$e->describe()` adds one page of the events since the mark, matching or not: at most 50, "more
-  than 50" when the page is cut.
-- `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct events; the client's timeout
-  (5 s) by default; `until` for what no filter expresses. Each version of an event updated in place goes through
-  `until`: passing, it replaces the older one; failing, the event leaves the matched ones for the rejected ones.
-  The timeout is soft: past it, events already stored are read on, 50 a call; the overrun is at most the call in
-  flight, the client's timeout and one more server check (5 s in Trap).
+- `waitFor()` blocks on the server until the items come, so the test needs no sleep or retry loop. It returns a list
+  and throws `WaitTimeout` whose message names the filter and each item that came; let it fail the test as it is.
+  `$e->describe()` adds one page of the stream since the mark, matching or not: at most 50, "more than 50" when the
+  page is cut.
+- `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct items; the client's timeout
+  (5 s) by default; `until` for what no filter expresses. Each version of an item updated in place goes through
+  `until`: passing, it replaces the older one; failing, the item leaves the matched ones for the rejected ones.
+  The timeout is soft: past it, items already stored are read on; the overrun is at most the call in flight, the
+  client's timeout and one more server check (5 s in Trap), plus the `trace_get` calls of a trace wait.
 - To assert that nothing came, wait a moment and check the wait is empty:
   `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
-  own loop, so an event sent just before the check may not be listed yet: a read with `all()` races with delivery.
+  own loop, so an item sent just before the check may not be listed yet: a read with `all()` races with delivery.
 
-## The query
+## The queries
 
-Filters: `type(...)`, `project(...)`, `where([field => value])` (`*` for any characters; the fields per type are
-in `events_list`), `search('words')`, `match('pcre')`, `from()`/`to()` (timestamp, `DateTimeInterface`, ISO 8601,
-or `5m`). Shape: `newest()`, `withText(2_000)`, `limit(50)`. Terminals: `page()`, `all()`, `first()`, `mark()`,
-`wait()`, `waitFor()`, `clear()`.
+Every query: `since()`, `project(...)`, `search('words')`, `match('pcre')`, `from()`/`to()` (timestamp,
+`DateTimeInterface`, ISO 8601, or `5m`), `newest()`, `limit()`. Terminals: `page()`, `all()`, `first()`, `mark()`,
+`wait()`, `waitFor()`.
 
-Conditions only narrow: another `where()` adds its fields, and a condition given again throws `LogicException`
-(a second `type()`, `project()`, `search()`/`match()`, `from()`, `to()`, or a `where()` field held already). Build a
-new query from `$mcp->events()` for another one.
+- `$mcp->events()`: `type(...)`, `where([field => value])` (`*` for any characters; the fields per type are in
+  `events_list`), `withText(2_000)`, `limit(50)`, and `clear()`.
+- `$mcp->traces()`: `traceId(...)`, `source('sentry'|'otel')`, `hasErrors()`, `nPlusOne()`, `service(...)`,
+  `name('GET /api/*')`, `minDurationMs()`, `spans(...)`, `minSpans()`, `hasRoot()`, `limit(20)`.
+- `$mcp->logs()`: `source('monolog', 'sentry', 'otel')`, `level('error', 'fatal')` (`trace` to `fatal`; Monolog
+  `WARNING` is `warn`, `CRITICAL` and above `fatal`), `channel()`, `service()`, `traceId()`, `spanId()`,
+  `limit(50)`.
+
+Conditions only narrow: another `where()` or `spans()` adds to the held ones, and a condition given again throws
+`LogicException` (a second `type()`, `level()`, `search()`/`match()`, `from()`...). Build a new query for another
+one.
 
 A filter Trap would refuse throws `InvalidArgumentException` at the line that built it, and a terminal throws
 `LogicException` on state it can't send: no `newest()` or `limit()` in a wait, no `newest()` in `all()` (its
-`limit()` is the page size), no `limit()` in `first()`, and no `newest()`, `limit()` or `withText()` in `clear()`.
+`limit()` is the page size), no `limit()` in `first()`, no `newest()` in `logs()->first()`, and no `newest()`,
+`limit()` or `withText()` in `clear()`.
 
 ## Events
 
 `Event`: `uuid`, `type`, `project`, `timestamp`, `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`,
 `text` (with `withText()`). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
 `$mcp->event($uuid)` throws `NotFound`, `$mcp->findEvent($uuid)` returns `null`.
+
+## Traces
+
+A trace comes in parts, so wait for the filter that says it is whole, and check the spans in `until`:
+
+```php
+use Buggregator\Trap\Client\Mcp\SpanCondition;
+use Buggregator\Trap\Client\Mcp\TraceTree;
+
+[$tree] = $mcp->traces()->since($mark)->name('POST /checkout')->hasRoot()
+    ->spans(new SpanCondition(op: 'db*', attributes: ['db.system' => 'mysql']))
+    ->waitFor(until: fn(TraceTree $t): bool => count($t->findAll(op: 'db*')) >= 3);
+```
+
+- `traces()->waitFor()` returns `TraceTree`s: it reads each trace that came with `trace_get`, at most 2 000 spans,
+  and hands the tree to `until`; a trace that grows comes again. `page()`, `all()`, `first()`, `wait()` return
+  `Trace` rows (`traceId`, `transactionName`, `status`, `spanCount`, `errorCount`, `nPlusOneCount`...) with
+  `tree()` and `read()`.
+- `TraceTree`: `transaction` (the root, or `null`), `summary`, `spans`, `nPlusOne`, `relatedErrors`,
+  `relatedLogCount`, `spansOmitted`; `find(op:, description:, serviceName:)` and `findAll()` match in any case with
+  `*`. They, `rootSpan()`, `byId()`, `children()` and `errors()` take and return `Span`s, the root first as a `Span`,
+  built from `transaction` when no span has its ID; `spans` stays as Trap sent it.
+- A `SpanCondition` takes `op`, `description`, `serviceName`, `source`, `peerType`, `isError`, `attributes`; or pass
+  its array by the contract's keys, `['op' => 'db*', 'service_name' => 'shop']`. A trace matches when each condition
+  is met by a span.
+- `$mcp->trace($traceId)` throws `NotFound`, `$mcp->findTrace($traceId)` returns `null`.
+
+## Log lines
+
+`LogLine`: `source`, `id`, `level`, `levelName`, `body`, `channel`, `serviceName`, `traceId`, `spanId`,
+`timestamp`, `project`, `attributes` (`context` and `extra` of a Monolog record). `event()` gives the `Event` of a
+Monolog record. `logs()->page()` and `wait()` add `total`, the matching lines of the whole stream. The errors of one
+request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')->waitFor()`.
 
 ## Setup and cleanup
 
@@ -66,7 +106,7 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
   only, so not on Windows), an exception for a wrong token,
   path, an unknown host, a TLS failure or an old Trap. The client reads the whole URL only: `TRAP_MCP_PORT`
   and `TRAP_MCP_HOST` move Trap's server, not the client.
-- Point the application at the same Trap: its dump, Monolog, mailer or Sentry settings, see
+- Point the application at the same Trap: its dump, Monolog, mailer, Sentry or OpenTelemetry settings, see
   [integrations.md](integrations.md).
 - Clean the events of a test with `$mcp->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
   needs `all: true`.

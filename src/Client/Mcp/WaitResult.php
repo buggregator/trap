@@ -9,7 +9,7 @@ namespace Buggregator\Trap\Client\Mcp;
  *
  * @template-covariant T of object
  */
-final class WaitResult
+class WaitResult
 {
     /**
      * @internal Built by the client.

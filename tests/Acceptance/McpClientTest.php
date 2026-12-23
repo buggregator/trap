@@ -8,6 +8,9 @@ use Buggregator\Trap\Client\Mcp;
 use Buggregator\Trap\Client\Mcp\Event;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
+use Buggregator\Trap\Client\Mcp\Span;
+use Buggregator\Trap\Client\Mcp\Trace;
+use Buggregator\Trap\Client\Mcp\TraceTree;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
 use Testo\Assert;
@@ -22,6 +25,9 @@ use Testo\Test;
 #[Test]
 final class McpClientTest
 {
+    /** The trace of `tests/Stub/otlp-traces.json`. */
+    private const TRACE_ID = '382bfca057473920912cab0a4ed95abe';
+
     private ?TrapProcess $trap = null;
     private int $port = 0;
     private int $mcpPort = 0;
@@ -150,9 +156,121 @@ final class McpClientTest
         $mcp->event('00000000-0000-0000-0000-000000000000');
     }
 
+    public function traceWaitReadsTheTreeOfTheTraceSentAfterTheMark(): void
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+
+        $this->sendTrace();
+        $trees = $mcp->traces()->since($mark)->traceId(self::TRACE_ID)->hasRoot()
+            ->waitFor(timeout: 10, until: static fn(TraceTree $t): bool => $t->find(description: 'db.*') !== null);
+
+        Assert::string($mark->traces)->startsWith('t.');
+        Assert::same($trees[0]->traceId, self::TRACE_ID);
+        Assert::same($trees[0]->summary->spanCount, 4);
+        Assert::same($trees[0]->transaction?->transactionName, 'GET /orders');
+        $query = $trees[0]->find(description: 'DB.QUERY');
+        Assert::instanceOf($query, Span::class);
+        Assert::true($query->isError);
+        Assert::same($query->serviceName, 'e2e-app');
+        Assert::count($trees[0]->errors(), 1);
+        Assert::same($mcp->traces()->since($mark)->traceId(self::TRACE_ID)->wait(timeout: 0)->items[0]->spanCount, 4);
+    }
+
+    public function traceRowReadsItsTreeAndText(): void
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+        $this->sendTrace();
+        $mcp->traces()->since($mark)->hasRoot()->waitFor(timeout: 10);
+
+        $row = $mcp->traces()->since($mark)->hasErrors()->first();
+        \assert($row instanceof Trace);
+        $text = $row->read();
+        $tree = $row->tree(maxSpans: 1);
+
+        Assert::same([$row->traceId, $row->transactionName, $row->status, $row->services], [self::TRACE_ID, 'GET /orders', 'error', ['e2e-app']]);
+        Assert::string($text)->startsWith('trace ' . self::TRACE_ID)->contains('db.query');
+        Assert::count($tree->spans, 1);
+        Assert::same($tree->spansOmitted?->limit, 1);
+        Assert::same($mcp->trace(\strtoupper(self::TRACE_ID))->traceId, self::TRACE_ID);
+        Assert::null($mcp->findTrace('00000000000000000000000000000000'));
+        Assert::same($mcp->traces()->since($mark)->source('sentry')->all(), []);
+    }
+
+    public function logWaitGetsTheMonologRecordSentAfterTheMark(): void
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+
+        $this->sendMonolog('payment declined', 'ERROR', 400);
+        $lines = $mcp->logs()->since($mark)->source('monolog')->level('error')->channel('acceptance')->waitFor(timeout: 10);
+        $page = $mcp->logs()->since($mark)->search('declined')->page();
+
+        Assert::string($mark->logs)->startsWith('l.');
+        Assert::same([$lines[0]->source, $lines[0]->level, $lines[0]->levelName, $lines[0]->body], ['monolog', 'error', 'ERROR', 'payment declined']);
+        Assert::same($lines[0]->attributes['context'] ?? null, ['order' => 42]);
+        Assert::same($lines[0]->event()?->type, 'monolog');
+        Assert::same([\count($page->items), $page->total], [1, 1]);
+    }
+
+    public function logWaitTimesOutWithAMessage(): void
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+        $this->sendMonolog('all fine', 'INFO', 200);
+        $mcp->logs()->since($mark)->waitFor(timeout: 10);
+
+        try {
+            $mcp->logs()->since($mark)->level('fatal')->waitFor(timeout: 0.5);
+            Assert::fail('No timeout.');
+        } catch (WaitTimeout $waitTimeout) {
+            Assert::string($waitTimeout->getMessage())->startsWith('Waited 0.5 s for 1 log lines matching {"level":"fatal"}');
+            Assert::string($waitTimeout->describe())->contains("came 1 log lines, matching or not:\n  - info ")->contains('all fine');
+        }
+    }
+
     private function client(): Mcp
     {
         return Mcp::create("http://127.0.0.1:{$this->mcpPort}/mcp", timeout: 5.0);
+    }
+
+    /**
+     * Sends the OTLP trace of four spans {@see TRACE_ID} over HTTP: `GET /orders` and a failed `db.query` under it.
+     */
+    private function sendTrace(): void
+    {
+        [$status] = TrapProcess::http(
+            $this->port,
+            'POST',
+            '/v1/traces',
+            (string) \file_get_contents(Info::TRAP_ROOT . '/tests/Stub/otlp-traces.json'),
+            ['Content-Type' => 'application/json'],
+        );
+        $status === 200 or throw new \RuntimeException("Trap answered the trace with {$status}.");
+    }
+
+    /**
+     * Sends a Monolog record as a JSON line over TCP, as Monolog's socket handler does.
+     */
+    private function sendMonolog(string $message, string $levelName, int $level): void
+    {
+        $record = [
+            'message' => $message,
+            'context' => ['order' => 42],
+            'level' => $level,
+            'level_name' => $levelName,
+            'channel' => 'acceptance',
+            'datetime' => '2026-01-01T00:00:00.000000+00:00',
+            'extra' => [],
+        ];
+        $socket = \stream_socket_client("tcp://127.0.0.1:{$this->port}", $errno, $error, 5.0)
+            ?: throw new \RuntimeException("Unable to connect: {$error}");
+        try {
+            TrapProcess::write($socket, \json_encode($record, \JSON_THROW_ON_ERROR) . "\n");
+        } finally {
+            \fclose($socket);
+        }
     }
 
     /**

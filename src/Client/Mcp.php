@@ -17,9 +17,12 @@ use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Connection;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
+use Buggregator\Trap\Client\Mcp\LogQuery;
 use Buggregator\Trap\Client\Mcp\Mark;
 use Buggregator\Trap\Client\Mcp\Result;
 use Buggregator\Trap\Client\Mcp\ServerInfo;
+use Buggregator\Trap\Client\Mcp\TraceQuery;
+use Buggregator\Trap\Client\Mcp\TraceTree;
 use Buggregator\Trap\Client\Mcp\Transport;
 use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
 
@@ -182,6 +185,50 @@ final class Mcp
     }
 
     /**
+     * A query of traces, of all of them until filtered.
+     */
+    public function traces(): TraceQuery
+    {
+        return new TraceQuery($this->caller);
+    }
+
+    /**
+     * A query of the log lines of every source, of all of them until filtered.
+     */
+    public function logs(): LogQuery
+    {
+        return new LogQuery($this->caller);
+    }
+
+    /**
+     * Reads one trace by its ID, as its spans, errors and repeated queries. The ID matches in any case.
+     *
+     * @param int $maxSpans The most spans, the earliest first: 1 to 2 000. A tree cut there has
+     *        {@see TraceTree::$spansOmitted}.
+     *
+     * @throws NotFound No trace of the ID: pushed out by newer ones, cleared, or mistyped.
+     * @throws McpException
+     */
+    public function trace(string $traceId, int $maxSpans = 2_000): TraceTree
+    {
+        return TraceTree::get($this->caller, $traceId, null, $maxSpans);
+    }
+
+    /**
+     * Reads one trace by its ID, or null when there is none.
+     *
+     * @throws McpException
+     */
+    public function findTrace(string $traceId, int $maxSpans = 2_000): ?TraceTree
+    {
+        try {
+            return $this->trace($traceId, $maxSpans);
+        } catch (NotFound) {
+            return null;
+        }
+    }
+
+    /**
      * Reads one event by its UUID. The event has no {@see Event::$text}: {@see Event::read()} gives it.
      *
      * @throws NotFound No event of the UUID: deleted, pushed out by newer ones, or mistyped.
@@ -189,13 +236,7 @@ final class Mcp
      */
     public function event(string $uuid): Event
     {
-        $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
-
-        // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
-        return Event::fromArray(
-            $this->caller->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']),
-            $this->caller,
-        );
+        return Event::get($this->caller, $uuid);
     }
 
     /**
