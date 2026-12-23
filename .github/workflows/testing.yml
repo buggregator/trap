@@ -24,7 +24,7 @@ jobs:
       dependencies: >-
         ['lowest', 'locked', 'highest']
       # Mail clients for the SMTP acceptance tests, which skip without them
-      run: composer bin mailer install --no-interaction --no-progress && vendor/bin/testo
+      run: composer bin mailer install --no-interaction --no-progress && vendor/bin/testo --no-progress
       codecov: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -56,7 +56,7 @@ jobs:
 
       # The tests of br and zstd fail rather than skip without the extensions
       - name: 🧪 Run the content coding tests
-        run: vendor/bin/testo --path=tests/Unit/Server/Traffic --path=tests/Unit/Support
+        run: vendor/bin/testo --no-progress --path=tests/Unit/Server/Traffic --path=tests/Unit/Support
         env:
           TRAP_TEST_COMPRESSION: '1'
 
@@ -87,7 +87,7 @@ jobs:
         run: composer bin mailer install --no-interaction --no-progress
 
       - name: 🧪 Run acceptance tests
-        run: vendor/bin/testo --suite=Acceptance
+        run: vendor/bin/testo --no-progress --suite=Acceptance
 
   compile-phar:
     timeout-minutes: 4

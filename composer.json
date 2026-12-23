@@ -68,13 +68,13 @@
     "require-dev": {
         "bamarni/composer-bin-plugin": "^1.8",
         "google/protobuf": "^3.25 || ^4.30 || ^v5.36.1",
-        "llm/skills": "^1.14",
+        "llm/skills": "^1.22",
         "mockery/mockery": "^1.6.13",
         "open-telemetry/gen-otlp-protobuf": "^1.10",
         "roxblnfk/unpoly": "^1.8",
         "testo/bridge-infection": "^0.1.9",
         "testo/bridge-mockery": "^0.1.2",
-        "testo/testo": "^0.10.56"
+        "testo/testo": "^0.10.60"
     },
     "suggest": {
         "ext-brotli": "To accept HTTP request bodies with Content-Encoding: br, as sentry-python sends with brotli installed",
@@ -141,9 +141,13 @@
             "@putenv XDEBUG_MODE=coverage",
             "infection --ansi --threads=max --logger-github --show-mutations=0 --min-msi=70 --min-covered-msi=70 --skip-initial-tests --coverage=runtime/infection-coverage"
         ],
+        "infect:ci-diff": [
+            "@putenv XDEBUG_MODE=coverage",
+            "infection --ansi --threads=max --logger-github --show-mutations=0 --min-msi=70 --min-covered-msi=70 --skip-initial-tests --coverage=runtime/infection-coverage --git-diff-lines --ignore-msi-with-no-mutations"
+        ],
         "infect:ci:coverage": [
             "@putenv XDEBUG_MODE=coverage",
-            "testo run --suite=Unit --coverage --coverage-xml=runtime/infection-coverage/coverage-xml --log-junit=runtime/infection-coverage/junit.xml"
+            "testo run --suite=Unit --no-progress --coverage --coverage-xml=runtime/infection-coverage/coverage-xml --log-junit=runtime/infection-coverage/junit.xml"
         ],
         "psalm": "psalm -c tools/psalm/psalm.xml",
         "psalm:baseline": "psalm -c tools/psalm/psalm.xml --set-baseline=tools/psalm/psalm-baseline.xml",
