@@ -275,6 +275,19 @@ final class ListTracesTest
         Assert::same(self::ids($result), \array_map(self::traceId(...), $expected));
     }
 
+    public function testOpConditionTakesNoSpanWithoutAnOp(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->spans[] = new TelemetrySpan('default', self::traceId('a'), 's1', null, null, '', 'work', 'ok', 1.0, 2.0, Source::Sentry, 'api');
+        $batch->spans[] = new TelemetrySpan('default', self::traceId('b'), 's2', null, null, 'db', 'SELECT 1', 'ok', 1.0, 2.0, Source::Sentry, 'api');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(ListTraces::class)->call(['spans' => ['op' => '*']]);
+
+        Assert::same(self::ids($result), [self::traceId('b')]);
+    }
+
     #[DataSet([true, ['b', 'c']], 'arrived')]
     #[DataSet([false, ['a']], 'not yet')]
     public function testHasRoot(bool $hasRoot, array $expected): void
