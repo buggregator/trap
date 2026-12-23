@@ -146,6 +146,21 @@ final class PayloadTest
         $event->payload();
     }
 
+    public function pinnedEventKeepsThePayloadReadBeforeIt(): void
+    {
+        $mcp = $this->client(
+            FakeTransport::tool(self::EVENT + ['payload' => ['v' => 1]]),
+            FakeTransport::tool(['uuid' => 'u1', 'is_pinned' => true]),
+        );
+        $event = $mcp->event('u1');
+        $payload = $event->payload();
+
+        $pinned = $event->pin();
+
+        Assert::same($pinned->payload(), $payload);
+        Assert::same(\array_column($this->transport->toolCalls(), 'tool'), ['event_get', 'event_pin']);
+    }
+
     public function answerWithPayloadAndOmittedIsAProtocolError(): never
     {
         $mcp = $this->client(FakeTransport::tool(
