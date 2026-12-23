@@ -25,6 +25,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # --git-diff-lines diffs against the base commit of the pull request
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       - name: 🛠️ Setup PHP
         uses: shivammathur/setup-php@v2
@@ -49,7 +51,9 @@ jobs:
       - name: 🧪 Collect coverage for Infection
         run: composer infect:ci:coverage
 
+      # A pull request mutates only its added and modified lines; master mutates everything
+      # and is the only run that reports to the Stryker dashboard.
       - name: 🧬 Run Infection
-        run: composer infect:ci
+        run: composer ${{ github.event_name == 'pull_request' && 'infect:ci-diff' || 'infect:ci' }}
         env:
           STRYKER_DASHBOARD_API_KEY: ${{ github.event_name == 'push' && secrets.STRYKER_DASHBOARD_API_KEY || '' }}

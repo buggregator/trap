@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "17d7903f9d900600ef6c04ec916fb6e3",
+    "content-hash": "b01b871fd1eba090144f25b0687495d3",
     "packages": [
         {
             "name": "internal/container",
@@ -1639,22 +1639,22 @@
         },
         {
             "name": "llm/skills",
-            "version": "1.21.0",
+            "version": "1.23.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/roxblnfk/skills.git",
-                "reference": "72827e83a479ec573595b5fe374e75da7e7bd6ff"
+                "reference": "e2429fc68a38a57dd36ea932df39b72f00528ba6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/roxblnfk/skills/zipball/72827e83a479ec573595b5fe374e75da7e7bd6ff",
-                "reference": "72827e83a479ec573595b5fe374e75da7e7bd6ff",
+                "url": "https://api.github.com/repos/roxblnfk/skills/zipball/e2429fc68a38a57dd36ea932df39b72f00528ba6",
+                "reference": "e2429fc68a38a57dd36ea932df39b72f00528ba6",
                 "shasum": ""
             },
             "require": {
                 "composer-plugin-api": "^2.0",
                 "internal/path": "^1.4",
-                "php": ">=8.2"
+                "php": ">=8.1"
             },
             "require-dev": {
                 "bamarni/composer-bin-plugin": "^1.8",
@@ -1677,7 +1677,7 @@
                 "bamarni-bin": {
                     "bin-links": true,
                     "forward-command": false,
-                    "target-directory": "tools"
+                    "target-directory": "vendor-bin"
                 }
             },
             "autoload": {
@@ -1717,8 +1717,8 @@
                     "type": "boosty"
                 }
             ],
-            "time": "2026-11-21T09:04:04+00:00",
-            "published-time": "2026-11-21T09:04:19+00:00"
+            "time": "2026-11-27T21:39:34+00:00",
+            "published-time": "2026-11-27T21:39:47+00:00"
         },
         {
             "name": "mockery/mockery",
@@ -3070,16 +3070,16 @@
         },
         {
             "name": "testo/testo",
-            "version": "0.10.60",
+            "version": "0.10.61",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-testo/testo.git",
-                "reference": "dc77d2fe0957af75629399a48e1623695d4a389d"
+                "reference": "3c5aad4f52b2178eddb857410235bcd84bffc989"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-testo/testo/zipball/dc77d2fe0957af75629399a48e1623695d4a389d",
-                "reference": "dc77d2fe0957af75629399a48e1623695d4a389d",
+                "url": "https://api.github.com/repos/php-testo/testo/zipball/3c5aad4f52b2178eddb857410235bcd84bffc989",
+                "reference": "3c5aad4f52b2178eddb857410235bcd84bffc989",
                 "shasum": ""
             },
             "require": {
@@ -3174,8 +3174,8 @@
                     "type": "boosty"
                 }
             ],
-            "time": "2026-11-19T10:13:43+00:00",
-            "published-time": "2026-11-19T10:14:04+00:00"
+            "time": "2026-11-23T07:01:01+00:00",
+            "published-time": "2026-11-23T07:01:17+00:00"
         }
     ],
     "aliases": [],
