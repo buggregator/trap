@@ -27,6 +27,9 @@ final class Transaction
      * @param string|null $spanId The ID it has as a span: its children name it as their parent.
      * @param 'sentry'|'otel'|string $source
      * @param string|null $profileUuid The `uuid` of the profiler event of the transaction.
+     * @param bool $isError Failed, as the server judges a span.
+     * @param string|null $parentSpanId Not null when the root continues a remote call.
+     * @param array<array-key, mixed>|null $attributes Null when it has none.
      */
     public function __construct(
         public readonly string $id,
@@ -41,6 +44,9 @@ final class Transaction
         public readonly string $source,
         public readonly ?string $serviceName,
         public readonly ?string $profileUuid,
+        public readonly bool $isError,
+        public readonly ?string $parentSpanId,
+        public readonly ?array $attributes,
     ) {}
 
     /**
@@ -69,6 +75,9 @@ final class Transaction
             Data::string($data, 'source', $where),
             Data::optionalString($data, 'service_name', $where),
             Data::optionalString($data, 'profile_uuid', $where),
+            Data::bool($data, 'is_error', $where),
+            Data::optionalString($data, 'parent_span_id', $where),
+            Data::optionalArray($data, 'attributes', $where),
         );
     }
 }

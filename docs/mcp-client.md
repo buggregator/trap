@@ -347,15 +347,16 @@ $tree->errors();                                 // the failed spans, the root f
 
 - The lookups return `Span`s and look at the root transaction too, first, as a `Span`: the span of the root's ID
   when the trace has one, else a span built from `transaction`, with `isTransaction`, the root's name as its
-  `description`, `startOffsetMs` 0 (`null` when the root's start is unknown), `isError` by its status, and no
-  parent, attributes or peer. That built span is not in `spans`, which stays as Trap sent it.
+  `description`, `startOffsetMs` 0 (`null` when the root's start is unknown), the transaction's `parentSpanId`,
+  `isError` and `attributes`, and no peer. That built span is not in `spans`, which stays as Trap sent it.
 - `find()` and `findAll()` match the whole value in any case, `*` standing for any characters, as the `spans`
   filter does.
 - A `Span` has `spanId`, `parentSpanId`, `op`, `description`, `status` (as sent), `startOffsetMs`, `durationMs`,
   `isError`, `source`, `serviceName`, `attributes`, `isTransaction`, `transactionId`, `peerType`, `peerAddress`. A
   transaction of another service, where a request entered it, is a span with `isTransaction`.
 - A `Transaction` has `id`, `transactionName`, `op`, `status`, `timestamp`, `endTimestamp`, `durationMs`,
-  `sources`, `spanId`, `source`, `serviceName`, `profileUuid`.
+  `sources`, `spanId`, `source`, `serviceName`, `profileUuid`, `isError`, `parentSpanId` (not `null` when the root
+  continues a remote call) and `attributes`.
 - `summary` holds the `status` and the counts of the row; `nPlusOne` the groups of repeated queries (`query`,
   `count`, `totalMs`, `origin`, `spanIds`); `relatedErrors` the Sentry errors (`uuid`, `spanId`, `exceptionType`,
   `exceptionValue`, `frame` with `file`, `line`, `function`), the newest first.

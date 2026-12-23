@@ -41,6 +41,7 @@ final class TraceTreeTest
             ['tx1', 'POST /checkout', 'http.server', 'ok', 1765102242.0, 1765102242.5],
         );
         Assert::same([$root->durationMs, $root->sources, $root->spanId, $root->source, $root->serviceName, $root->profileUuid], [500.0, ['sentry'], 'root', 'sentry', 'shop', null]);
+        Assert::same([$root->isError, $root->parentSpanId, $root->attributes], [false, null, ['http.request.method' => 'POST']]);
         Assert::same(
             [$tree->summary->status, $tree->summary->spanCount, $tree->summary->errorCount, $tree->summary->failedSpans, $tree->summary->exceptions, $tree->summary->errorLogs],
             ['error', 4, 2, 1, 1, 0],
@@ -77,17 +78,19 @@ final class TraceTreeTest
     {
         $data = self::data();
         $data['transaction']['status'] = 'unknown_error';
+        $data['transaction']['is_error'] = true;
+        $data['transaction']['parent_span_id'] = 'remote';
 
         $root = TraceTree::fromArray($data)->find(op: 'http.server');
 
         Assert::instanceOf($root, Span::class);
         Assert::same(
             [$root->spanId, $root->parentSpanId, $root->op, $root->description, $root->status, $root->startOffsetMs, $root->durationMs, $root->isError],
-            ['root', null, 'http.server', 'POST /checkout', 'unknown_error', 0.0, 500.0, true],
+            ['root', 'remote', 'http.server', 'POST /checkout', 'unknown_error', 0.0, 500.0, true],
         );
         Assert::same(
             [$root->source, $root->serviceName, $root->attributes, $root->isTransaction, $root->transactionId, $root->peerType, $root->peerAddress],
-            ['sentry', 'shop', null, true, 'tx1', null, null],
+            ['sentry', 'shop', ['http.request.method' => 'POST'], true, 'tx1', null, null],
         );
     }
 
@@ -156,14 +159,14 @@ final class TraceTreeTest
     public function errorsAreTheFailedSpansAndAFailedRoot(): void
     {
         $data = self::data();
-        $data['transaction']['status'] = 'internal_error';
+        $data['transaction']['is_error'] = true;
 
         $tree = TraceTree::fromArray($data);
 
         Assert::same(\array_map(static fn(Span $s): string => $s->spanId, $tree->errors()), ['root', 's1']);
-        Assert::count(TraceTree::fromArray(self::data())->errors(), 1);
-        // The server takes the status as sent: in another case it is no failure
-        $data['transaction']['status'] = 'INTERNAL_ERROR';
+        // The server judges the root: a status the client might read as a failure is not one unless it says so
+        $data['transaction']['is_error'] = false;
+        $data['transaction']['status'] = 'internal_error';
         Assert::count(TraceTree::fromArray($data)->errors(), 1);
     }
 
@@ -272,6 +275,9 @@ final class TraceTreeTest
                 'source' => 'sentry',
                 'service_name' => 'shop',
                 'profile_uuid' => null,
+                'is_error' => false,
+                'parent_span_id' => null,
+                'attributes' => ['http.request.method' => 'POST'],
             ],
             'summary' => ['status' => 'error', 'span_count' => 4, 'error_count' => 2, 'failed_spans' => 1, 'exceptions' => 1, 'error_logs' => 0],
             'spans' => [
