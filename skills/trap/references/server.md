@@ -62,9 +62,9 @@ Every port takes every protocol; the defaults are the ports the clients send to 
   integrations. Add `--xdebug=19003` to step through code beside the user's IDE on `9003`.
 - A port another process holds: Trap prints `Can't listen on port <port>: <reason>. Retrying every second.` once,
   keeps retrying it and works on the others. On macOS that holder may be the Trap stopped less than a minute ago:
-  its closed connections hold the port until then. `4318` is often held by an OpenTelemetry Collector or Jaeger: leave it
-  out with `TRAP_TCP_PORTS=1025,8000,9912,9913`. On Windows Trap may bind `127.0.0.1:4318` while that process holds
-  `0.0.0.0:4318`, and then takes the local traffic meant for it.
+  its closed connections hold the port until then. `4318` is often held by an OpenTelemetry Collector or Jaeger:
+  leave it out with `TRAP_TCP_PORTS=1025,8000,9912,9913`. On Windows Trap may bind `127.0.0.1:4318` while that
+  process holds `0.0.0.0:4318`, and then takes the local traffic meant for it.
 - The ports held but MCP not answering: a Trap or Buggregator Server of the user runs without `--mcp`. Ask the user
   to restart it with `--mcp`, or run yours on other ports and point the application there.
 

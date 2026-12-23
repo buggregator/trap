@@ -164,6 +164,10 @@ final class TrapServerTest
             $GLOBALS['_composer_autoload_path'] = "{$project}/vendor/autoload.php";
             Assert::same($script->invoke(null, $package), "{$binDir}/trap");
 
+            // Neither path resolves: no proof the proxy runs this copy
+            $GLOBALS['_composer_autoload_path'] = "{$project}/elsewhere/autoload.php";
+            Assert::same($script->invoke(null, "{$project}/missing"), "{$project}/missing/bin/trap");
+
             unset($GLOBALS['_composer_autoload_path']);
             Assert::same($script->invoke(null, $package), "{$package}/bin/trap");
         } finally {

@@ -213,8 +213,8 @@ final class TrapServer
     }
 
     /**
-     * Whether Trap runs; in a process forked from the one that started it, whether the process lives, or without
-     * ext-posix, whether its MCP server answers.
+     * Whether Trap runs; in a process forked from the one that started it, whether the process lives and its MCP
+     * server answers.
      */
     public function isRunning(): bool
     {
@@ -225,9 +225,10 @@ final class TrapServer
             return \proc_get_status($this->process)['running'];
         }
 
-        // Only the parent can wait for the process: the status would say it ended
-        if (\function_exists('posix_kill')) {
-            return \posix_kill($this->pid, 0);
+        // Only the parent can wait for the process: the status would say it ended. A Trap that ended stays a zombie
+        // until the parent waits for it, and a signal to it still passes, so its server has to answer as well
+        if (\function_exists('posix_kill') && !\posix_kill($this->pid, 0)) {
+            return false;
         }
         try {
             return $this->client->isReady();
@@ -405,10 +406,11 @@ final class TrapServer
         $binDir = $GLOBALS['_composer_bin_dir'] ?? null;
         /** @var mixed $autoload Set by the Composer proxies, as `vendor/autoload.php` */
         $autoload = $GLOBALS['_composer_autoload_path'] ?? null;
-        if (\is_string($binDir) && \is_file("{$binDir}/trap")) {
+        $real = \realpath($package);
+        if (\is_string($real) && \is_string($binDir) && \is_file("{$binDir}/trap")) {
             // The bin directory may be set apart from the vendor one, as `config.bin-dir`
             $vendor = \is_string($autoload) ? \dirname($autoload) : "{$binDir}/..";
-            if (\realpath("{$vendor}/buggregator/trap") === \realpath($package)) {
+            if (\realpath("{$vendor}/buggregator/trap") === $real) {
                 return "{$binDir}/trap";
             }
         }
