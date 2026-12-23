@@ -198,7 +198,9 @@ final class Event
     }
 
     /**
-     * The UUID the server answers with can differ from this one for an event updated in place.
+     * The UUID the server answers with is the one the event is stored under: it differs from this one only for an
+     * event reached by the UUID of a version it replaced. Either way it is the same event, so a payload read already
+     * goes with it.
      *
      * @throws McpException
      */
@@ -220,11 +222,8 @@ final class Event
             $this->text,
             $this->client,
         );
-        // Another UUID is a newer event, with a payload of its own
-        if ($event->uuid === $this->uuid) {
-            $event->payload = $this->payload;
-            $event->payloadAnswer = $this->payloadAnswer;
-        }
+        $event->payload = $this->payload;
+        $event->payloadAnswer = $this->payloadAnswer;
 
         return $event;
     }

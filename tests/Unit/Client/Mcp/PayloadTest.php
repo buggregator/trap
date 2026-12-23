@@ -99,25 +99,20 @@ final class PayloadTest
         ]);
     }
 
-    public function pinnedEventKeepsThePayloadOfItsUuidOnly(): void
+    public function pinnedEventKeepsItsPayloadUnderTheUuidItIsStoredUnder(): void
     {
         $mcp = $this->client(
             FakeTransport::tool(self::EVENT + ['payload' => ['v' => 1]]),
-            FakeTransport::tool(['uuid' => 'u1', 'is_pinned' => true]),
-            FakeTransport::tool(['uuid' => 'u2', 'is_pinned' => false]),
-            FakeTransport::tool(['uuid' => 'u2'] + self::EVENT + ['payload' => ['v' => 2]]),
+            FakeTransport::tool(['uuid' => 'u0', 'is_pinned' => true]),
+            FakeTransport::tool(['uuid' => 'u0', 'is_pinned' => false]),
         );
         $event = $mcp->event('u1');
 
         $pinned = $event->pin();
-        $samePayload = $pinned->payload();
-        $newer = $pinned->unpin()->payload();
+        $unpinned = $pinned->unpin();
 
-        Assert::same($samePayload->data, ['v' => 1]);
-        Assert::same($newer->data, ['v' => 2]);
-        Assert::same(\array_slice($this->transport->toolCalls(), 3), [
-            ['tool' => 'event_get', 'uuid' => 'u2', 'format' => 'payload'],
-        ]);
+        Assert::same([$pinned->uuid, $pinned->payload()->data, $unpinned->payload()->data], ['u0', ['v' => 1], ['v' => 1]]);
+        Assert::same(\array_column($this->transport->toolCalls(), 'tool'), ['event_get', 'event_pin', 'event_pin']);
     }
 
     public function payloadTooLargeIsOmitted(): void
@@ -144,6 +139,18 @@ final class PayloadTest
     public function answerWithoutPayloadOrOmittedIsAProtocolError(): never
     {
         $mcp = $this->client(FakeTransport::tool(self::EVENT));
+        $event = $mcp->event('u1');
+
+        Expect::exception(ProtocolError::class)->withMessageContaining('`payload` and `payload_omitted`');
+
+        $event->payload();
+    }
+
+    public function answerWithPayloadAndOmittedIsAProtocolError(): never
+    {
+        $mcp = $this->client(FakeTransport::tool(
+            self::EVENT + ['payload' => [], 'payload_omitted' => ['reason' => 'too_large', 'size' => 2, 'limit' => 1]],
+        ));
         $event = $mcp->event('u1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`payload` and `payload_omitted`');

@@ -224,8 +224,9 @@ $event->unpin();
 $event->delete();
 ```
 
-- `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered, the UUID changed for an
-  event updated in place; the other fields stay as they were read. The object they are called on keeps its old
+- `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered: the UUID the event is
+  stored under, another one only for an event reached by the UUID of a version it replaced; the other fields, and a
+  payload read already, stay as they were read. The object they are called on keeps its old
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$mcp->event($uuid)` reads one event by its UUID and throws `NotFound`; `$mcp->findEvent($uuid)` returns `null`
