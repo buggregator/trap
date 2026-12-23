@@ -181,6 +181,40 @@ final class TrapServerTest
         }
     }
 
+    /**
+     * @param list<string> $expected
+     */
+    #[DataSet(['cli', '/app/trap', '', '', [\PHP_BINARY, '/app/trap/bin/trap']], 'the package of a project')]
+    #[DataSet(['cli', 'phar:///opt/trap.phar', '/opt/trap.phar', 'phar:///opt/trap.phar', [\PHP_BINARY, '/opt/trap.phar']], "Trap's phar")]
+    #[DataSet(['micro', 'phar:///opt/trap', '/opt/trap', 'phar:///opt/trap', ['/opt/trap']], "Trap's micro binary")]
+    #[DataSet(['micro', '/app/trap', '/opt/tool', 'phar:///opt/tool', ['php', '/app/trap/bin/trap']], 'the package beside a micro binary')]
+    public function runsTrapAsItIsInstalled(
+        string $sapi,
+        string $package,
+        string $pharFile,
+        string $pharRoot,
+        array $expected,
+    ): void {
+        $saved = [$GLOBALS['_composer_bin_dir'] ?? null];
+        unset($GLOBALS['_composer_bin_dir']);
+        try {
+            $command = (new \ReflectionMethod(TrapServer::class, 'command'))
+                ->invoke(null, $sapi, $package, $pharFile, $pharRoot);
+        } finally {
+            $saved[0] === null or $GLOBALS['_composer_bin_dir'] = $saved[0];
+        }
+
+        Assert::same($command, $expected);
+    }
+
+    public function refusesTheScriptOfAnotherToolsPhar(): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('pass the command that runs Trap');
+
+        (new \ReflectionMethod(TrapServer::class, 'script'))
+            ->invoke(null, 'phar:///opt/tool.phar/vendor/buggregator/trap', '/opt/tool.phar', 'phar:///opt/tool.phar');
+    }
+
     public function refusesACopy(): never
     {
         $trap = (new \ReflectionClass(TrapServer::class))->newInstanceWithoutConstructor();

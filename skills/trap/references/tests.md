@@ -135,12 +135,13 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   `::1`); it passes on Windows for a process on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`, and
   Trap then takes its local traffic; on Linux for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
   (no such interface, an unknown name) or a port the OS refuses outside Windows (below 1024 without root) fails as
-  `Unable to bind <host>:<port>: <reason>.`. A port taken after that check fails as soon as Trap prints
-  `Can't listen on port`. On macOS a fixed `port` stays taken for up to a minute after its Trap stopped; the default
-  free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address
+  `Unable to bind <host>:<port>: <reason>.`. A port taken after that check, as Trap prints `Can't listen on port`,
+  fails at once for a fixed `port`; a picked free port lost so or before is replaced, three ports in all. On macOS
+  a fixed `port` stays taken for up to a minute after its Trap stopped; the default free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address
   without brackets, for an application on this machine; one in a container needs the host as the container sees it,
   as `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in
-  a child the suite forked; a `TrapServer` can't be cloned.
+  a child the suite forked, and `isRunning()` there checks the process (or the MCP server without ext-posix); a
+  `TrapServer` can't be cloned. Inside the phar of another tool it needs `command`.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
   when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
   `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.

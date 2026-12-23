@@ -178,23 +178,29 @@ final class TrapServerTest
     }
 
     /**
-     * A child the suite forked runs the destructor too: the Trap and the output are the parent's.
+     * A child the suite forked runs the destructor too: the Trap and the output are the parent's. The child can't wait
+     * for Trap, so it tells that Trap runs by other means.
      */
     public function aForkedProcessLeavesTrapRunning(): void
     {
         \function_exists('pcntl_fork') && \function_exists('posix_kill')
             or throw new SkipTest('Needs the pcntl and posix extensions.');
         $this->trap = $trap = TrapServer::start();
+        $seen = (string) \tempnam(\sys_get_temp_dir(), 'trap-fork-');
 
         $child = \pcntl_fork();
         $child >= 0 or throw new \RuntimeException('Unable to fork.');
         if ($child === 0) {
+            \file_put_contents($seen, $trap->isRunning() ? 'running' : 'stopped');
             $trap->stop();
             // Ends the child before the test runner's own shutdown runs in it
             \posix_kill(\getmypid(), \SIGKILL);
         }
         \pcntl_waitpid($child, $status);
 
+        $childSaw = \file_get_contents($seen);
+        \unlink($seen);
+        Assert::same($childSaw, 'running');
         Assert::true($trap->isRunning());
         Assert::true($trap->client()->isReady());
         Assert::string($trap->output())->contains("Server started on 127.0.0.1:{$trap->port}");

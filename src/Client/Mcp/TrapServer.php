@@ -102,8 +102,9 @@ final class TrapServer
      *        arguments above are refused here.
      * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY`, or `php` when
      *        this is no CLI run, as under phpdbg, with the `trap` of the Composer bin directory of the running tool,
-     *        else the one of this package. Trap's output has to reach the output file: it tells that Trap took the
-     *        port. Outside Windows only the started process gets the stop signal, so a wrapper script hands it on,
+     *        else the one of this package, or Trap's own phar; Trap's micro binary alone. Required when this package
+     *        is inside the phar of another tool. Trap's output has to reach the output file: it tells that Trap
+     *        took the port. Outside Windows only the started process gets the stop signal, so a wrapper script hands it on,
      *        as with `exec`.
      * @param string|null $outputFile Where Trap's output goes; kept after {@see stop()}. By default a
      *        temporary file, removed then.
@@ -171,7 +172,7 @@ final class TrapServer
             "The timeout must be a number of seconds above 0, got {$timeout}.",
         );
 
-        $command ??= [self::php(), self::script()];
+        $command ??= self::command();
         /** @var list<non-empty-string> $senders */
         for ($attempt = 1; ; ++$attempt) {
             try {
@@ -211,9 +212,28 @@ final class TrapServer
         return $this->output ?? $this->readOutput($this->outputFile);
     }
 
+    /**
+     * Whether Trap runs; in a process forked from the one that started it, whether the process lives, or without
+     * ext-posix, whether its MCP server answers.
+     */
     public function isRunning(): bool
     {
-        return $this->process !== null && \proc_get_status($this->process)['running'];
+        if ($this->process === null) {
+            return false;
+        }
+        if (\getmypid() === $this->owner) {
+            return \proc_get_status($this->process)['running'];
+        }
+
+        // Only the parent can wait for the process: the status would say it ended
+        if (\function_exists('posix_kill')) {
+            return \posix_kill($this->pid, 0);
+        }
+        try {
+            return $this->client->isReady();
+        } catch (McpException) {
+            return false;
+        }
     }
 
     /**
@@ -353,11 +373,32 @@ final class TrapServer
     }
 
     /**
+     * What runs Trap by default: PHP with the script, or Trap's own micro binary alone, as it holds PHP.
+     *
+     * @param string|null $pharFile The running phar, `Phar::running(false)`; for tests.
+     * @param string|null $pharRoot Its root, `Phar::running(true)`.
+     *
+     * @return non-empty-list<string>
+     */
+    private static function command(
+        string $sapi = \PHP_SAPI,
+        ?string $package = null,
+        ?string $pharFile = null,
+        ?string $pharRoot = null,
+    ): array {
+        $script = self::script($package, $pharFile, $pharRoot);
+
+        return $sapi === 'micro' && $script === ($pharFile ?? self::phar(false)) ? [$script] : [self::php($sapi), $script];
+    }
+
+    /**
      * The `trap` proxy Composer put next to the running tool, as `vendor/bin/testo`, sets the autoloader of the
      * project; the package's own script finds it by its place, which fails for a package symlinked from a path
      * repository. The proxy counts only when it runs this copy of the package, not a global tool's Trap.
+     *
+     * @throws \InvalidArgumentException This package is inside the phar of another tool, which runs no other script.
      */
-    private static function script(?string $package = null): string
+    private static function script(?string $package = null, ?string $pharFile = null, ?string $pharRoot = null): string
     {
         $package ??= \dirname(__DIR__, 3);
         /** @var mixed $binDir Set by the Composer proxies */
@@ -372,8 +413,21 @@ final class TrapServer
             }
         }
 
-        $phar = \class_exists(\Phar::class) ? \Phar::running(false) : '';
-        return $phar !== '' ? $phar : $package . '/bin/trap';
+        // Trap's own phar has the package at its root; another tool's phar would run itself with Trap's options
+        $pharRoot ??= self::phar(true);
+        if ($pharRoot !== '' && $package === $pharRoot) {
+            return $pharFile ?? self::phar(false);
+        }
+        \str_starts_with($package, 'phar://') and throw new \InvalidArgumentException(
+            'Trap is inside the phar of another tool, which can run no script of it: pass the command that runs Trap.',
+        );
+
+        return $package . '/bin/trap';
+    }
+
+    private static function phar(bool $returnPhar): string
+    {
+        return \class_exists(\Phar::class) ? \Phar::running($returnPhar) : '';
     }
 
     /**

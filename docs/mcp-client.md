@@ -109,8 +109,9 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 | `$timeout`      | `5.0` seconds               | The timeout of the client                                                                     |
 
 - `trap` is the one of the Composer bin directory of the running tool, as `vendor/bin/trap` next to
-  `vendor/bin/testo`, else the `bin/trap` of the package. A PHP that is no CLI, as phpdbg, runs it as `php` of
-  `PATH` instead of `PHP_BINARY`.
+  `vendor/bin/testo`, else the `bin/trap` of the package, or Trap's own phar. A PHP that is no CLI, as phpdbg, runs
+  it as `php` of `PATH` instead of `PHP_BINARY`; Trap's micro binary runs by itself. A package inside the phar of
+  another tool has no script to run: `start()` asks for `$command`.
 - The client connects to `127.0.0.1` when `$host` is `0.0.0.0` or `localhost`, and to `::1` when it is `::`. Trap
   listens on IPv4 for a name, and a client that tried `::1` first would wait for it to fail. `$trap->host` is that
   address without brackets, for an application on this machine; for `::` `127.0.0.1` reaches Trap as well. An
@@ -136,14 +137,16 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   binds no port, as an address of no interface or an unknown name, or a port the OS refuses outside Windows (as one
   below 1024 without root on Linux and macOS), fails as `Unable to bind <host>:<port>: <reason>.`, or
   `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
-  takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>` for fails at once.
+  takes it, it replaces, twice at most, as it does when Trap prints `Can't listen on port <port>: <reason>`; a fixed
+  `` taken so fails at once.
 - On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
   `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time, or in a child
   process the suite forked. A suite that dies of a fatal error stops it too. `output()` gives what Trap printed,
-  without color codes; `isRunning()` tells whether it still runs. One object owns the process: it can't be cloned.
+  without color codes; `isRunning()` tells whether it still runs, in a forked child by whether the process lives,
+  or without ext-posix, by whether its MCP server answers. One object owns the process: it can't be cloned.
 - A suite killed outright, as by `SIGKILL`, the stop button of an IDE or a cancelled CI job, runs no code of its
   own, so its Trap keeps running and holds the port. Find it by the port, with `lsof -i :<port>` or
   `netstat -ano | findstr :<port>` on Windows, and end it. Trap also inherits what the suite had open when it
