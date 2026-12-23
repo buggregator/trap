@@ -185,6 +185,16 @@ final class PayloadTest
         $event->payload();
     }
 
+    public function assetWithEmptyUriIsAProtocolError(): never
+    {
+        $mcp = $this->client(FakeTransport::tool(self::EVENT + ['payload' => [], 'assets' => [['uri' => ''] + self::ASSET]]));
+        $event = $mcp->event('u1');
+
+        Expect::exception(ProtocolError::class)->withMessageContaining('empty `uri`');
+
+        $event->payload();
+    }
+
     public function payloadOfEventGoneIsNotFound(): never
     {
         $mcp = $this->client(

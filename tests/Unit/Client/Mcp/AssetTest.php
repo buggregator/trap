@@ -103,14 +103,15 @@ final class AssetTest
         }
     }
 
-    #[DataSet([null], 'no data')]
-    #[DataSet([['size' => 40]], 'no limit')]
-    #[DataSet([['size' => '40', 'limit' => '32']], 'sizes as strings')]
-    public function internalErrorWithoutSizesIsAProtocolError(mixed $data): never
+    #[DataSet([-32603, null], 'no data')]
+    #[DataSet([-32603, ['size' => 40]], 'no limit')]
+    #[DataSet([-32603, ['size' => '40', 'limit' => '32']], 'sizes as strings')]
+    #[DataSet([-32000, ['size' => 40, 'limit' => 32]], 'sizes with another code')]
+    public function errorWithoutSizesOfTooLargeIsAProtocolError(int $code, mixed $data): never
     {
-        $asset = $this->asset(FakeTransport::rpcError(-32603, 'Boom.', $data));
+        $asset = $this->asset(FakeTransport::rpcError($code, 'Boom.', $data));
 
-        Expect::exception(ProtocolError::class)->withMessageContaining('JSON-RPC error -32603: Boom.');
+        Expect::exception(ProtocolError::class)->withMessageContaining("JSON-RPC error {$code}: Boom.");
 
         $asset->read();
     }
