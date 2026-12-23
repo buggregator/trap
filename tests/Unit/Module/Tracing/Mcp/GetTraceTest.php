@@ -347,6 +347,18 @@ final class GetTraceTest
         Assert::same($root['attributes']['http.response.status_code'] ?? null, 200);
     }
 
+    public function testRootWithoutAnOpHasNullOp(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', null, 'GET /', '', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::null($result['transaction']['op']);
+    }
+
     public function testOtherTransactionsAreSpansOfTheirServices(): void
     {
         $trap = new Trap();

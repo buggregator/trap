@@ -296,7 +296,7 @@ final class GetTrace implements RenamedTool
             'transaction' => $root === null ? null : [
                 'id' => $root->id,
                 'transaction_name' => $root->name,
-                'op' => $root->op,
+                'op' => $root->op === '' ? null : $root->op,
                 'status' => $root->status,
                 'is_error' => $root->isError(),
                 'timestamp' => Time::output($root->start),
