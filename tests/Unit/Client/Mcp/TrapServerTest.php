@@ -50,8 +50,10 @@ final class TrapServerTest
      */
     public function runsTheTrapOfTheBinDirectoryThatRunsThisPackage(): void
     {
-        $package = \dirname(__DIR__, 4);
-        $binDir = Info::TRAP_ROOT . '/runtime/tests/trap-server-bin';
+        $project = Info::TRAP_ROOT . '/runtime/tests/trap-server-project';
+        $package = "{$project}/vendor/buggregator/trap";
+        $binDir = "{$project}/tools";
+        \is_dir($package) or \mkdir($package, 0777, true);
         \is_dir($binDir) or \mkdir($binDir, 0777, true);
         \touch("{$binDir}/trap");
         $saved = [$GLOBALS['_composer_bin_dir'] ?? null, $GLOBALS['_composer_autoload_path'] ?? null];
@@ -59,12 +61,11 @@ final class TrapServerTest
 
         try {
             $GLOBALS['_composer_bin_dir'] = $binDir;
-            // As if this package were installed in `vendor/buggregator/trap` of that autoloader
-            $GLOBALS['_composer_autoload_path'] = \dirname($package, 2) . '/autoload.php';
-            Assert::same($script->invoke(null), "{$binDir}/trap");
+            $GLOBALS['_composer_autoload_path'] = "{$project}/vendor/autoload.php";
+            Assert::same($script->invoke(null, $package), "{$binDir}/trap");
 
             unset($GLOBALS['_composer_autoload_path']);
-            Assert::same($script->invoke(null), $package . '/bin/trap');
+            Assert::same($script->invoke(null, $package), "{$package}/bin/trap");
         } finally {
             foreach (['_composer_bin_dir', '_composer_autoload_path'] as $i => $name) {
                 if ($saved[$i] === null) {
@@ -74,7 +75,9 @@ final class TrapServerTest
                 }
             }
             \unlink("{$binDir}/trap");
-            \rmdir($binDir);
+            foreach ([$binDir, $package, \dirname($package), "{$project}/vendor", $project] as $dir) {
+                \rmdir($dir);
+            }
         }
     }
 

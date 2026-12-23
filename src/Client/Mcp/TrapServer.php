@@ -302,9 +302,9 @@ final class TrapServer
      * project; the package's own script finds it by its place, which fails for a package symlinked from a path
      * repository. The proxy counts only when it runs this copy of the package, not a global tool's Trap.
      */
-    private static function script(): string
+    private static function script(?string $package = null): string
     {
-        $package = \dirname(__DIR__, 3);
+        $package ??= \dirname(__DIR__, 3);
         /** @var mixed $binDir Set by the Composer proxies */
         $binDir = $GLOBALS['_composer_bin_dir'] ?? null;
         /** @var mixed $autoload Set by the Composer proxies, as `vendor/autoload.php` */
