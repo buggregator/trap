@@ -98,7 +98,7 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 | `$port`         | a free one                  | The port to listen on                                                                         |
 | `$host`         | `127.0.0.1`                 | The host the port listens on; `0.0.0.0` lets containers reach it, the client stays local      |
 | `$token`        | none                        | The token the MCP server asks for; `TRAP_MCP_TOKEN` of the environment is not used            |
-| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came in the output                   |
+| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came in the output; not `ui`         |
 | `$ui`           | `false`                     | Turns on the [web UI](web-ui.md) on the same port                                             |
 | `$options`      | none                        | More options of [`trap run`](cli.md#run), as `['--xdebug=9013']`                              |
 | `$env`          | none                        | Variables to add to the inherited environment; `null` removes one                             |
@@ -116,18 +116,22 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   at the host of `$trap->url`; for `::` `127.0.0.1` reaches Trap as well.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
-  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; and `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`,
-  `--silent` in `$options`, `-p` and `-q` in a group of short options too, as `-vq`. It sets `XDEBUG_MODE=off`
-  unless `$env` names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
-  [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
+  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; inherited ones are dropped, the UI ones too when `$ui` is
+  off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`, `--silent` in `$options`, `-p` and `-q` in a
+  group of short options too, as `-vq`, and the `ui` sender in `$senders`. It sets `XDEBUG_MODE=off` unless `$env`
+  names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
+  [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and
+  `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
-  a port another process listens on or holds bound fails at once, with the reason and no output; for `0.0.0.0` it
-  binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the exception for a process that
-  listens on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind of `127.0.0.1` passes beside
-  it, and the Trap started then takes the local traffic of that process. A free port it picks and loses to another
-  process before Trap takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>`
-  for fails at once.
+  a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
+  output; on Linux a socket that sets `SO_REUSEADDR` and does not listen passes. For `0.0.0.0` it binds
+  `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the exception for a process that listens
+  on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind of `127.0.0.1` passes beside it, and
+  the Trap started then takes the local traffic of that process. A host that binds no port, as an address of no
+  interface or an unknown name, fails as `Unable to bind <host>:<port>: <reason>.`, or
+  `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
+  takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>` for fails at once.
 - On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
   `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
@@ -538,7 +542,7 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
 | `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
 | `WaitTimeout`          | `waitFor()` ran out of time                                                                  |
-| `StartFailed`          | `TrapServer::start()` found the port taken (empty `output`), or its Trap failed: `output`    |
+| `StartFailed`          | `TrapServer::start()` could not bind the port (empty `output`), or its Trap failed: `output` |
 
 A mistake in the calling code, as an empty filter, is an `InvalidArgumentException` or a `LogicException`.
 

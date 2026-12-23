@@ -58,6 +58,62 @@ final class TrapServerTest
         Assert::same($cannot, $expected);
     }
 
+    public function turnsXdebugOffUnlessTheVariablesNameIt(): void
+    {
+        Assert::same(self::environment([], [])['XDEBUG_MODE'], 'off');
+        Assert::same(self::environment([], ['XDEBUG_MODE' => 'debug'])['XDEBUG_MODE'], 'debug');
+        Assert::false(\array_key_exists('XDEBUG_MODE', self::environment([], ['XDEBUG_MODE' => null])));
+
+        $env = self::environment([], ['xdebug_mode' => 'coverage']);
+        Assert::same($env['xdebug_mode'], 'coverage');
+        // Windows names variables in any case
+        Assert::same($env['XDEBUG_MODE'] ?? null, \PHP_OS_FAMILY === 'Windows' ? null : 'off');
+    }
+
+    public function removesAnInheritedVariableNamedNull(): void
+    {
+        self::withVariables(['TRAP_SERVER_TEST_INHERITED' => 'inherited'], static function (): void {
+            Assert::false(\array_key_exists(
+                'TRAP_SERVER_TEST_INHERITED',
+                self::environment([], ['TRAP_SERVER_TEST_INHERITED' => null]),
+            ));
+
+            $env = self::environment([], ['trap_server_test_inherited' => null]);
+            Assert::same(
+                $env['TRAP_SERVER_TEST_INHERITED'] ?? null,
+                \PHP_OS_FAMILY === 'Windows' ? null : 'inherited',
+            );
+        });
+    }
+
+    public function replacesAnInheritedVariableOfAnotherCaseOnWindows(): void
+    {
+        self::withVariables(['TRAP_SERVER_TEST_INHERITED' => 'inherited'], static function (): void {
+            $env = self::environment([], ['trap_server_test_inherited' => 'set']);
+
+            Assert::same($env['trap_server_test_inherited'], 'set');
+            Assert::same(
+                $env['TRAP_SERVER_TEST_INHERITED'] ?? null,
+                \PHP_OS_FAMILY === 'Windows' ? null : 'inherited',
+            );
+        });
+    }
+
+    /**
+     * Trap prefers them to its options: an inherited `TRAP_UI_PORT` would move the UI of a Trap without one.
+     */
+    public function dropsTheInheritedVariablesOfItsOwnArguments(): void
+    {
+        $inherited = ['TRAP_TCP_PORTS' => '9912', 'TRAP_UI_PORT' => '8000', 'TRAP_UI_HOST' => '0.0.0.0'];
+        self::withVariables($inherited, static function (): void {
+            $env = self::environment(['TRAP_TCP_PORTS' => '1025'], []);
+
+            Assert::same($env['TRAP_TCP_PORTS'], '1025');
+            Assert::false(\array_key_exists('TRAP_UI_PORT', $env));
+            Assert::false(\array_key_exists('TRAP_UI_HOST', $env));
+        });
+    }
+
     /**
      * The vendor directory comes from the autoloader's path, so a bin directory set apart from it still counts.
      */
@@ -111,6 +167,8 @@ final class TrapServerTest
     #[DataSet([['options' => ['-vq']], '`-vq` would hide the line'], 'quiet option after another short one')]
     #[DataSet([['options' => ['-qv']], '`-qv` would hide the line'], 'quiet option before another short one')]
     #[DataSet([['options' => ['-vp1025']], '`-vp1025` is set from the arguments'], 'port option after another short one')]
+    #[DataSet([['senders' => ['console', 'ui']], 'The `ui` sender is set from the arguments of start(): pass `ui: true`.'], 'ui sender')]
+    #[DataSet([['senders' => ['UI']], 'The `ui` sender is set from the arguments'], 'ui sender in upper case')]
     #[DataSet([['command' => []], 'The command must not be empty.'], 'empty command')]
     #[DataSet([['startTimeout' => 0.0], 'The start timeout must be a number of seconds above 0, got 0.'], 'zero start timeout')]
     #[DataSet([['startTimeout' => \INF], 'The start timeout must be a number of seconds above 0, got INF.'], 'infinite start timeout')]
@@ -125,5 +183,39 @@ final class TrapServerTest
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining($message);
 
         TrapServer::start(...$arguments);
+    }
+
+    /**
+     * @param array<non-empty-string, string> $own
+     * @param array<non-empty-string, string|null> $env
+     *
+     * @return array<string, string>
+     */
+    private static function environment(array $own, array $env): array
+    {
+        /** @var array<string, string> */
+        return (new \ReflectionMethod(TrapServer::class, 'environment'))->invoke(null, $own, $env);
+    }
+
+    /**
+     * Runs `$test` with the variables set in the environment of this process, and restores them after it.
+     *
+     * @param array<non-empty-string, string> $variables
+     */
+    private static function withVariables(array $variables, \Closure $test): void
+    {
+        $saved = [];
+        foreach ($variables as $name => $value) {
+            $saved[$name] = \getenv($name);
+            \putenv("{$name}={$value}");
+        }
+
+        try {
+            $test();
+        } finally {
+            foreach ($saved as $name => $value) {
+                \putenv($value === false ? $name : "{$name}={$value}");
+            }
+        }
     }
 }

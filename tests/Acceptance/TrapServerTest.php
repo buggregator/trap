@@ -197,6 +197,24 @@ final class TrapServerTest
         Assert::string($trap->output())->contains("Server started on 127.0.0.1:{$trap->port}");
     }
 
+    /**
+     * No other port would bind either, so a picked one is not replaced.
+     */
+    public function anAddressOfNoInterfaceFailsWithTheReason(): void
+    {
+        try {
+            TrapServer::start(host: '10.255.255.1');
+            Assert::fail('Trap started on an address of no interface.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())->startsWith('Unable to find a free port on 10.255.255.1: ');
+            Assert::null($e->getPrevious());
+        }
+
+        Expect::exception(StartFailed::class)->withMessageContaining('Unable to bind 10.255.255.1:1025: ');
+
+        TrapServer::start(port: 1025, host: '10.255.255.1');
+    }
+
     public function localhostIsReachedOverIpv4(): void
     {
         $this->trap = $trap = TrapServer::start(host: 'localhost');

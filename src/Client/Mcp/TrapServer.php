@@ -119,6 +119,10 @@ final class TrapServer
         $token !== '' or throw new \InvalidArgumentException('The token must not be empty: pass null for none.');
         foreach ($senders as $sender) {
             $sender !== '' or throw new \InvalidArgumentException('A sender must not be empty.');
+            // Without `--ui` the sender would take its port from an inherited `TRAP_UI_PORT`, or none
+            \strtolower($sender) === 'ui' and throw new \InvalidArgumentException(
+                'The `ui` sender is set from the arguments of start(): pass `ui: true`.',
+            );
         }
         foreach ($options as $option) {
             // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
@@ -249,11 +253,16 @@ final class TrapServer
         foreach ($loopbacks as $loopback) {
             \is_int($taken) and $taken = self::bind($loopback, $port, $reuse);
         }
-        \is_string($taken) and throw new StartFailed(
-            "Port {$port} is taken: {$taken}",
-            '',
-            new PortLost("Port {$port} is bound before Trap starts."),
-        );
+        if (\is_array($taken)) {
+            [$inUse, $reason] = $taken;
+            throw $inUse
+                ? new StartFailed(
+                    "Port {$port} is taken: {$reason}.",
+                    '',
+                    new PortLost("Port {$port} is bound before Trap starts."),
+                )
+                : new StartFailed("Unable to bind {$host}:{$port}: {$reason}.", '');
+        }
 
         $file = $outputFile ?? self::tempFile();
         // One file for both streams, opened for appending by each: a pipe nobody drains would block Trap once full
@@ -284,10 +293,7 @@ final class TrapServer
             [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['redirect', 1]],
             $pipes,
             null,
-            self::environment(
-                $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']),
-                $env,
-            ),
+            self::environment($own, $env),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -356,7 +362,7 @@ final class TrapServer
     private static function freePort(string $host): int
     {
         $port = self::bind($host, 0);
-        \is_int($port) or throw new StartFailed("Unable to find a free port on {$host}: {$port}", '');
+        \is_int($port) or throw new StartFailed("Unable to find a free port on {$host}: {$port[1]}.", '');
         \assert($port > 0);
 
         return $port;
@@ -365,21 +371,22 @@ final class TrapServer
     /**
      * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to,
      * except on Windows for a socket on the wildcard address: a loopback one binds beside it, as Trap does, and takes
-     * its local connections.
+     * its local connections; and with `$reuse`, for a socket that sets SO_REUSEADDR too and does not listen.
      *
      * @param non-empty-string $host
      * @param bool $reuse As Trap binds on Linux: a port held only by closed connections is free to it.
      *
-     * @return int<0, 65535>|non-empty-string The port bound, or why the bind failed.
+     * @return int<0, 65535>|array{bool, non-empty-string} The port bound, or whether the port is in use and why the
+     *         bind failed.
      */
-    private static function bind(string $host, int $port, bool $reuse = false): int|string
+    private static function bind(string $host, int $port, bool $reuse = false): int|array
     {
         $bare = \trim($host, '[]');
         // Not stream_socket_server(): closing a listening stream takes half a second on Windows
         $ipv6 = \str_contains($bare, ':');
         $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP);
         if ($socket === false) {
-            return 'Unable to create a socket.';
+            return [false, self::reason(\socket_last_error())];
         }
 
         try {
@@ -391,10 +398,20 @@ final class TrapServer
                 return $bound;
             }
 
-            return \rtrim(\socket_strerror(\socket_last_error($socket)), ". \r\n") ?: 'Unable to bind.';
+            $error = \socket_last_error($socket);
+            // EACCES as well: Windows reserves ranges of ports, as for Hyper-V, and refuses them so
+            return [\in_array($error, [\SOCKET_EADDRINUSE, \SOCKET_EACCES], true), self::reason($error)];
         } finally {
             \socket_close($socket);
         }
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private static function reason(int $error): string
+    {
+        return \rtrim(\socket_strerror($error), ". \r\n") ?: "Socket error {$error}";
     }
 
     /**
@@ -439,19 +456,22 @@ final class TrapServer
     }
 
     /**
-     * The inherited environment with `$set` over it and the null entries of `$env` removed. Windows names
-     * variables in any case, so a name replaces or removes all its spellings there.
+     * The inherited environment without the variables of {@see OWN_ENV}, with `$own` and `$env` over it, the null
+     * entries of `$env` removed, and `XDEBUG_MODE=off` unless `$env` names it. Windows names variables in any case,
+     * so a name replaces or removes all its spellings there.
      *
-     * @param array<non-empty-string, string> $set
+     * @param array<non-empty-string, string> $own
      * @param array<non-empty-string, string|null> $env
      *
      * @return array<string, string>
      */
-    private static function environment(array $set, array $env): array
+    private static function environment(array $own, array $env): array
     {
+        $set = $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']);
         $key = \PHP_OS_FAMILY === 'Windows' ? \strtoupper(...) : static fn(string $name): string => $name;
         $drop = [];
-        foreach ([...\array_keys($set), ...\array_keys($env)] as $name) {
+        // The UI ones too when the UI is off: Trap would take its port from them
+        foreach ([...self::OWN_ENV, ...\array_keys($set), ...\array_keys($env)] as $name) {
             $drop[$key($name)] = true;
         }
 

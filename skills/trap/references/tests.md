@@ -120,18 +120,20 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   ```
 
   One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
-  containers), `token`, `senders: ['console']` to see what came in its output, `ui: true`, `options`, `env`,
-  `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s), `timeout`
-  (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
-  `SHELL_VERBOSITY`, `options` the `-p`, `--port`, `--mcp`, `--ui` ones and `-q`, grouped (`-vq`) too: Trap's start
-  line tells it took the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then
-  need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past
-  `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's `output`; a port
-  another process listens on or holds bound fails at once, with an empty `output` (for `0.0.0.0` and `::`, also one
-  held on `127.0.0.1` or `::1`), except on Windows for a process on the wildcard address, as Docker Desktop or a
-  Trap on `0.0.0.0`: Trap starts beside it and takes its local traffic. A port taken after that check fails as soon
-  as Trap prints `Can't listen on port`. On macOS a fixed `port` stays taken for up to a minute after its Trap stopped; the
-  default free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`. Under phpdbg Trap runs
+  containers), `token`, `senders: ['console']` to see what came in its output (not `ui`), `ui: true`, `options`,
+  `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s),
+  `timeout` (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
+  `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses the `-p`, `--port`, `--mcp`, `--ui` ones and
+  `-q`, grouped (`-vq`) too: Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off` unless `env`
+  names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken
+  port, a Trap that exits or stays silent past `startTimeout` (per port tried), or another server on the port
+  throws `StartFailed` with Trap's `output`. A port another process listens on or holds bound fails at once as
+  `Port <port> is taken: <reason>.` with an empty `output` (for `0.0.0.0` and `::`, also one held on `127.0.0.1` or
+  `::1`); it passes on Windows for a process on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`, and
+  Trap then takes its local traffic; on Linux for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
+  (no such interface, an unknown name) fails as `Unable to bind <host>:<port>: <reason>.`. A port taken after that
+  check fails as soon as Trap prints `Can't listen on port`. On macOS a fixed `port` stays taken for up to a minute
+  after its Trap stopped; the default free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`. Under phpdbg Trap runs
   with `php` of `PATH`. `stop()` and the destructor do nothing in a child the suite forked.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
   when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
