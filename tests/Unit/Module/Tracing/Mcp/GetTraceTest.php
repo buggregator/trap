@@ -123,14 +123,17 @@ final class GetTraceTest
             'transaction_name' => 'POST /checkout',
             'op' => 'http.server',
             'status' => 'ok',
+            'is_error' => false,
             'timestamp' => 1_700_000_000.0,
             'end_timestamp' => 1_700_000_000.25,
             'duration_ms' => 250.0,
             'sources' => ['sentry'],
             'span_id' => 'aaaaaaaaaaaaaaaa',
+            'parent_span_id' => null,
             'source' => 'sentry',
             'service_name' => 'checkout-api',
             'profile_uuid' => $profile->event->uuid,
+            'attributes' => null,
         ]);
         Assert::same($result['summary'], [
             'status' => 'error',
@@ -226,6 +229,146 @@ final class GetTraceTest
         $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
 
         Assert::same($result['transaction']['span_id'], 't1');
+    }
+
+    public function testRootHasTheParentFailureAndAttributesOfASpan(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', 'remote', 'GET /', 'http.server', 'internal_error', 1.0, 2.0, Source::Otel, 'web', ['http.route' => '/']);
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $root = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same(
+            [$root['parent_span_id'], $root['is_error'], $root['attributes']],
+            ['remote', true, ['http.route' => '/']],
+        );
+    }
+
+    public function testSentryTransactionRootHasItsParentFailureAndTraceData(): void
+    {
+        $trap = new Trap();
+        $trap->get(EnvelopeMapper::class)->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'transaction'], [
+            'event_id' => 'e1',
+            'transaction' => 'POST /checkout',
+            'contexts' => ['trace' => [
+                'trace_id' => self::SENTRY_TRACE,
+                'span_id' => 'aaaaaaaaaaaaaaaa',
+                'parent_span_id' => 'cccccccccccccccc',
+                'op' => 'http.server',
+                'status' => 'internal_error',
+                'data' => ['http.route' => '/checkout'],
+            ]],
+            'start_timestamp' => 1_700_000_000.0,
+            'timestamp' => 1_700_000_000.25,
+        ])], project: 'shop'));
+
+        $root = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same(
+            [$root['parent_span_id'], $root['is_error'], $root['attributes']],
+            ['cccccccccccccccc', true, ['http.route' => '/checkout']],
+        );
+    }
+
+    public function testSentrySegmentRootHasItsParentFailureAndAttributes(): void
+    {
+        $trap = new Trap();
+        $trap->get(EnvelopeMapper::class)->map(new SentryEnvelope([], [new EnvelopeItem(['type' => 'span'], ['items' => [[
+            'trace_id' => self::SENTRY_TRACE,
+            'span_id' => 'aaaaaaaaaaaaaaaa',
+            'parent_span_id' => 'cccccccccccccccc',
+            'name' => 'GET /orders',
+            'is_segment' => true,
+            'status' => 'error',
+            'start_timestamp' => 1_700_000_000.0,
+            'end_timestamp' => 1_700_000_000.25,
+            'data' => ['http.route' => '/orders'],
+            'attributes' => ['sentry.op' => ['type' => 'string', 'value' => 'http.server']],
+        ]]])], project: 'shop'));
+
+        $root = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same(
+            [$root['parent_span_id'], $root['is_error'], $root['attributes']],
+            ['cccccccccccccccc', true, ['http.route' => '/orders', 'sentry.op' => 'http.server']],
+        );
+    }
+
+    public function testSpanOfTheRootIdStandsForTheRootWhileTransactionKeepsItsOwnFields(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', null, 'GET /', 'http.server', 'internal_error', 1.0, 2.0, Source::Sentry, 'web', ['x' => 1]);
+        $batch->spans[] = new Span('default', self::TRACE, 'a0', null, 't1', 'http.server', 'GET /', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::same([$result['transaction']['is_error'], $result['transaction']['attributes']], [true, ['x' => 1]]);
+        Assert::same($result['summary']['failed_spans'], 0, 'The span stands for the root in the counts.');
+        Assert::same(
+            \array_map(static fn(array $span): array => [$span['span_id'], $span['is_error']], $result['spans']),
+            [['a0', false]],
+        );
+    }
+
+    public function testOtlpRootContinuingARemoteCallHasItsParentAndFailure(): void
+    {
+        $trap = new Trap();
+        $trap->get(TelemetryMapper::class)->map((new JsonTracesDecoder())->decode(\json_encode(['resourceSpans' => [[
+            'resource' => ['attributes' => [['key' => 'service.name', 'value' => ['stringValue' => 'pay']]]],
+            'scopeSpans' => [['spans' => [[
+                'traceId' => self::TRACE,
+                'spanId' => 'b000000000000000',
+                'parentSpanId' => 'a000000000000000',
+                'name' => 'POST /pay',
+                'kind' => 2,
+                'startTimeUnixNano' => '1700000000000000000',
+                'endTimeUnixNano' => '1700000000250000000',
+                'attributes' => [['key' => 'http.route', 'value' => ['stringValue' => '/pay']]],
+                'status' => ['code' => 2],
+            ]]]],
+        ]]], \JSON_THROW_ON_ERROR), new \DateTimeImmutable()));
+
+        $root = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same([$root['parent_span_id'], $root['is_error']], ['a000000000000000', true]);
+        Assert::same($root['attributes']['http.route'] ?? null, '/pay');
+    }
+
+    public function testOtlpServerSpanAttributesReachTheRoot(): void
+    {
+        $root = self::trap()->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same($root['transaction_name'], 'GET /orders');
+        Assert::same([$root['parent_span_id'], $root['is_error']], [null, false]);
+        Assert::same($root['attributes']['http.response.status_code'] ?? null, 200);
+    }
+
+    public function testRootWithoutAnOpHasNullOp(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', null, 'GET /', '', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::null($result['transaction']['op']);
+    }
+
+    public function testSpanWithoutAnOpHasNullOp(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->spans[] = new Span('default', self::TRACE, 's1', null, null, '', 'work', 'ok', 1.0, 2.0, Source::Sentry, 'api');
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
+
+        Assert::null($result['spans'][0]['op']);
     }
 
     public function testOtherTransactionsAreSpansOfTheirServices(): void

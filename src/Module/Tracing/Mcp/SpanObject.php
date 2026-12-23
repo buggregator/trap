@@ -17,7 +17,7 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  * @psalm-type SpanJson = array{
  *     span_id: non-empty-string,
  *     parent_span_id: string|null,
- *     op: string,
+ *     op: non-empty-string|null,
  *     description: string,
  *     status: string,
  *     start_offset_ms: float|null,
@@ -44,7 +44,7 @@ final class SpanObject
         $span = [
             'span_id' => $node instanceof Transaction ? self::spanId($node) : $node->spanId,
             'parent_span_id' => $node->parentSpanId,
-            'op' => $node->op,
+            'op' => $node->op === '' ? null : $node->op,
             'description' => $node instanceof Transaction ? $node->name : $node->description,
             'status' => $node->status,
             'start_offset_ms' => $base === null || $node->start === null
@@ -56,13 +56,20 @@ final class SpanObject
             'service_name' => $node->service === '' ? null : $node->service,
             'peer_type' => $node instanceof Span ? $node->peer->type : null,
             'peer_address' => $node instanceof Span ? $node->peer->address : null,
-            // An empty PHP array would be a JSON list
-            'attributes' => $node->attributes === [] ? null : $node->attributes,
+            'attributes' => self::attributes($node),
         ];
 
         return $node instanceof Transaction
             ? $span + ['is_transaction' => true, 'transaction_id' => $node->id]
             : $span;
+    }
+
+    /**
+     * @return array<array-key, mixed>|null Null for none: an empty PHP array would be a JSON list.
+     */
+    public static function attributes(Span|Transaction $node): ?array
+    {
+        return $node->attributes === [] ? null : $node->attributes;
     }
 
     /**
