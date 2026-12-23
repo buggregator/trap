@@ -324,6 +324,43 @@ final class ApplicationTest
         Assert::same($sender->frames, [$frame]);
     }
 
+    /**
+     * A server fiber retrying a taken port, as of `--xdebug`, never ends: only the senders are waited for.
+     */
+    public function testRunStopsWithoutWaitingForOtherFibers(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $fibers = new \ReflectionProperty($app, 'fibers');
+        $fibers->setValue($app, [new \Fiber(static function (): void {
+            while (true) {
+                \Fiber::suspend();
+            }
+        })]);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+        $start = \microtime(true);
+
+        $app->run();
+
+        Assert::float(\microtime(true) - $start)->lessThan(0.5);
+    }
+
+    public function testCancelLeavesTheStopToItsOwnPath(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+
+        $app->cancel();
+        $lifelines->release();
+
+        Assert::null($lifelines->stopReason());
+        $app->destroy();
+    }
+
     public function testRunStopsWhenNoLifelineCameInTime(): void
     {
         $container = Bootstrap::init()->withConfig(environment: ['TRAP_LIFELINE' => 'f00d'])->finish();

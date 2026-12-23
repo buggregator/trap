@@ -182,6 +182,8 @@ final class Application implements Processable, Cancellable, Destroyable
     public function cancel(): void
     {
         $this->cancelled = true;
+        // The servers close the lifelines too: the stop is the cancel's, not of a process gone
+        $this->lifelines->cancel();
         $this->fibers[] = new \Fiber(
             function (): void {
                 foreach ($this->servers as $server) {
@@ -378,20 +380,33 @@ final class Application implements Processable, Cancellable, Destroyable
 
     /**
      * Lets what came just before the end reach the senders: the connections closed with the lifeline take a few
-     * passes of the loop to become frames. The senders then run for a second at most.
+     * passes of the loop to become frames. The senders then run for a second at most; the other fibers, as a server
+     * retrying a taken port, don't hold the end up.
      */
     private function flush(): void
     {
+        $before = \array_keys($this->fibers);
         $grace = \microtime(true) + 0.1;
         while (\microtime(true) < $grace) {
             $this->process($this->senders);
             \usleep(1_000);
         }
         $this->buffer->isEmpty() or $this->sendBuffer($this->senders);
+
+        $sending = \array_diff_key($this->fibers, \array_flip($before));
         $deadline = \microtime(true) + 1.0;
-        while ($this->fibers !== [] && \microtime(true) < $deadline) {
-            $this->process();
-            \usleep(1_000);
+        while ($sending !== [] && \microtime(true) < $deadline) {
+            foreach ($sending as $key => $fiber) {
+                try {
+                    $fiber->isStarted() ? $fiber->resume() : $fiber->start();
+                    $fiber->isTerminated() and $sending[$key] = null;
+                } catch (\Throwable $e) {
+                    $this->logger->exception($e);
+                    $sending[$key] = null;
+                }
+            }
+            $sending = \array_filter($sending);
+            $sending === [] or \usleep(1_000);
         }
     }
 

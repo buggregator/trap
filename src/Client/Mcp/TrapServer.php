@@ -130,7 +130,7 @@ final class TrapServer
      * @param float $timeout The timeout of {@see client()}.
      * @param bool $stopWithParent Trap stops by itself when this process ends without {@see stop()}, as when it is
      *        killed: it holds a connection open to Trap, with the token of `TRAP_LIFELINE`. A Trap that does not take
-     *        it, as an older one of `$command`, fails the start.
+     *        it, as an older one, or one that `$command` runs without passing `TRAP_LIFELINE` on, fails the start.
      *
      * @throws StartFailed The port is taken, Trap exited, did not answer in time, another server answered, or Trap
      *         did not take the lifeline.
@@ -747,8 +747,8 @@ final class TrapServer
         \stream_set_timeout($this->lifeline, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
         $answer = @\fgets($this->lifeline, \strlen(self::LIFELINE_ANSWER) + 1);
         $answer === self::LIFELINE_ANSWER or $this->fail(
-            "Trap did not take the lifeline within {$timeout} s, as a Trap older than this client would not: pass"
-            . ' `stopWithParent: false` to run it.',
+            "Trap did not take the lifeline within {$timeout} s: a Trap older than this client does not, nor one that"
+            . ' `$command` runs without passing `TRAP_LIFELINE` on. Pass `stopWithParent: false` to run it.',
         );
     }
 

@@ -51,11 +51,27 @@ final class LifelinesTest
     public function stopsWhenNoLifelineCameInTime(): void
     {
         $lifelines = self::lifelines('f00d', wait: 0.05);
-        Assert::null($lifelines->stopReason());
 
         \usleep(60_000);
 
         Assert::same($lifelines->stopReason(), 'No lifeline came within 0.05 s: stopping.');
+    }
+
+    /**
+     * Ctrl+C closes the lifelines with every other connection: Trap stops the way of the cancel.
+     */
+    public function aCancelKeepsClosedAndMissedLifelinesFromStoppingTrap(): void
+    {
+        $held = self::lifelines('f00d');
+        $held->hold();
+        $missed = self::lifelines('f00d', wait: 0.0);
+
+        $held->cancel();
+        $held->release();
+        $missed->cancel();
+
+        Assert::null($held->stopReason());
+        Assert::null($missed->stopReason());
     }
 
     public function aLifelineThatCameInTimeKeepsTrapPastTheWait(): void

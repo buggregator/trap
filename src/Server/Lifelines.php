@@ -22,6 +22,7 @@ final class Lifelines
 
     private bool $cut = false;
     private bool $came = false;
+    private bool $cancelled = false;
 
     /** Seconds of {@see \microtime()} the first lifeline is due by */
     private readonly float $dueBy;
@@ -59,6 +60,14 @@ final class Lifelines
     }
 
     /**
+     * Trap stops by other means, as Ctrl+C: closed lifelines and a missed one no longer stop it.
+     */
+    public function cancel(): void
+    {
+        $this->cancelled = true;
+    }
+
+    /**
      * Why Trap is to stop: the last lifeline closed, or lifelines are on and none came in time; null while it runs on.
      *
      * @return non-empty-string|null
@@ -66,6 +75,7 @@ final class Lifelines
     public function stopReason(): ?string
     {
         return match (true) {
+            $this->cancelled => null,
             $this->cut => 'The process that started Trap is gone: stopping.',
             $this->enabled() && !$this->came && \microtime(true) >= $this->dueBy
                 => \sprintf('No lifeline came within %s s: stopping.', $this->config->wait),
