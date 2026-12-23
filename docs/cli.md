@@ -18,8 +18,9 @@ to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendo
 
 A port Trap can't listen on, as one another process holds, it reports once with the reason, as
 `Can't listen on port 4318: Socket bind failed: Address already in use. Retrying every second.`, and keeps retrying
-it while it works on the other ports. Trap restarted right after a stop takes its ports at once: outside Windows its
-sockets reuse the address, so the connections it just closed don't hold them.
+it while it works on the other ports. Trap restarted right after a stop takes its ports at once on Linux and Windows.
+On macOS the connections it just closed hold a port for up to a minute: Trap reports the port and takes it once they
+are gone.
 
 The `-v` option prints more messages of the server, and `-vv` also prints its debug messages and errors, e.g. each
 retry of a port. The other options are the standard ones of Symfony Console: `--help`, `--quiet`, `--version`,

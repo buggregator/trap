@@ -249,6 +249,8 @@ final class ServerTest
     #[Test]
     public function listensAgainOnThePortOfAConnectionItClosed(): void
     {
+        \in_array(\PHP_OS_FAMILY, ['Linux', 'Windows'], true)
+            or throw new SkipTest('The TIME_WAIT of a closed connection holds the port here.');
         $clients = [];
         [$server, $port] = $this->listen(static function (Client $client) use (&$clients): void {
             $clients[] = $client;
