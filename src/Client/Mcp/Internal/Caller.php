@@ -9,6 +9,7 @@ use Buggregator\Trap\Client\Mcp\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
+use Buggregator\Trap\Client\Mcp\Exception\TooLarge;
 use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
 use Buggregator\Trap\Client\Mcp\Result;
@@ -90,6 +91,38 @@ final class Caller
     {
         return $this->call($tool, $arguments, $serverTime)->structured
             ?? throw new ProtocolError("`{$tool}` returned no `structuredContent`.");
+    }
+
+    /**
+     * Reads a resource with `resources/read`, with the HTTP timeout of the client: the server scans nothing for it.
+     *
+     * @param non-empty-string $uri
+     *
+     * @return array<array-key, mixed> The result: `contents`.
+     *
+     * @throws NotFound No resource of the URI: JSON-RPC `-32002`.
+     * @throws TooLarge JSON-RPC `-32603` with `data.size` and `data.limit`.
+     * @throws McpException
+     */
+    public function resource(string $uri): array
+    {
+        try {
+            return $this->connection->request('resources/read', ['uri' => $uri], $this->timeout);
+        } catch (RpcFailure $rpcFailure) {
+            $message = "`resources/read` failed: {$rpcFailure->getMessage()}";
+            /** @var mixed $data */
+            $data = $rpcFailure->data;
+            /** @var mixed $size */
+            $size = \is_array($data) ? $data['size'] ?? null : null;
+            /** @var mixed $limit */
+            $limit = \is_array($data) ? $data['limit'] ?? null : null;
+
+            throw match (true) {
+                $rpcFailure->getCode() === -32002 => new NotFound($message, 'resources/read', $uri, [], CallFailed::NOT_FOUND, $rpcFailure),
+                $rpcFailure->getCode() === -32603 && \is_int($size) && \is_int($limit) => new TooLarge($message, $uri, $size, $limit, $rpcFailure),
+                default => new ProtocolError("`resources/read` of {$uri} failed with JSON-RPC error {$rpcFailure->getCode()}: {$rpcFailure->getMessage()}", $rpcFailure->getCode(), $rpcFailure),
+            };
+        }
     }
 
     /**

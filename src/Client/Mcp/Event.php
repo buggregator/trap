@@ -22,6 +22,8 @@ final class Event
     /** @var array<int, string> The texts read, by their length. */
     private array $texts = [];
 
+    private ?Payload $payload = null;
+
     /**
      * @internal Built by the client: a test that needs an event gets it through a fake transport.
      *
@@ -92,7 +94,11 @@ final class Event
         $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
 
         // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
-        return self::fromArray($client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']), $client);
+        $data = $client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']);
+        $event = self::fromArray($data, $client);
+        $event->payload = Payload::fromArray($data, $client);
+
+        return $event;
     }
 
     /**
@@ -111,6 +117,21 @@ final class Event
         return $this->texts[$maxLength] ??= $this->client
             ->call('event_get', ['uuid' => $this->uuid, 'max_length' => $maxLength])
             ->text();
+    }
+
+    /**
+     * The payload of the event, as the web UI gets it, and its assets. Read once; an event of
+     * {@see \Buggregator\Trap\Client\Mcp::event()} or {@see LogLine::event()} has it read already.
+     *
+     * @throws NotFound The event is gone.
+     * @throws McpException
+     */
+    public function payload(): Payload
+    {
+        return $this->payload ??= Payload::fromArray(
+            $this->client->structured('event_get', ['uuid' => $this->uuid, 'format' => 'payload']),
+            $this->client,
+        );
     }
 
     /**
@@ -175,7 +196,7 @@ final class Event
         $answer = $this->client->structured('event_pin', ['uuid' => $this->uuid, 'pinned' => $pinned]);
         $uuid = Data::string($answer, 'uuid', 'the result of `event_pin`');
 
-        return new self(
+        $event = new self(
             $uuid === '' ? $this->uuid : $uuid,
             $this->type,
             $this->project,
@@ -188,5 +209,9 @@ final class Event
             $this->text,
             $this->client,
         );
+        // Another UUID is a newer event, with a payload of its own
+        $event->uuid === $this->uuid and $event->payload = $this->payload;
+
+        return $event;
     }
 }

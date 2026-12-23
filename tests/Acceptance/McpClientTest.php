@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Acceptance;
 
 use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\Asset;
 use Buggregator\Trap\Client\Mcp\Event;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
@@ -154,6 +155,43 @@ final class McpClientTest
         Expect::exception(NotFound::class)->withMessageContaining('events_list');
 
         $mcp->event('00000000-0000-0000-0000-000000000000');
+    }
+
+    public function uploadedFileIsAnAssetOfTheRequest(): void
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+        $bytes = "\x00\x01binary\xFF";
+        $body = "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"report.bin\"\r\n"
+            . "Content-Type: application/octet-stream\r\n\r\n{$bytes}\r\n--B--\r\n";
+
+        TrapProcess::http($this->port, 'POST', '/upload', $body, ['Content-Type' => 'multipart/form-data; boundary=B']);
+        [$event] = $mcp->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
+        $payload = $event->payload();
+        $asset = $payload->assets[0] ?? null;
+
+        Assert::notBlank($payload->data);
+        Assert::null($payload->omitted);
+        Assert::instanceOf($asset, Asset::class);
+        Assert::same([$asset->name, $asset->mimeType, $asset->size], ['report.bin', 'application/octet-stream', \strlen($bytes)]);
+        Assert::string($asset->uri)->startsWith("buggregator://events/{$event->uuid}/assets/");
+        Assert::same($asset->read(), $bytes);
+        Assert::same($mcp->event($event->uuid)->payload()->assets[0]->uri, $asset->uri);
+    }
+
+    public function assetOfDeletedEventIsNotFound(): never
+    {
+        $mcp = $this->client();
+        $mark = $mcp->mark();
+        $body = "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nx\r\n--B--\r\n";
+        TrapProcess::http($this->port, 'POST', '/upload', $body, ['Content-Type' => 'multipart/form-data; boundary=B']);
+        [$event] = $mcp->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
+        [$asset] = $event->payload()->assets;
+        $event->delete();
+
+        Expect::exception(NotFound::class)->withMessageContaining('events_list');
+
+        $asset->read();
     }
 
     public function traceWaitReadsTheTreeOfTheTraceSentAfterTheMark(): void
