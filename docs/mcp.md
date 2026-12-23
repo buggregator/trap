@@ -568,8 +568,8 @@ none of the project, fails the call with a pointer to `traces_list`. `format` pi
   (what it called, as `db` and `mysql:3306`; null for a transaction) and `attributes` (null when none). Every
   transaction but the root is a span too, where a request entered another service, with `is_transaction: true` and
   its `transaction_id`; a span of the same ID wins. A span of the root's ID stays in `spans` as the root node and
-  is the one `summary` counts, while `transaction` keeps the root transaction's own `status`, `is_error` and
-  `attributes`. An unknown start or end makes `start_offset_ms` or `duration_ms`
+  is the one `summary` counts, while `transaction` keeps the root transaction's own fields, so any of them,
+  as `status`, `is_error` or `attributes`, may differ from that span's. An unknown start or end makes `start_offset_ms` or `duration_ms`
   null. `max_spans`, 300 by default and 2 000 at most, keeps the earliest spans; the summary, the repeated queries,
   the errors and the log count cover the whole trace all the same. `frame` of an error is its innermost frame of
   the application, else the innermost one: `file`, `line`, `function`, or null without a stack trace.
