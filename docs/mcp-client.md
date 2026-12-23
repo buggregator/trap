@@ -85,7 +85,7 @@ use Buggregator\Trap\Client\Mcp\TrapServer;
 $trap = TrapServer::start(logger: $logger);     // a free port; waits until the MCP server answers
 $mcp = $trap->client();                         // the same Mcp on every call
 
-// point the application at $trap->host:$trap->port, then run the tests
+// point the application at $trap->host:$trap->port (from a container: the host as it sees it), then run the tests
 
 $trap->stop();                                  // or drop the object: the destructor stops Trap too
 ```
@@ -112,8 +112,9 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   `vendor/bin/testo`, else the `bin/trap` of the package. A PHP that is no CLI, as phpdbg, runs it as `php` of
   `PATH` instead of `PHP_BINARY`.
 - The client connects to `127.0.0.1` when `$host` is `0.0.0.0` or `localhost`, and to `::1` when it is `::`. Trap
-  listens on IPv4 for a name, and a client that tried `::1` first would wait for it to fail. Point the application
-  at `$trap->host`, that address without brackets; for `::` `127.0.0.1` reaches Trap as well.
+  listens on IPv4 for a name, and a client that tried `::1` first would wait for it to fail. `$trap->host` is that
+  address without brackets, for an application on this machine; for `::` `127.0.0.1` reaches Trap as well. An
+  application in a container needs the host as the container sees it, as `host.docker.internal`.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; inherited ones are dropped, the UI ones too when `$ui` is
@@ -132,17 +133,17 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   listen passes. For `0.0.0.0` it binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the
   exception for a process that listens on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind
   of `127.0.0.1` passes beside it, and the Trap started then takes the local traffic of that process. A host that
-  binds no port, as an address of no interface or an unknown name, or a privileged port outside Windows, fails as
-  `Unable to bind <host>:<port>: <reason>.`, or `Unable to find a free port on <host>: <reason>.`. A free port it
-  picks and loses to another process before Trap takes it, it replaces, twice at most; a port Trap prints
-  `Can't listen on port <port>: <reason>` for fails at once.
+  binds no port, as an address of no interface or an unknown name, or a port the OS refuses outside Windows (as one
+  below 1024 without root on Linux and macOS), fails as `Unable to bind <host>:<port>: <reason>.`, or
+  `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
+  takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>` for fails at once.
 - On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
   `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time, or in a child
   process the suite forked. A suite that dies of a fatal error stops it too. `output()` gives what Trap printed,
-  without color codes; `isRunning()` tells whether it still runs.
+  without color codes; `isRunning()` tells whether it still runs. One object owns the process: it can't be cloned.
 - A suite killed outright, as by `SIGKILL`, the stop button of an IDE or a cancelled CI job, runs no code of its
   own, so its Trap keeps running and holds the port. Find it by the port, with `lsof -i :<port>` or
   `netstat -ano | findstr :<port>` on Windows, and end it. Trap also inherits what the suite had open when it

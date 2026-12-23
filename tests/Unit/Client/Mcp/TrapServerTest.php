@@ -181,6 +181,15 @@ final class TrapServerTest
         }
     }
 
+    public function refusesACopy(): never
+    {
+        $trap = (new \ReflectionClass(TrapServer::class))->newInstanceWithoutConstructor();
+
+        Expect::exception(\Error::class)->withMessageContaining('__clone()');
+
+        clone $trap;
+    }
+
     /**
      * The start timeout is checked after the options: its error tells that they passed, before anything starts.
      */

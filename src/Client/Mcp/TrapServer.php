@@ -15,7 +15,7 @@ use Psr\Log\LoggerInterface;
  *
  * ```php
  * $trap = TrapServer::start(logger: $logger);
- * // point the application at $trap->host and $trap->port
+ * // point an application on this machine at $trap->host and $trap->port
  * $mark = $trap->client()->mark();
  * // ...
  * $trap->stop();                    // or let it go: the destructor stops it too
@@ -58,7 +58,8 @@ final class TrapServer
     /**
      * @param resource $process
      * @param non-empty-string $host The address the client connects to, as `127.0.0.1` or `::1` without brackets:
-     *        the one to point the application at.
+     *        Trap's address from this machine. An application in a container reaches it at the host as the
+     *        container sees it, as `host.docker.internal`.
      * @param int<1, 65535> $port
      * @param non-empty-string $url
      * @param non-empty-string $outputFile
@@ -229,6 +230,11 @@ final class TrapServer
         $output = \trim($this->output());
         $output === '' or $this->logger?->debug($output, ['url' => $this->url]);
     }
+
+    /**
+     * One object owns the process: a copy would stop it a second time, on a closed handle.
+     */
+    private function __clone() {}
 
     public function __destruct()
     {
@@ -434,7 +440,7 @@ final class TrapServer
 
     /**
      * Whether a bind failed for a port another socket holds. Windows refuses with EACCES the ranges of ports it
-     * reserves, as for Hyper-V, which another free port avoids; elsewhere EACCES is a privileged port.
+     * reserves, as for Hyper-V, which another free port avoids; elsewhere EACCES is a port the user may not bind, as one below 1024.
      */
     private static function inUse(int $error, string $os = \PHP_OS_FAMILY): bool
     {
