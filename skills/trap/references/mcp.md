@@ -209,7 +209,9 @@ spans in code: `transaction` (the root, null while none arrived; `profile_uuid` 
 `parent_span_id`, set when it continues a remote call, `is_error` and `attributes` as a span has them),
 `summary` (the counts of `traces_list`), `spans` (flat, earliest first; `parent_span_id`, `op`, `description`,
 `status`, `start_offset_ms` from the root, `duration_ms`, `is_error`, `source`, `service_name`, `peer_type`,
-`peer_address`, `attributes`; another service's transaction with `is_transaction: true`), `n_plus_one`,
+`peer_address`, `attributes`; another service's transaction with `is_transaction: true`; a span of the root's ID
+is the root node and the one `summary` counts, while `transaction` keeps its own `status`, `is_error`,
+`attributes`), `n_plus_one`,
 `related_errors` (`uuid` for `event_get`, `exception_type`, `exception_value`, `frame`), `related_log_count` and
 `duration_ms`. `max_spans` (300, at most 2 000) keeps the earliest spans and adds `spans_omitted` with the `count`.
 `max_length` with `spans`, or `max_spans` with text, fails the call. The trace
