@@ -175,6 +175,8 @@ final class McpClientTest
         Assert::instanceOf($asset, Asset::class);
         Assert::same([$asset->name, $asset->mimeType, $asset->size], ['report.bin', 'application/octet-stream', \strlen($bytes)]);
         Assert::string($asset->uri)->startsWith("buggregator://events/{$event->uuid}/assets/");
+        // The web UI's link to the file reads as the asset's URI
+        Assert::string(\json_encode($payload->data, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES))->contains($asset->uri);
         Assert::same($asset->read(), $bytes);
         Assert::same($mcp->event($event->uuid)->payload()->assets[0]->uri, $asset->uri);
     }
