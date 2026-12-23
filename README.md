@@ -43,7 +43,8 @@
 [Buggregator Server](https://github.com/buggregator/server) written in PHP and made for local development: it runs
 on the PHP of your project, so it reads the profiles of XHProf, Xdebug and SPX right from their directories.
 Unlike the `symfony/var-dumper` server, it receives far more than dumps: Monolog logs, Sentry events, emails,
-Ray payloads, HTTP requests, OpenTelemetry traces, logs and metrics and profiles, all on the same ports. The functions work with any
+Ray payloads, HTTP requests, cron check-ins, CSP reports, OpenTelemetry traces, logs and metrics, profiles and
+Xdebug sessions, all on the same ports. The functions work with any
 Buggregator server. Use PhpStorm? Try Trap with the [Buggregator Plugin](https://github.com/buggregator/phpstorm-plugin).
 
 **Debug long-running applications.** In a RoadRunner, Swoole or FrankenPHP worker, under Laravel Octane or in a queue
@@ -197,22 +198,26 @@ The dump shows up in the terminal of the server. `tr(...)` equals `trap(...)->re
 Trap detects the protocol of each connection, so every port takes every kind of traffic.
 The ports below are the defaults of the clients.
 
-| What                        | Point the client at it                                               | Docs                                                                              |
-| --------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Symfony VarDumper, `trap()` | `VAR_DUMPER_FORMAT=server`, `VAR_DUMPER_SERVER=127.0.0.1:9912`       | [var-dumper](docs/var-dumper.md)                                                  |
-| Monolog                     | `SocketHandler('127.0.0.1:9913')` with `JsonFormatter`               | [Monolog](docs/monolog.md)                                                        |
-| Sentry                      | `SENTRY_DSN=http://sentry@127.0.0.1:8000/1`                          | [Sentry](docs/sentry.md)                                                          |
-| SMTP                        | `MAILER_DSN=smtp://127.0.0.1:1025`                                   | [SMTP](docs/smtp.md)                                                              |
-| Ray                         | host `127.0.0.1`, port `8000` in `ray.php`                           | [Ray](docs/ray.md)                                                                |
-| HTTP dumps                  | any HTTP request, e.g. `http://127.0.0.1:8000/webhook`               | [HTTP dumps](docs/http-dump.md)                                                   |
-| OpenTelemetry (OTLP)        | `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`                  | [OpenTelemetry](docs/opentelemetry.md)                                            |
-| CSP and Reporting API       | `report-uri http://127.0.0.1:8000/csp/my-app` in the policy          | [CSP reports](docs/csp.md)                                                        |
-| Your own HTML pages         | `POST` the markup to `http://127.0.0.1:8000/html/my-app`             | [HTML pages](docs/html.md)                                                        |
-| Profiles                    | `trap()::profile()`, `POST /api/profiler/*`, a watched directory     | [Profiling](docs/profiling.md), [receiving](docs/profiles.md), [SPX](docs/spx.md) |
-| Blackfire probe             | `blackfire.agent_socket=tcp://127.0.0.1:9912`, `BLACKFIRE_QUERY`     | [Blackfire probe](docs/blackfire.md)                                              |
-| Xdebug step debugging       | `--xdebug`, `xdebug.client_port=9003`, the IDE moved to `9004`       | [Xdebug debugger](docs/xdebug.md)                                                 |
-| Xdebug function traces      | `POST` with `X-Buggregator-Event: xdebug-trace`, a watched directory | [Xdebug traces](docs/xdebug-traces.md)                                            |
-| Binary data                 | any raw bytes no protocol takes                                      | [Binary data](docs/binary.md)                                                     |
+| What                                         | Point the client at it                                                    | Docs                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Symfony VarDumper, `trap()`                  | `VAR_DUMPER_FORMAT=server`, `VAR_DUMPER_SERVER=127.0.0.1:9912`            | [var-dumper](docs/var-dumper.md)                              |
+| Monolog                                      | `SocketHandler('127.0.0.1:9913')` with `JsonFormatter`                    | [Monolog](docs/monolog.md)                                    |
+| Sentry: errors, traces, logs, feedback       | `SENTRY_DSN=http://sentry@127.0.0.1:8000/1`                               | [Sentry](docs/sentry.md)                                      |
+| Cron jobs: Sentry Crons, ping URLs           | `curl http://127.0.0.1:8000/ping/backup` from any script                  | [Crons](docs/sentry.md#crons)                                 |
+| SMTP                                         | `MAILER_DSN=smtp://127.0.0.1:1025`                                        | [SMTP](docs/smtp.md)                                          |
+| Ray                                          | host `127.0.0.1`, port `8000` in `ray.php`                                | [Ray](docs/ray.md)                                            |
+| HTTP dumps                                   | any HTTP request, e.g. `http://127.0.0.1:8000/webhook`                    | [HTTP dumps](docs/http-dump.md)                               |
+| OpenTelemetry: traces, logs, metrics         | `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`                       | [OpenTelemetry](docs/opentelemetry.md)                        |
+| CSP and Reporting API                        | `report-uri http://127.0.0.1:8000/csp/my-app` in the policy               | [CSP reports](docs/csp.md)                                    |
+| Your own HTML pages                          | `POST` the markup to `http://127.0.0.1:8000/html/my-app`                  | [HTML pages](docs/html.md)                                    |
+| Profiles of your code: XHProf, Excimer, SPX  | `trap()::profile()->run(fn() => ...)`                                     | [Profiling code](docs/profiling.md)                           |
+| XHProf, Xdebug, SPX, Excimer, pprof profiles | `POST /api/profiler/*`, a watched directory                               | [Receiving profiles](docs/profiles.md), [SPX](docs/spx.md)    |
+| phpspy, reli-prof, collapsed stacks          | `POST /api/profiler/phpspy` or `/collapsed`, a trace followed as it grows | [phpspy and reli-prof](docs/profiles.md#phpspy-and-reli-prof) |
+| Sentry profiles (Excimer)                    | `SENTRY_DSN` with `profiles_sample_rate` and the `excimer` extension      | [Sentry profiles](docs/profiles.md#sentry-profiles)           |
+| Blackfire probe                              | `blackfire.agent_socket=tcp://127.0.0.1:9912`, `BLACKFIRE_QUERY`          | [Blackfire probe](docs/blackfire.md)                          |
+| Xdebug step debugging                        | `--xdebug`, `xdebug.client_port=9003`, the IDE moved to `9004`            | [Xdebug debugger](docs/xdebug.md)                             |
+| Xdebug function traces                       | `POST` with `X-Buggregator-Event: xdebug-trace`, a watched directory      | [Xdebug traces](docs/xdebug-traces.md)                        |
+| Binary data                                  | any raw bytes no protocol takes                                           | [Binary data](docs/binary.md)                                 |
 
 ## Configuration
 
