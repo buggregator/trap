@@ -224,13 +224,46 @@ $event->unpin();
 $event->delete();
 ```
 
-- `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered, the UUID changed for an
-  event updated in place; the other fields stay as they were read. The object they are called on keeps its old
+- `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered: the UUID the event is
+  stored under, another one only for an event reached by the UUID an update in place came with; the other fields,
+  and a payload read already, stay as they were read. The object they are called on keeps its old
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$mcp->event($uuid)` reads one event by its UUID and throws `NotFound`; `$mcp->findEvent($uuid)` returns `null`
   instead.
 - An event calls Trap through the client it came from, with its timeout. A dump of an event shows its data only.
+
+### Payload and assets
+
+`$event->payload()` reads the event as the web UI gets it: `data`, the payload of the event type, and `assets`, its
+files: the attachments of a mail, the files uploaded with a request, the raw bytes no protocol took.
+
+```php
+[$mail] = $mcp->events()->since($mark)->type('smtp')->waitFor();
+$payload = $mail->payload();
+
+$payload->data['subject'] ?? null;       // the shape the web UI reads for the type; null when omitted
+foreach ($payload->assets as $asset) {
+    $asset->name;                        // invoice.pdf
+    $asset->mimeType;                    // application/pdf, or null when none was sent
+    $asset->size;                        // bytes
+    $pdf = $asset->read();               // the bytes
+}
+```
+
+- An event reads its payload once. `$mcp->event()`, `findEvent()` and `LogLine::event()` read it with the event, so
+  their `payload()` makes no call.
+- A payload whose JSON is larger than 1 MiB comes without `data`: `data` is `null`, and `omitted` tells why
+  (`reason` `too_large`, `size` and `limit` in bytes). The assets are still there, and `$event->read($maxLength)`
+  gives the text, cut at that length. A mail's payload holds its raw source, attachments included, so a mail with
+  about 750 KiB of attachments comes without `data`: its `fields` keep the subject and the addresses.
+- A link of the web UI to an asset in `data`, as an attachment in the HTML of a mail, is the asset's `uri`.
+- `$asset->read()` reads the bytes on each call, within the client's timeout. Trap gives at most 32 MiB: a larger
+  asset throws `TooLarge` with its `size` (the limit plus one for an asset of unknown size) and the `limit`. The
+  asset of an event deleted, or updated in place, since the payload was read throws `NotFound`: an update brings
+  assets of its own.
+- The bytes come base64 in JSON, so a read holds about three times the asset's size in memory at its peak: a read of
+  tens of MiB needs a `memory_limit` to match, and maybe `$mcp->withTimeout()`.
 
 ## Clearing events
 
@@ -397,7 +430,7 @@ $slow = $mcp->withTimeout(30.0);    // another client for some calls; $mcp keeps
 ```
 
 - `withTimeout()` copies share the connection state, so a copy runs no new handshake.
-- The queries, events, trace rows and log lines a client returns call with its timeout.
+- The queries, events, assets, trace rows and log lines a client returns call with its timeout.
 - A request holds the PHP process until it is answered, a wait included: requests of parallel fibers run one after
   another.
 
@@ -411,9 +444,10 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `AuthenticationFailed` | `401`: the token is missing or wrong; extends `ConnectionFailed`                             |
 | `ProtocolError`        | An answer that is no MCP answer                                                              |
 | `UnsupportedServer`    | A server without the MCP contract `1`, as a Trap older than the client                       |
-| `CallFailed`           | Trap refused or failed a call: `method`, `target` (the tool), `arguments`, `kind`            |
+| `CallFailed`           | Trap refused or failed a call: `method`, `target` (tool or URI), `arguments`, `kind`         |
 | `InvalidArgument`      | An argument Trap refused; extends `CallFailed`                                               |
-| `NotFound`             | No event or trace of the ID: deleted, pushed out, or mistyped; extends `CallFailed`          |
+| `NotFound`             | No event, trace or asset of the ID: deleted, pushed out, or mistyped; extends `CallFailed`   |
+| `TooLarge`             | An asset past the size Trap reads: `size`, `limit`; extends `CallFailed`                     |
 | `UnsupportedTool`      | Trap has no such tool; extends `CallFailed`                                                  |
 | `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
 | `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
