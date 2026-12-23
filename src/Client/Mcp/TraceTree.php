@@ -23,9 +23,6 @@ use Buggregator\Trap\Client\Mcp\Internal\Data;
  */
 final class TraceTree
 {
-    /** The statuses of a failed span, of Sentry and, in lower case, of OpenTelemetry. */
-    private const FAILED = ['internal_error', 'unknown_error', 'error'];
-
     /** @var list<Span> What the lookups go through: the root first, then the other spans. */
     private readonly array $nodes;
 
@@ -222,21 +219,21 @@ final class TraceTree
             }
         }
 
-        // As `trace_get` gives another transaction in `spans`, but with no parent and no attributes: `transaction`
-        // carries neither. The offsets of the spans count from the root's start, which is 0 then
+        // As `trace_get` gives another transaction in `spans`. The offsets of the spans count from the root's start,
+        // which is 0 then
         return [
             new Span(
                 spanId: $rootId,
-                parentSpanId: null,
+                parentSpanId: $root->parentSpanId,
                 op: $root->op,
                 description: $root->transactionName,
                 status: $root->status,
                 startOffsetMs: $root->timestamp === null ? null : 0.0,
                 durationMs: $root->durationMs,
-                isError: \in_array($root->status, self::FAILED, true),
+                isError: $root->isError,
                 source: $root->source,
                 serviceName: $root->serviceName,
-                attributes: null,
+                attributes: $root->attributes,
                 isTransaction: true,
                 transactionId: $root->id,
                 peerType: null,
