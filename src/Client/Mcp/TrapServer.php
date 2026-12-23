@@ -35,6 +35,15 @@ final class TrapServer
         'SHELL_VERBOSITY',
     ];
 
+    /**
+     * Variables {@see start()} sets unless `$env` names them: a debug session or coverage of the suite would hold Trap
+     * up, and the proxy flag of Buggregator Server would open the Xdebug debugger's port beside the one of Trap.
+     */
+    private const DEFAULT_ENV = [
+        'XDEBUG_MODE' => 'off',
+        'XDEBUG_PROXY_ENABLED' => 'false',
+    ];
+
     /** Tries of a free port when another server took the one picked before Trap bound it. */
     private const ATTEMPTS = 3;
 
@@ -70,8 +79,10 @@ final class TrapServer
      * Starts Trap and waits until its MCP server answers.
      *
      * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments, and
-     * `XDEBUG_MODE=off` unless `$env` names it: a debug session or coverage of the suite would hold Trap up. Trap
-     * then watches for Xdebug profiles and traces only in `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`.
+     * `XDEBUG_MODE=off` and `XDEBUG_PROXY_ENABLED=false` unless `$env` names them: a debug session or coverage of the
+     * suite would hold Trap up, and the debugger takes a port of its own. Trap then watches for Xdebug profiles and
+     * traces only in `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`; `--xdebug` in `$options` still turns the
+     * debugger on.
      *
      * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
      *        null picks a free one, and picks another if a different process takes it before Trap does.
@@ -399,11 +410,20 @@ final class TrapServer
             }
 
             $error = \socket_last_error($socket);
-            // EACCES as well: Windows reserves ranges of ports, as for Hyper-V, and refuses them so
-            return [\in_array($error, [\SOCKET_EADDRINUSE, \SOCKET_EACCES], true), self::reason($error)];
+
+            return [self::inUse($error), self::reason($error)];
         } finally {
             \socket_close($socket);
         }
+    }
+
+    /**
+     * Whether a bind failed for a port another socket holds. Windows refuses with EACCES the ranges of ports it
+     * reserves, as for Hyper-V, which another free port avoids; elsewhere EACCES is a privileged port.
+     */
+    private static function inUse(int $error, string $os = \PHP_OS_FAMILY): bool
+    {
+        return $error === \SOCKET_EADDRINUSE || ($os === 'Windows' && $error === \SOCKET_EACCES);
     }
 
     /**
@@ -457,8 +477,8 @@ final class TrapServer
 
     /**
      * The inherited environment without the variables of {@see OWN_ENV}, with `$own` and `$env` over it, the null
-     * entries of `$env` removed, and `XDEBUG_MODE=off` unless `$env` names it. Windows names variables in any case,
-     * so a name replaces or removes all its spellings there.
+     * entries of `$env` removed, and the {@see DEFAULT_ENV} that `$env` does not name. Windows names variables in any
+     * case, so a name replaces or removes all its spellings there.
      *
      * @param array<non-empty-string, string> $own
      * @param array<non-empty-string, string|null> $env
@@ -467,7 +487,10 @@ final class TrapServer
      */
     private static function environment(array $own, array $env): array
     {
-        $set = $own + self::withoutUnset($env) + (self::names($env, 'XDEBUG_MODE') ? [] : ['XDEBUG_MODE' => 'off']);
+        $set = $own + self::withoutUnset($env);
+        foreach (self::DEFAULT_ENV as $name => $value) {
+            self::names($env, $name) or $set[$name] = $value;
+        }
         $key = \PHP_OS_FAMILY === 'Windows' ? \strtoupper(...) : static fn(string $name): string => $name;
         $drop = [];
         // The UI ones too when the UI is off: Trap would take its port from them

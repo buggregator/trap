@@ -215,6 +215,19 @@ final class TrapServerTest
         TrapServer::start(port: 1025, host: '10.255.255.1');
     }
 
+    public function anInheritedXdebugProxyFlagOpensNoOtherPort(): void
+    {
+        $saved = \getenv('XDEBUG_PROXY_ENABLED');
+        \putenv('XDEBUG_PROXY_ENABLED=true');
+        try {
+            $this->trap = $trap = TrapServer::start();
+        } finally {
+            \putenv($saved === false ? 'XDEBUG_PROXY_ENABLED' : "XDEBUG_PROXY_ENABLED={$saved}");
+        }
+
+        Assert::same(\substr_count($trap->output(), 'Server started on'), 1);
+    }
+
     public function localhostIsReachedOverIpv4(): void
     {
         $this->trap = $trap = TrapServer::start(host: 'localhost');

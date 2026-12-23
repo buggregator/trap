@@ -70,6 +70,37 @@ final class TrapServerTest
         Assert::same($env['XDEBUG_MODE'] ?? null, \PHP_OS_FAMILY === 'Windows' ? null : 'off');
     }
 
+    /**
+     * The proxy flag of Buggregator Server would open the Xdebug debugger's port beside the one of Trap.
+     */
+    public function turnsTheXdebugDebuggerOffUnlessTheVariablesNameIt(): void
+    {
+        self::withVariables(['XDEBUG_PROXY_ENABLED' => 'true'], static function (): void {
+            Assert::same(self::environment([], [])['XDEBUG_PROXY_ENABLED'], 'false');
+            Assert::same(
+                self::environment([], ['XDEBUG_PROXY_ENABLED' => 'yes'])['XDEBUG_PROXY_ENABLED'],
+                'yes',
+            );
+            Assert::false(\array_key_exists(
+                'XDEBUG_PROXY_ENABLED',
+                self::environment([], ['XDEBUG_PROXY_ENABLED' => null]),
+            ));
+        });
+    }
+
+    #[DataSet([\SOCKET_EADDRINUSE, 'Linux', true], 'in use')]
+    #[DataSet([\SOCKET_EADDRINUSE, 'Windows', true], 'in use on Windows')]
+    #[DataSet([\SOCKET_EACCES, 'Windows', true], 'a reserved range on Windows')]
+    #[DataSet([\SOCKET_EACCES, 'Linux', false], 'a privileged port on Linux')]
+    #[DataSet([\SOCKET_EACCES, 'Darwin', false], 'a privileged port on macOS')]
+    #[DataSet([\SOCKET_EADDRNOTAVAIL, 'Linux', false], 'an address of no interface')]
+    public function tellsAPortInUseFromAnotherBindError(int $error, string $os, bool $expected): void
+    {
+        $inUse = (new \ReflectionMethod(TrapServer::class, 'inUse'))->invoke(null, $error, $os);
+
+        Assert::same($inUse, $expected);
+    }
+
     public function removesAnInheritedVariableNamedNull(): void
     {
         self::withVariables(['TRAP_SERVER_TEST_INHERITED' => 'inherited'], static function (): void {

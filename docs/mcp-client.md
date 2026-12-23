@@ -121,15 +121,16 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   group of short options too, as `-vq`, and the `ui` sender in `$senders`. It sets `XDEBUG_MODE=off` unless `$env`
   names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
   [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and
-  `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
+  `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set. It sets `XDEBUG_PROXY_ENABLED=false` unless `$env` names it, so
+  an inherited one does not open the [Xdebug debugger](xdebug.md)'s port; `--xdebug` in `$options` still does.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
   a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
-  output; on Linux a socket that sets `SO_REUSEADDR` and does not listen passes. For `0.0.0.0` it binds
+  output, as does a port in a range Windows reserves; on Linux a socket that sets `SO_REUSEADDR` and does not listen passes. For `0.0.0.0` it binds
   `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the exception for a process that listens
   on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind of `127.0.0.1` passes beside it, and
   the Trap started then takes the local traffic of that process. A host that binds no port, as an address of no
-  interface or an unknown name, fails as `Unable to bind <host>:<port>: <reason>.`, or
+  interface or an unknown name, or a privileged port outside Windows, fails as `Unable to bind <host>:<port>: <reason>.`, or
   `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
   takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>` for fails at once.
 - On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
