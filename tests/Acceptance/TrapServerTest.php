@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Tests\Acceptance;
+
+use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
+use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
+use Buggregator\Trap\Client\Mcp\TrapServer;
+use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Tests\Acceptance\Support\RecordingLogger;
+use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
+use Psr\Log\LogLevel;
+use Testo\Assert;
+use Testo\Codecov\Covers;
+use Testo\Expect;
+use Testo\Lifecycle\AfterTest;
+use Testo\Test;
+
+/**
+ * `TrapServer` starts the package's own `bin/trap`, as a suite of a project starts its `vendor/bin/trap`.
+ */
+#[Test]
+#[Covers(TrapServer::class)]
+final class TrapServerTest
+{
+    private ?TrapServer $trap = null;
+
+    #[AfterTest]
+    public function stopTrap(): void
+    {
+        $this->trap?->stop();
+        $this->trap = null;
+    }
+
+    public function startsOnAFreePortThatTakesTrafficAndAnswersMcp(): void
+    {
+        $this->trap = $trap = TrapServer::start();
+        $mcp = $trap->client();
+        $mark = $mcp->mark();
+
+        [$status] = TrapProcess::http($trap->port, 'GET', '/orders?id=42');
+        [$event] = $mcp->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
+
+        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::same($mcp, $trap->client());
+        Assert::same($status, 404);
+        Assert::string($event->summary)->contains('/orders');
+        Assert::same($mcp->server()->version, Info::version());
+    }
+
+    public function stopHandsTheOutputToTheLoggerOnce(): void
+    {
+        $logger = new RecordingLogger();
+        $file = Info::TRAP_ROOT . '/runtime/tests/trap-server-output.log';
+        \is_dir(\dirname($file)) or \mkdir(\dirname($file), 0777, true);
+        $trap = TrapServer::start(senders: ['console'], outputFile: $file, logger: $logger);
+        $this->trap = $trap;
+        $mark = $trap->client()->mark();
+        TrapProcess::http($trap->port, 'GET', '/printed-by-the-console-sender');
+        $trap->client()->events()->since($mark)->waitFor(timeout: 10);
+
+        $trap->stop();
+        $trap->stop();
+
+        Assert::false($trap->isRunning());
+        Assert::false(TrapProcess::isListening($trap->port));
+        Assert::count($logger->records, 1);
+        [$level, $message, $context] = $logger->records[0];
+        Assert::same($level, LogLevel::DEBUG);
+        Assert::string($message)->contains('/printed-by-the-console-sender')->notContains("\e[");
+        Assert::same($context, ['url' => $trap->url]);
+        Assert::same(\trim($trap->output()), $message);
+        Assert::string((string) \file_get_contents($file))->contains('/printed-by-the-console-sender');
+        \unlink($file);
+    }
+
+    public function theDestructorStopsTrap(): void
+    {
+        $trap = TrapServer::start();
+        $port = $trap->port;
+
+        unset($trap);
+
+        Assert::false(TrapProcess::isListening($port));
+    }
+
+    public function aTokenIsAskedOfOtherClients(): void
+    {
+        $this->trap = $trap = TrapServer::start(token: 'secret');
+
+        Assert::true($trap->client()->isReady());
+        Expect::exception(AuthenticationFailed::class);
+
+        Mcp::create($trap->url, token: '')->isReady();
+    }
+
+    public function theWebUiSharesThePort(): void
+    {
+        $this->trap = $trap = TrapServer::start(ui: true);
+
+        $response = TrapProcess::exchange($trap->port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+
+        // After `103 Early Hints`
+        Assert::string($response)->contains("HTTP/1.1 200")->ignoringCase()->contains("<html");
+    }
+
+    public function trapThatExitsFailsWithItsOutput(): never
+    {
+        Expect::exception(StartFailed::class)
+            ->withMessageContaining('exited with code')
+            ->withMessageContaining('--no-such-option');
+
+        TrapServer::start(options: ['--no-such-option']);
+    }
+
+    /**
+     * A socket that listens and never reads holds the port: Trap waits for it, and the client gets no answer.
+     */
+    public function aPortThatNeverAnswersFailsAtTheStartTimeout(): never
+    {
+        $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        \socket_bind($socket, '127.0.0.1', 0) && \socket_listen($socket) && \socket_getsockname($socket, $address, $port)
+            or throw new \RuntimeException('Unable to listen.');
+        \assert($port >= 1 && $port <= 65535);
+
+        Expect::exception(StartFailed::class)
+            ->withMessageContaining("did not answer at http://127.0.0.1:{$port}/mcp within 1 s");
+
+        try {
+            TrapServer::start(port: $port, startTimeout: 1.0, timeout: 0.3);
+        } finally {
+            \socket_close($socket);
+        }
+    }
+}

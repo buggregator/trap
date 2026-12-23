@@ -1,0 +1,457 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Client\Mcp;
+
+use Buggregator\Trap\Client\Mcp;
+use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
+use Buggregator\Trap\Client\Mcp\Exception\McpException;
+use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
+use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
+use Psr\Log\LoggerInterface;
+
+/**
+ * A Trap of a test suite's own: `trap --mcp` on one port, which takes every kind of traffic and answers MCP.
+ *
+ * ```php
+ * $trap = TrapServer::start(logger: $logger);
+ * // point the application at 127.0.0.1:$trap->port
+ * $mark = $trap->client()->mark();
+ * // ...
+ * $trap->stop();                    // or let it go: the destructor stops it too
+ * ```
+ */
+final class TrapServer
+{
+    /** Variables {@see start()} sets from its arguments: Trap prefers them to its options. */
+    private const OWN_ENV = [
+        'TRAP_TCP_PORTS',
+        'TRAP_TCP_HOST',
+        'TRAP_MCP_PORT',
+        'TRAP_MCP_HOST',
+        'TRAP_MCP_TOKEN',
+        'TRAP_UI_PORT',
+        'TRAP_UI_HOST',
+    ];
+
+    /** Tries of a free port when another server took the one picked before Trap bound it. */
+    private const ATTEMPTS = 3;
+
+    /** @var resource|null */
+    private $process;
+
+    private ?string $output = null;
+
+    /**
+     * @param resource $process
+     * @param int<1, 65535> $port
+     * @param non-empty-string $url
+     * @param non-empty-string $outputFile
+     */
+    private function __construct(
+        $process,
+        public readonly int $port,
+        public readonly string $url,
+        private readonly Mcp $client,
+        private readonly int $pid,
+        private readonly string $outputFile,
+        private readonly bool $removeOutput,
+        private readonly ?LoggerInterface $logger,
+    ) {
+        $this->process = $process;
+    }
+
+    /**
+     * Starts Trap and waits until its MCP server answers.
+     *
+     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments, and
+     * `XDEBUG_MODE=off` unless `$env` names it, so a run with coverage does not slow Trap down.
+     *
+     * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
+     *        null picks a free one, and picks another if a different server takes it before Trap does.
+     * @param string $host Where the port listens; `0.0.0.0` lets containers reach it. The client
+     *        connects to `127.0.0.1` then.
+     * @param string|null $token The token the MCP server asks for; null asks for none, whatever
+     *        `TRAP_MCP_TOKEN` says.
+     * @param list<string> $senders Where else Trap sends what it gets, as `console` to see it in the
+     *        output; none by default.
+     * @param bool $ui Turns on the web UI on the same port.
+     * @param list<string> $options More options of `trap run`, as `--xdebug=9013`.
+     * @param array<non-empty-string, string|null> $env Variables to add; null removes one. The variables of the
+     *        arguments above are refused here.
+     * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY` with
+     *        the `trap` of the Composer bin directory of the running tool, else the one of this package.
+     * @param string|null $outputFile Where Trap's output goes; kept after {@see stop()}. By default a
+     *        temporary file, removed then.
+     * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
+     * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
+     * @param float $timeout The timeout of {@see client()}.
+     *
+     * @throws StartFailed Trap exited, did not answer in time, or another server answered on the port.
+     * @throws \InvalidArgumentException
+     */
+    public static function start(
+        ?int $port = null,
+        string $host = '127.0.0.1',
+        ?string $token = null,
+        array $senders = [],
+        bool $ui = false,
+        array $options = [],
+        array $env = [],
+        ?array $command = null,
+        ?string $outputFile = null,
+        ?LoggerInterface $logger = null,
+        float $startTimeout = 10.0,
+        float $timeout = 5.0,
+    ): self {
+        $port === null || ($port >= 1 && $port <= 65535)
+            or throw new \InvalidArgumentException("The port must be 1 to 65535, got {$port}.");
+        $host !== '' or throw new \InvalidArgumentException('The host must not be empty.');
+        $token !== '' or throw new \InvalidArgumentException('The token must not be empty: pass null for none.');
+        foreach ($senders as $sender) {
+            $sender !== '' or throw new \InvalidArgumentException('A sender must not be empty.');
+        }
+        foreach (\array_keys($env) as $name) {
+            \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
+                "`{$name}` is set from the arguments of start(): pass the port, host, token or ui there.",
+            );
+        }
+        $command === null || $command !== [] or throw new \InvalidArgumentException('The command must not be empty.');
+        $outputFile !== '' or throw new \InvalidArgumentException('The output file must not be empty: pass null for a temporary one.');
+        $startTimeout > 0.0 && \is_finite($startTimeout) or throw new \InvalidArgumentException(
+            "The start timeout must be a number of seconds above 0, got {$startTimeout}.",
+        );
+
+        $command ??= [\PHP_BINARY, self::script()];
+        /** @var list<non-empty-string> $senders */
+        for ($attempt = 1; ; ++$attempt) {
+            try {
+                return self::launch(
+                    $port ?? self::freePort($host),
+                    $host,
+                    $token,
+                    $senders,
+                    $ui,
+                    $options,
+                    $env,
+                    $command,
+                    $outputFile,
+                    $logger,
+                    $startTimeout,
+                    $timeout,
+                );
+            } catch (StartFailed $e) {
+                // Trap waits for a taken port instead of exiting, so only an answer of another server tells
+                $retry = $port === null && $attempt < self::ATTEMPTS
+                    && ($e->getPrevious() instanceof ConnectionFailed || $e->getPrevious() instanceof ProtocolError);
+                $retry or throw $e;
+            }
+        }
+    }
+
+    /**
+     * A client of this Trap, the same one on every call.
+     */
+    public function client(): Mcp
+    {
+        return $this->client;
+    }
+
+    /**
+     * What Trap printed so far, without color codes; after {@see stop()}, all it printed.
+     */
+    public function output(): string
+    {
+        return $this->output ?? $this->readOutput($this->outputFile);
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->process !== null && \proc_get_status($this->process)['running'];
+    }
+
+    /**
+     * Stops Trap and hands its output to the logger. Does nothing the second time.
+     */
+    public function stop(): void
+    {
+        if ($this->process === null) {
+            return;
+        }
+
+        $this->terminate();
+        $output = \trim($this->output());
+        $output === '' or $this->logger?->debug($output, ['url' => $this->url]);
+    }
+
+    public function __destruct()
+    {
+        $this->stop();
+    }
+
+    /**
+     * @param int<1, 65535> $port
+     * @param non-empty-string $host
+     * @param non-empty-string|null $token
+     * @param list<non-empty-string> $senders
+     * @param list<string> $options
+     * @param array<non-empty-string, string|null> $env
+     * @param list<string> $command
+     * @param non-empty-string|null $outputFile
+     *
+     * @throws StartFailed
+     */
+    private static function launch(
+        int $port,
+        string $host,
+        ?string $token,
+        array $senders,
+        bool $ui,
+        array $options,
+        array $env,
+        array $command,
+        ?string $outputFile,
+        ?LoggerInterface $logger,
+        float $startTimeout,
+        float $timeout,
+    ): self {
+        $file = $outputFile ?? self::tempFile();
+        // One file for both streams, opened for appending by each: a pipe nobody drains would block Trap once full
+        \file_put_contents($file, '') !== false or throw new \InvalidArgumentException("Unable to write to `{$file}`.");
+
+        $own = [
+            'TRAP_TCP_PORTS' => (string) $port,
+            'TRAP_TCP_HOST' => $host,
+            'TRAP_MCP_PORT' => (string) $port,
+            'TRAP_MCP_HOST' => $host,
+            'TRAP_MCP_TOKEN' => $token ?? '',
+        ];
+        $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
+        $argv = [
+            ...$command,
+            "--port={$port}",
+            "--mcp={$port}",
+            ...($ui ? ["--ui={$port}"] : []),
+            ...($senders === [] ? ['-s'] : \array_map(static fn(string $s): string => "--sender={$s}", $senders)),
+            ...$options,
+        ];
+
+        $process = @\proc_open(
+            $argv,
+            [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['file', $file, 'a']],
+            $pipes,
+            null,
+            self::environment(
+                $own + self::withoutUnset($env) + (\array_key_exists('XDEBUG_MODE', $env) ? [] : ['XDEBUG_MODE' => 'off']),
+                $env,
+            ),
+            ['bypass_shell' => true],
+        );
+        if (!\is_resource($process)) {
+            $outputFile === null and @\unlink($file);
+            throw new StartFailed('Unable to start Trap: `' . \implode(' ', $argv) . '`.', '');
+        }
+        \fclose($pipes[0]);
+
+        $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
+        $server = new self(
+            $process,
+            $port,
+            $url,
+            Mcp::create($url, $token ?? '', $timeout),
+            \proc_get_status($process)['pid'],
+            $file,
+            $outputFile === null,
+            $logger,
+        );
+        $server->waitUntilReady($startTimeout);
+
+        return $server;
+    }
+
+    /**
+     * The `trap` proxy Composer put next to the running tool, as `vendor/bin/testo`, sets the autoloader of the
+     * project; the package's own script finds it by its place, which fails for a package symlinked from a path
+     * repository.
+     */
+    private static function script(): string
+    {
+        /** @var mixed $binDir Set by the Composer proxies */
+        $binDir = $GLOBALS['_composer_bin_dir'] ?? null;
+        if (\is_string($binDir) && \is_file("{$binDir}/trap")) {
+            return "{$binDir}/trap";
+        }
+
+        $phar = \class_exists(\Phar::class) ? \Phar::running(false) : '';
+        return $phar !== '' ? $phar : \dirname(__DIR__, 3) . '/bin/trap';
+    }
+
+    /**
+     * Binds port 0 to let the OS pick a free port.
+     *
+     * @param non-empty-string $host
+     *
+     * @return int<1, 65535>
+     */
+    private static function freePort(string $host): int
+    {
+        $ipv6 = \str_contains($host, ':');
+        // Not stream_socket_server(): closing a listening stream takes half a second on Windows
+        $socket = \socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP)
+            ?: throw new StartFailed('Unable to create a socket to find a free port.', '');
+        try {
+            \socket_bind($socket, \trim($host, '[]'), 0) && \socket_getsockname($socket, $address, $port)
+                or throw new StartFailed(
+                    "Unable to find a free port on {$host}: " . \socket_strerror(\socket_last_error($socket)),
+                    '',
+                );
+        } finally {
+            \socket_close($socket);
+        }
+
+        /** @var int<1, 65535> $port */
+        return $port;
+    }
+
+    /**
+     * @param non-empty-string $host
+     */
+    private static function clientHost(string $host): string
+    {
+        $host = match ($bare = \trim($host, '[]')) {
+            '0.0.0.0' => '127.0.0.1',
+            '::' => '::1',
+            default => $bare,
+        };
+
+        return \str_contains($host, ':') ? "[{$host}]" : $host;
+    }
+
+    /**
+     * @param array<non-empty-string, string|null> $env
+     *
+     * @return array<non-empty-string, string>
+     */
+    private static function withoutUnset(array $env): array
+    {
+        return \array_filter($env, static fn(?string $value): bool => $value !== null);
+    }
+
+    /**
+     * The inherited environment with `$set` over it and the null entries of `$env` removed. Windows names
+     * variables in any case, so a name replaces or removes all its spellings there.
+     *
+     * @param array<non-empty-string, string> $set
+     * @param array<non-empty-string, string|null> $env
+     *
+     * @return array<string, string>
+     */
+    private static function environment(array $set, array $env): array
+    {
+        $key = \PHP_OS_FAMILY === 'Windows' ? \strtoupper(...) : static fn(string $name): string => $name;
+        $drop = [];
+        foreach ([...\array_keys($set), ...\array_keys($env)] as $name) {
+            $drop[$key($name)] = true;
+        }
+
+        $result = [];
+        foreach (\getenv() as $name => $value) {
+            isset($drop[$key((string) $name)]) or $result[(string) $name] = $value;
+        }
+
+        return $set + $result;
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private static function tempFile(): string
+    {
+        $file = \tempnam(\sys_get_temp_dir(), 'trap-');
+        \is_string($file) && $file !== '' or throw new StartFailed('Unable to create a temporary file for the output of Trap.', '');
+
+        return $file;
+    }
+
+    private function readOutput(string $file): string
+    {
+        $output = (string) @\file_get_contents($file);
+
+        return (string) \preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $output);
+    }
+
+    /**
+     * Retries for a moment: Windows releases the file of a killed process with a delay.
+     */
+    private function remove(string $file): void
+    {
+        $deadline = \microtime(true) + 1.0;
+        while (\is_file($file) && !@\unlink($file) && \microtime(true) < $deadline) {
+            \usleep(20_000);
+        }
+    }
+
+    /**
+     * @throws StartFailed
+     */
+    private function waitUntilReady(float $startTimeout): void
+    {
+        \assert($this->process !== null);
+        $deadline = \microtime(true) + $startTimeout;
+        while (true) {
+            try {
+                if ($this->client->isReady()) {
+                    return;
+                }
+            } catch (McpException $e) {
+                $this->fail("Another server answered on port {$this->port}, or Trap refused the client: {$e->getMessage()}", $e);
+            }
+
+            $status = \proc_get_status($this->process);
+            $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before its MCP server answered at {$this->url}.");
+            \microtime(true) < $deadline or $this->fail("Trap did not answer at {$this->url} within {$startTimeout} s.");
+            \usleep(50_000);
+        }
+    }
+
+    /**
+     * @throws StartFailed
+     */
+    private function fail(string $message, ?\Throwable $previous = null): never
+    {
+        $this->terminate();
+
+        throw new StartFailed($message, $this->output(), $previous);
+    }
+
+    /**
+     * Ends the process and keeps the output, removing a temporary file.
+     */
+    private function terminate(): void
+    {
+        $process = $this->process;
+        if ($process === null) {
+            return;
+        }
+        $this->process = null;
+
+        if (\proc_get_status($process)['running']) {
+            if (\PHP_OS_FAMILY === 'Windows') {
+                // proc_terminate() would leave the children of a wrapper, as of a .bat command, alive
+                \exec("taskkill /F /T /PID {$this->pid} 2>NUL");
+            } else {
+                \proc_terminate($process, 15);
+                $deadline = \microtime(true) + 2.0;
+                while (\proc_get_status($process)['running'] && \microtime(true) < $deadline) {
+                    \usleep(20_000);
+                }
+                \proc_get_status($process)['running'] and \proc_terminate($process, 9);
+            }
+        }
+        \proc_close($process);
+
+        $this->output = $this->readOutput($this->outputFile);
+        $this->removeOutput and $this->remove($this->outputFile);
+    }
+}
