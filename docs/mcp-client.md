@@ -9,6 +9,7 @@ and OpenTelemetry, and the log lines of every source. The other tools, as the pr
 [`call()`](#any-tool).
 
 - [Connecting](#connecting)
+- [Starting Trap from tests](#starting-trap-from-tests)
 - [Marks](#marks)
 - [Waiting for events](#waiting-for-events)
 - [Queries](#queries)
@@ -73,6 +74,52 @@ while (!$mcp->isReady()) {
 `$mcp->server()` gives the `name`, `version`, `protocolVersion` and `contract` of the server, and `hasTool($name)`.
 
 The client and Trap of one release always match: the client ships in the same package.
+
+## Starting Trap from tests
+
+`TrapServer` starts a Trap of the test suite's own and gives a client of it. It works from any test framework:
+
+```php
+use Buggregator\Trap\Client\Mcp\TrapServer;
+
+$trap = TrapServer::start(logger: $logger);     // a free port; waits until the MCP server answers
+$mcp = $trap->client();                         // the same Mcp on every call
+
+// point the application at 127.0.0.1:$trap->port, then run the tests
+
+$trap->stop();                                  // or drop the object: the destructor stops Trap too
+```
+
+Trap listens on one port, `$trap->port`, and takes every kind of traffic there: dumps, Monolog, mails, Sentry,
+OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but the MCP one, and without the web UI.
+
+| Argument        | Default                     | Meaning                                                                                       |
+| --------------- | --------------------------- | --------------------------------------------------------------------------------------------- |
+| `$port`         | a free one                  | The port to listen on                                                                         |
+| `$host`         | `127.0.0.1`                 | The host the port listens on; `0.0.0.0` lets containers reach it, the client stays local      |
+| `$token`        | none                        | The token the MCP server asks for; `TRAP_MCP_TOKEN` of the environment is not used            |
+| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came in the output                   |
+| `$ui`           | `false`                     | Turns on the [web UI](web-ui.md) on the same port                                             |
+| `$options`      | none                        | More options of [`trap run`](cli.md#run), as `['--xdebug=9013']`                              |
+| `$env`          | none                        | Variables to add to the inherited environment; `null` removes one                             |
+| `$command`      | `PHP_BINARY` and `trap`     | What runs Trap, before the options                                                            |
+| `$outputFile`   | a temporary file            | Where Trap's output goes; a file given here is kept                                           |
+| `$logger`       | none                        | A PSR-3 logger that gets the output at debug level when Trap stops                            |
+| `$startTimeout` | `10.0` seconds              | How long to wait for the MCP server to answer                                                 |
+| `$timeout`      | `5.0` seconds               | The timeout of the client                                                                     |
+
+- `trap` is the one of the Composer bin directory of the running tool, as `vendor/bin/trap` next to
+  `vendor/bin/testo`, else the `bin/trap` of the package.
+- Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
+  refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
+  `TRAP_UI_PORT`, `TRAP_UI_HOST`. It sets `XDEBUG_MODE=off` unless `$env` names it, so a run with coverage does
+  not slow Trap down.
+- `start()` throws `StartFailed` with Trap's output when Trap exits, does not answer within `$startTimeout`, or
+  another server answers on the port. On a free port it picks, it tries another port twice when another server
+  took it first. Trap waits for a port that is taken rather than exiting, so a port taken by a process that never
+  answers ends at `$startTimeout`.
+- `stop()` ends the process, on Windows with its child processes, and does nothing the second time. `output()`
+  gives what Trap printed, without color codes; `isRunning()` tells whether it still runs.
 
 ## Marks
 
@@ -453,6 +500,7 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
 | `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
 | `WaitTimeout`          | `waitFor()` ran out of time                                                                  |
+| `StartFailed`          | `TrapServer::start()` got no answer of the Trap it started: `output`                         |
 
 A mistake in the calling code, as an empty filter, is an `InvalidArgumentException` or a `LogicException`.
 

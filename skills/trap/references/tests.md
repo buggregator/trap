@@ -111,7 +111,21 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
 ## Setup and cleanup
 
-- Start Trap once for the suite: `vendor/bin/trap --mcp=<port>` on a free port, with
+- Start Trap once for the suite with `Mcp\TrapServer`:
+
+  ```php
+  $trap = TrapServer::start(logger: $logger);  // a free port; returns once MCP answers
+  $mcp = $trap->client();                       // send everything to 127.0.0.1:$trap->port
+  $trap->stop();                                // after the suite; the destructor stops it too
+  ```
+
+  One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
+  containers), `token`, `senders: ['console']` to see what came in its output, `ui: true`, `options`, `env`,
+  `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s), `timeout`
+  (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables. A Trap
+  that exits, stays silent past `startTimeout`, or another server on the port throws `StartFailed` with Trap's
+  `output`. Trap runs with `XDEBUG_MODE=off` unless `env` sets it.
+- Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
   only, so not on Windows), an exception for a wrong token,
@@ -125,4 +139,4 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
 Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
 `UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`, `TooLarge`,
-`ScanIncomplete`; and `WaitTimeout`.
+`ScanIncomplete`; `WaitTimeout`; and `StartFailed`.
