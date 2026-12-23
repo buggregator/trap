@@ -33,6 +33,7 @@ final class TrapServer
         'TRAP_UI_PORT',
         'TRAP_UI_HOST',
         'SHELL_VERBOSITY',
+        'TRAP_LIFELINE',
     ];
 
     /**
@@ -47,10 +48,23 @@ final class TrapServer
     /** Tries of a free port when another server took the one picked before Trap bound it. */
     private const ATTEMPTS = 3;
 
+    /** What opens a lifeline and what Trap answers to it, as Trap's lifeline dispatcher reads and writes them */
+    private const LIFELINE_MARKER = 'TRAP-LIFELINE/1 ';
+
+    private const LIFELINE_ANSWER = self::LIFELINE_MARKER . "OK\n";
+
     /** @var resource|null */
     private $process;
 
     private ?string $output = null;
+
+    /**
+     * The connection Trap stops on once it closes, as the OS closes it when this process dies in any way; a child
+     * forked or started after it inherits a copy, and Trap runs while one is open.
+     *
+     * @var resource|null
+     */
+    private $lifeline = null;
 
     /** The process that started Trap: a child forked by the suite leaves Trap and its output to it */
     private readonly int $owner;
@@ -111,8 +125,12 @@ final class TrapServer
      * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
      * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
      * @param float $timeout The timeout of {@see client()}.
+     * @param bool $stopWithParent Trap stops by itself when this process ends without {@see stop()}, as when it is
+     *        killed: it holds a connection open to Trap, with the token of `TRAP_LIFELINE`. A Trap that does not take
+     *        it, as an older one of `$command`, fails the start.
      *
-     * @throws StartFailed The port is taken, Trap exited, did not answer in time, or another server answered.
+     * @throws StartFailed The port is taken, Trap exited, did not answer in time, another server answered, or Trap
+     *         did not take the lifeline.
      * @throws \InvalidArgumentException
      */
     public static function start(
@@ -128,6 +146,7 @@ final class TrapServer
         ?LoggerInterface $logger = null,
         float $startTimeout = 10.0,
         float $timeout = 5.0,
+        bool $stopWithParent = true,
     ): self {
         $port === null || ($port >= 1 && $port <= 65535)
             or throw new \InvalidArgumentException("The port must be 1 to 65535, got {$port}.");
@@ -160,7 +179,7 @@ final class TrapServer
         }
         foreach (\array_keys($env) as $name) {
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
-                "`{$name}` is set by start(): the port, host, token and ui go as its arguments.",
+                "`{$name}` is set by start(): the port, host, token, ui and stopWithParent go as its arguments.",
             );
         }
         $command === null || $command !== [] or throw new \InvalidArgumentException('The command must not be empty.');
@@ -189,6 +208,7 @@ final class TrapServer
                     $logger,
                     $startTimeout,
                     $timeout,
+                    $stopWithParent,
                 );
             } catch (StartFailed $e) {
                 $port === null && $attempt < self::ATTEMPTS && $e->getPrevious() instanceof PortLost or throw $e;
@@ -287,6 +307,7 @@ final class TrapServer
         ?LoggerInterface $logger,
         float $startTimeout,
         float $timeout,
+        bool $stopWithParent,
     ): self {
         $clientHost = self::clientHost($host);
         $url = "http://{$clientHost}:{$port}/mcp";
@@ -318,16 +339,7 @@ final class TrapServer
         // One file for both streams, opened for appending by each: a pipe nobody drains would block Trap once full
         \file_put_contents($file, '') !== false or throw new \InvalidArgumentException("Unable to write to `{$file}`.");
 
-        $own = [
-            'TRAP_TCP_PORTS' => (string) $port,
-            'TRAP_TCP_HOST' => $host,
-            'TRAP_MCP_PORT' => (string) $port,
-            'TRAP_MCP_HOST' => $host,
-            'TRAP_MCP_TOKEN' => $token ?? '',
-            // Symfony Console reads it before the options; a quiet run of a command in the suite leaves it at -1
-            'SHELL_VERBOSITY' => '0',
-        ];
-        $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
+        $lifeline = $stopWithParent ? \bin2hex(\random_bytes(16)) : null;
         $argv = [
             ...$command,
             "--port={$port}",
@@ -343,7 +355,7 @@ final class TrapServer
             [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['redirect', 1]],
             $pipes,
             null,
-            self::environment($own, $env),
+            self::environment(self::ownEnvironment($port, $host, $token, $ui, $lifeline), $env),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -369,6 +381,7 @@ final class TrapServer
         $reference = \WeakReference::create($server);
         \register_shutdown_function(static fn() => $reference->get()?->stop());
         $server->waitUntilReady($startTimeout, $timeout);
+        $lifeline === null or $server->holdLifeline($lifeline, $timeout);
 
         return $server;
     }
@@ -530,6 +543,32 @@ final class TrapServer
     }
 
     /**
+     * The variables of {@see OWN_ENV} that the arguments of {@see start()} set.
+     *
+     * @param non-empty-string $host
+     * @param non-empty-string|null $token
+     * @param non-empty-string|null $lifeline The token of the lifeline; null for none.
+     *
+     * @return array<non-empty-string, string>
+     */
+    private static function ownEnvironment(int $port, string $host, ?string $token, bool $ui, ?string $lifeline): array
+    {
+        $own = [
+            'TRAP_TCP_PORTS' => (string) $port,
+            'TRAP_TCP_HOST' => $host,
+            'TRAP_MCP_PORT' => (string) $port,
+            'TRAP_MCP_HOST' => $host,
+            'TRAP_MCP_TOKEN' => $token ?? '',
+            // Symfony Console reads it before the options; a quiet run of a command in the suite leaves it at -1
+            'SHELL_VERBOSITY' => '0',
+        ];
+        $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
+        $lifeline === null or $own['TRAP_LIFELINE'] = $lifeline;
+
+        return $own;
+    }
+
+    /**
      * @param array<non-empty-string, string|null> $env
      *
      * @return array<non-empty-string, string>
@@ -668,6 +707,29 @@ final class TrapServer
     }
 
     /**
+     * Opens the lifeline and waits for Trap to take it.
+     *
+     * @param non-empty-string $token
+     *
+     * @throws StartFailed
+     */
+    private function holdLifeline(string $token, float $timeout): void
+    {
+        $host = \str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
+        $stream = @\stream_socket_client("tcp://{$host}:{$this->port}", $errorCode, $error, $timeout);
+        \is_resource($stream) or $this->fail("Unable to open the lifeline to Trap at {$host}:{$this->port}: {$error}.");
+        $this->lifeline = $stream;
+
+        \stream_set_timeout($stream, (int) $timeout, (int) (\fmod($timeout, 1.0) * 1_000_000.0));
+        $sent = @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
+        $answer = $sent === false ? false : @\fgets($stream, \strlen(self::LIFELINE_ANSWER) + 1);
+        $answer === self::LIFELINE_ANSWER or $this->fail(
+            "Trap did not take the lifeline within {$timeout} s, as a Trap older than this client would not: pass"
+            . ' `stopWithParent: false` to run it.',
+        );
+    }
+
+    /**
      * Whether Trap printed that it listens on the port; it does so once the port is bound.
      */
     private function hasBound(): bool
@@ -710,6 +772,10 @@ final class TrapServer
             }
         }
         \proc_close($process);
+        // Only now: Trap would print that this process is gone on its way out
+        $lifeline = $this->lifeline;
+        $this->lifeline = null;
+        \is_resource($lifeline) and \fclose($lifeline);
 
         $this->output = $this->readOutput($this->outputFile);
         $this->removeOutput and $this->remove($this->outputFile);

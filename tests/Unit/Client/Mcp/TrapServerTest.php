@@ -145,6 +145,25 @@ final class TrapServerTest
         });
     }
 
+    public function setsTheLifelineTokenOnlyWithTheLifeline(): void
+    {
+        $own = new \ReflectionMethod(TrapServer::class, 'ownEnvironment');
+
+        Assert::same($own->invoke(null, 8000, '127.0.0.1', null, false, 'f00d')['TRAP_LIFELINE'] ?? null, 'f00d');
+        Assert::false(\array_key_exists('TRAP_LIFELINE', $own->invoke(null, 8000, '127.0.0.1', null, false, null)));
+    }
+
+    /**
+     * An inherited token would make Trap take the lifeline of another process, or stop on its close.
+     */
+    public function dropsAnInheritedLifelineToken(): void
+    {
+        self::withVariables(['TRAP_LIFELINE' => 'inherited'], static function (): void {
+            Assert::false(\array_key_exists('TRAP_LIFELINE', self::environment([], [])));
+            Assert::same(self::environment(['TRAP_LIFELINE' => 'own'], [])['TRAP_LIFELINE'], 'own');
+        });
+    }
+
     /**
      * The vendor directory comes from the autoloader's path, so a bin directory set apart from it still counts.
      */
@@ -259,6 +278,7 @@ final class TrapServerTest
     #[DataSet([['env' => ['trap_tcp_ports' => '9000']], '`trap_tcp_ports` is set by start()'], 'own variable in lower case')]
     #[DataSet([['env' => ['TRAP_UI_HOST' => null]], '`TRAP_UI_HOST` is set by start()'], 'own variable removed')]
     #[DataSet([['env' => ['SHELL_VERBOSITY' => '-1']], '`SHELL_VERBOSITY` is set by start()'], 'verbosity variable')]
+    #[DataSet([['env' => ['TRAP_LIFELINE' => 'token']], '`TRAP_LIFELINE` is set by start()'], 'lifeline variable')]
     #[DataSet([['options' => ['--quiet']], '`--quiet` would hide the line'], 'quiet option')]
     #[DataSet([['options' => ['-q']], '`-q` would hide the line'], 'short quiet option')]
     #[DataSet([['options' => ['-qv']], '`-qv` would hide the line'], 'quiet option before another short one')]

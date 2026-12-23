@@ -343,6 +343,31 @@ final class TrapProcess
         return $this->process !== null && \proc_get_status($this->process)['running'];
     }
 
+    /**
+     * Waits for the process to exit by itself.
+     *
+     * @return int|null The exit code; null while it runs past the timeout.
+     */
+    public function waitForExit(float $timeout = 5.0): ?int
+    {
+        $deadline = \microtime(true) + $timeout;
+        while ($this->process !== null) {
+            // Only the first status after the exit has the exit code
+            $status = \proc_get_status($this->process);
+            if (!$status['running']) {
+                \proc_close($this->process);
+                $this->process = null;
+                return $status['exitcode'];
+            }
+            if (\microtime(true) >= $deadline) {
+                return null;
+            }
+            \usleep(20_000);
+        }
+
+        return null;
+    }
+
     public function stop(): void
     {
         if ($this->process === null) {
@@ -431,6 +456,7 @@ final class TrapProcess
             'TRAP_UI_HOST' => '127.0.0.1',
             'TRAP_MCP_HOST' => '127.0.0.1',
             'TRAP_MCP_TOKEN' => '',
+            'TRAP_LIFELINE' => '',
             'TRAP_TLS_CERT' => '',
             'TRAP_TLS_KEY' => '',
             'TRAP_XHPROF_PATH' => $workDir . '/xhprof',

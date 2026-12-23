@@ -93,20 +93,21 @@ $trap->stop();                                  // or drop the object: the destr
 Trap listens on one port, `$trap->port`, and takes every kind of traffic there: dumps, Monolog, mails, Sentry,
 OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but the MCP one, and without the web UI.
 
-| Argument        | Default                     | Meaning                                                                                       |
-| --------------- | --------------------------- | --------------------------------------------------------------------------------------------- |
-| `$port`         | a free one                  | The port to listen on                                                                         |
-| `$host`         | `127.0.0.1`                 | The host the port listens on; `0.0.0.0` lets containers reach it, the client stays local      |
-| `$token`        | none                        | The token the MCP server asks for; `TRAP_MCP_TOKEN` of the environment is not used            |
-| `$senders`      | none                        | More [senders](senders.md), as `['console']` to see what came; not `ui` or `xdebug`           |
-| `$ui`           | `false`                     | Turns on the [web UI](web-ui.md) on the same port                                             |
-| `$options`      | none                        | More options of [`trap run`](cli.md#run), as `['--xdebug=9013']`                              |
-| `$env`          | none                        | Variables to add to the inherited environment; `null` removes one                             |
-| `$command`      | `PHP_BINARY` and `trap`     | What runs Trap, before the options                                                            |
-| `$outputFile`   | a temporary file            | Where Trap's output goes; a file given here is kept                                           |
-| `$logger`       | none                        | A PSR-3 logger that gets the output at debug level when Trap stops                            |
-| `$startTimeout` | `10.0` seconds              | How long to wait for the MCP server to answer, per port tried                                 |
-| `$timeout`      | `5.0` seconds               | The timeout of the client                                                                     |
+| Argument          | Default                 | Meaning                                                                                  |
+| ----------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
+| `$port`           | a free one              | The port to listen on                                                                    |
+| `$host`           | `127.0.0.1`             | The host the port listens on; `0.0.0.0` lets containers reach it, the client stays local |
+| `$token`          | none                    | The token the MCP server asks for; `TRAP_MCP_TOKEN` of the environment is not used       |
+| `$senders`        | none                    | More [senders](senders.md), as `['console']` to see what came; not `ui` or `xdebug`      |
+| `$ui`             | `false`                 | Turns on the [web UI](web-ui.md) on the same port                                        |
+| `$options`        | none                    | More options of [`trap run`](cli.md#run), as `['--xdebug=9013']`                         |
+| `$env`            | none                    | Variables to add to the inherited environment; `null` removes one                        |
+| `$command`        | `PHP_BINARY` and `trap` | What runs Trap, before the options                                                       |
+| `$outputFile`     | a temporary file        | Where Trap's output goes; a file given here is kept                                      |
+| `$logger`         | none                    | A PSR-3 logger that gets the output at debug level when Trap stops                       |
+| `$startTimeout`   | `10.0` seconds          | How long to wait for the MCP server to answer, per port tried                            |
+| `$timeout`        | `5.0` seconds           | The timeout of the client                                                                |
+| `$stopWithParent` | `true`                  | Trap stops by itself once this process ends, however it ends                             |
 
 - `trap` is the one of the Composer bin directory of the running tool, as `vendor/bin/trap` next to
   `vendor/bin/testo`, else the `bin/trap` of the package, or Trap's own phar. A PHP that is no CLI, as phpdbg, runs
@@ -118,8 +119,8 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   application in a container needs the host as the container sees it, as `host.docker.internal`.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
-  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; inherited ones are dropped, the UI ones too when `$ui` is
-  off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet`, `--silent` in `$options`,
+  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`, `TRAP_LIFELINE`; inherited ones are dropped, the UI ones too
+  when `$ui` is off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet`, `--silent` in `$options`,
   `-p` and `-s` in a group of short options too, as `-vp1025`, and a group that starts with `-q`, as `-qv`; and the
   `ui` and `xdebug` senders in `$senders`: each would listen on a port of its own. It sets `XDEBUG_MODE=off` unless
   `$env` names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
@@ -128,8 +129,8 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   an inherited one does not open the [Xdebug debugger](xdebug.md)'s port; `--xdebug=<port>` in `$options` or
   `XDEBUG_PROXY_ENABLED=true` in `$env` still does.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
-  `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
-  a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
+  `$startTimeout`, another server answers on the port, or Trap does not take the lifeline. It binds the port for a
+  moment before it starts Trap, so a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
   output, as does a port in a range Windows reserves; outside Windows a socket that sets `SO_REUSEADDR` and does
   not listen passes. For `0.0.0.0` it binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows and
   macOS are the exception for a process that listens on the wildcard address, as Docker Desktop or a Trap on
@@ -146,10 +147,18 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   process the suite forked. A suite that dies of a fatal error stops it too. `output()` gives what Trap printed,
   without color codes; `isRunning()` tells whether it still runs, in a forked child by whether the process lives
   and its MCP server answers. One object owns the process: it can't be cloned.
-- A suite killed outright, as by `SIGKILL`, the stop button of an IDE or a cancelled CI job, runs no code of its
-  own, so its Trap keeps running and holds the port. Find it by the port, with `lsof -i :<port>` or
-  `netstat -ano | findstr :<port>` on Windows, and end it. Trap also inherits what the suite had open when it
-  started, sockets included: a port the suite listened on then stays held until Trap stops.
+- With `$stopWithParent`, Trap stops by itself when the suite ends without `stop()`, as when it is killed by
+  `SIGKILL`, the stop button of an IDE or a cancelled CI job, which runs no code of the suite. `start()` opens a
+  connection to Trap, the lifeline, and keeps it open: Trap runs with a random `TRAP_LIFELINE` token, takes the
+  connection that presents it, and exits with code 0 once it closes, printing
+  `The process that started Trap is gone: stopping.`. The OS closes the connection however the suite dies. A child
+  process the suite forked, or started after `start()`, as an application server, inherits a copy of it, so Trap
+  runs until the last of them ends. A Trap that does not take
+  the lifeline within `$timeout`, as an older one run by `$command`, fails the start; `stopWithParent: false`
+  runs it, and then a suite killed outright leaves its Trap running on the port: find it with `lsof -i :<port>`,
+  or `netstat -ano | findstr :<port>` on Windows, and end it.
+- Trap inherits what the suite had open when it started, sockets included: a port the suite listened on then
+  stays held until Trap stops.
 
 A plugin of a test framework can use a Trap that already runs, as one started by hand, and start its own only
 when none answers. `isReady()` is `false` when nothing listens, and throws when something else answers there:

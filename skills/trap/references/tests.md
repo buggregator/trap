@@ -122,8 +122,8 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
   containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
-  (10 s), `timeout` (of the client). The ports, hosts, token and senders go as arguments: `env` refuses their
-  `TRAP_*` variables and `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses `-p`, `--port`,
+  (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments: `env` refuses their
+  `TRAP_*` variables, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses `-p`, `--port`,
   `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`, and `-p`, `-s` grouped (`-vp1025`) and a
   group starting with `-q` (`-qv`) too: Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off`
   unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in
@@ -146,9 +146,13 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
   `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
   Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
-- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) leaves its Trap running on the port: find
-  it by the port (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open
-  sockets, so a port the suite listened on at `start()` stays held while Trap runs.
+- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: `start()` holds a
+  connection to Trap open, the lifeline, presenting the random `TRAP_LIFELINE` Trap runs with, and Trap exits with
+  code 0 once it closes (`The process that started Trap is gone: stopping.`). A child forked or started after `start()` (an
+  application server) inherits a copy, so Trap runs until the last one ends. A Trap that does not take it within `timeout`, as an older one of `command`, throws
+  `StartFailed`; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
+  (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a
+  port the suite listened on at `start()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages

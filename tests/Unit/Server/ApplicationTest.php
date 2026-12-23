@@ -19,6 +19,7 @@ use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\Middleware\UndecodedBodyGuard;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
+use Buggregator\Trap\Server\Lifelines;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Buffer;
 use Buggregator\Trap\Server\Proto\Frame;
@@ -26,6 +27,7 @@ use Buggregator\Trap\Server\Sender;
 use Buggregator\Trap\Server\Sender\HttpEndpoint;
 use Buggregator\Trap\Server\Sender\ObservesHttpHost;
 use Buggregator\Trap\Server\Sender\ServesHttp;
+use Buggregator\Trap\Server\Traffic;
 use Buggregator\Trap\Server\Traffic\Dispatcher\Http;
 use Buggregator\Trap\Server\Traffic\Inspector;
 use Buggregator\Trap\Server\Traffic\Parser;
@@ -239,6 +241,56 @@ final class ApplicationTest
         $this->application([], [new EventSender()], modules: [HttpDumpModule::class, TakingHttpUi::class]);
     }
 
+    public function testEveryInspectorTakesLifelinesOnlyWithTheToken(): void
+    {
+        $map = [new SocketServer(port: 9912)];
+        $senders = [self::endpointSender(9912), self::endpointSender(9999)];
+
+        $with = $this->application($map, $senders, ['TRAP_LIFELINE' => 'f00d']);
+        $without = $this->application($map, $senders);
+
+        // The core inspector and the one of the endpoint sharing the TCP port; the endpoint on its own port takes HTTP
+        Assert::same(self::lifelineDispatchers($with), 2);
+        Assert::same(self::lifelineDispatchers($without), 0);
+        $with->destroy();
+        $without->destroy();
+    }
+
+    /**
+     * Every protocol of the modules is asked before or beside the lifeline: none may take its line.
+     */
+    #[DataSet([0.0], 'at once')]
+    #[DataSet([5.0], 'after a silence')]
+    public function testNoOtherDispatcherTakesTheLifelineLine(float $silence): void
+    {
+        $container = Bootstrap::init()->withConfig(environment: ['TRAP_LIFELINE' => 'f00d'])->finish();
+        $container->set(new Logger(new BufferedOutput()));
+        $app = new Application($container);
+
+        $taken = [];
+        foreach (self::read(self::read($app, 'processors')[0], 'dispatchers') as $dispatcher) {
+            \assert($dispatcher instanceof Traffic\Dispatcher);
+            $dispatcher->detect("TRAP-LIFELINE/1 f00d\n", $silence) === true and $taken[] = $dispatcher::class;
+        }
+        $app->destroy();
+
+        Assert::same($taken, [Traffic\Dispatcher\Lifeline::class]);
+    }
+
+    public function testRunStopsOnceTheLastLifelineCloses(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+
+        $app->run();
+
+        Assert::same($this->output->fetch(), "The process that started Trap is gone: stopping.\n");
+        Assert::same(self::read($app, 'processors'), []);
+    }
+
     /**
      * @param list<Middleware> $middlewares
      * @param list<RequestHandler> $handlers
@@ -354,6 +406,21 @@ final class ApplicationTest
         }
 
         return $dispatchers;
+    }
+
+    private static function lifelineDispatchers(Application $app): int
+    {
+        $count = 0;
+        foreach (self::read($app, 'processors') as $processor) {
+            if (!$processor instanceof Inspector) {
+                continue;
+            }
+            foreach (self::read($processor, 'dispatchers') as $dispatcher) {
+                $dispatcher instanceof Traffic\Dispatcher\Lifeline and ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /**

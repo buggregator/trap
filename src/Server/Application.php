@@ -49,6 +49,8 @@ final class Application implements Processable, Cancellable, Destroyable
     /** Null when no sender consumes events: then frames are not mapped at all. */
     private readonly ?EventCollector $collector;
 
+    private readonly Lifelines $lifelines;
+
     /**
      * @param SocketServer[] $map
      * @param Sender[] $senders
@@ -61,6 +63,7 @@ final class Application implements Processable, Cancellable, Destroyable
         private readonly ?Context $tls = null,
     ) {
         $this->logger = $this->container->get(Logger::class);
+        $this->lifelines = $this->container->get(Lifelines::class);
         $this->buffer = new Buffer(bufferSize: 10485760, timer: 0.1);
         $this->container->set($this->buffer);
 
@@ -113,7 +116,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $gc === null or \gc_disable();
         $pacer = new LoopPacer($sleep);
 
-        while (true) {
+        while (!$this->lifelines->isCut()) {
             $this->process($this->senders);
             if ($gc?->isReady()) {
                 \gc_collect_cycles();
@@ -126,6 +129,9 @@ final class Application implements Processable, Cancellable, Destroyable
                 }
             }
         }
+
+        $this->logger->print('The process that started Trap is gone: stopping.');
+        $this->destroy();
     }
 
     /**
@@ -425,6 +431,7 @@ final class Application implements Processable, Cancellable, Destroyable
     private function dispatchers(Modules $modules, Traffic\Dispatcher\Http $http): array
     {
         $dispatchers = [$http];
+        $this->lifelines->enabled() and $dispatchers[] = $this->container->make(Traffic\Dispatcher\Lifeline::class);
         foreach ($modules->implementing(Traffic\ProvidesDispatchers::class) as $module) {
             foreach ($module->dispatchers() as $class) {
                 $dispatchers[] = $this->container->make($class);

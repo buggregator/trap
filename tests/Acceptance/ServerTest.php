@@ -1076,6 +1076,62 @@ final class ServerTest
     }
 
     /**
+     * Trap stops cleanly once the last lifeline closes: a child the suite forked holds a copy of it.
+     */
+    public function testTrapStopsWhenTheLastLifelineCloses(): void
+    {
+        $trap = $this->trap = TrapProcess::start(
+            'lifeline',
+            ["--port=$this->port", '--sender=file', '--sender=console'],
+            ['TRAP_TCP_PORTS' => (string) $this->port, 'TRAP_LIFELINE' => 'acceptance-token'],
+            [$this->port],
+        );
+        $first = self::openLifeline($this->port, 'acceptance-token');
+        $second = self::openLifeline($this->port, 'acceptance-token');
+
+        \fclose($first);
+        \usleep(300_000);
+        Assert::true(TrapProcess::isListening($this->port));
+        \fclose($second);
+
+        Assert::same($trap->waitForExit(), 0);
+        Assert::string($trap->output())
+            ->contains('The process that started Trap is gone: stopping.')
+            // A lifeline is no event for the senders
+            ->notContains('acceptance-token');
+    }
+
+    public function testLifelineOfAnotherTokenIsRefused(): void
+    {
+        $trap = $this->trap = TrapProcess::start(
+            'lifeline-refused',
+            ["--port=$this->port", '--sender=console'],
+            ['TRAP_TCP_PORTS' => (string) $this->port, 'TRAP_LIFELINE' => 'acceptance-token'],
+            [$this->port],
+        );
+
+        $answer = TrapProcess::exchange($this->port, "TRAP-LIFELINE/1 another-token\n");
+
+        Assert::same($answer, '');
+        Assert::true($trap->isRunning());
+        Assert::string($trap->output())->notContains('another-token');
+    }
+
+    /**
+     * @return resource
+     */
+    private static function openLifeline(int $port, string $token)
+    {
+        $socket = \stream_socket_client("tcp://127.0.0.1:$port", $errno, $error, 5.0)
+            ?: throw new \RuntimeException("Unable to connect to port $port: $error");
+        \stream_set_timeout($socket, 5);
+        TrapProcess::write($socket, "TRAP-LIFELINE/1 {$token}\n");
+        Assert::same(\fgets($socket), "TRAP-LIFELINE/1 OK\n");
+
+        return $socket;
+    }
+
+    /**
      * @param resource $socket
      */
     private static function readSmtpReply($socket): string
