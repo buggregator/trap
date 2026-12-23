@@ -56,13 +56,20 @@ final class SpanObject
             'service_name' => $node->service === '' ? null : $node->service,
             'peer_type' => $node instanceof Span ? $node->peer->type : null,
             'peer_address' => $node instanceof Span ? $node->peer->address : null,
-            // An empty PHP array would be a JSON list
-            'attributes' => $node->attributes === [] ? null : $node->attributes,
+            'attributes' => self::attributes($node),
         ];
 
         return $node instanceof Transaction
             ? $span + ['is_transaction' => true, 'transaction_id' => $node->id]
             : $span;
+    }
+
+    /**
+     * @return array<array-key, mixed>|null Null for none: an empty PHP array would be a JSON list.
+     */
+    public static function attributes(Span|Transaction $node): ?array
+    {
+        return $node->attributes === [] ? null : $node->attributes;
     }
 
     /**

@@ -99,30 +99,30 @@ Server 2.21 lists both `sentry_traces_list` and `traces_list`, one handler under
 Server 2.21 lists both `sentry_trace_get` and `trace_get`. Under the contract `trace_get` changes as follows, and
 `sentry_trace_get` becomes its [old route](conventions.md#renamed-tools), unlisted.
 
-| Server 2.21                                                                          | Under the contract                                                                                |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| JSON by default                                                                      | Text by default; `format: spans` for the object                                                   |
-| A tree of spans in `children`                                                        | A flat list of `spans` with `parent_span_id`                                                      |
-| Empty span fields left out                                                           | Every field present, null when empty; `is_transaction` and `transaction_id` only on a transaction |
-| `description` cut at 500 characters                                                  | Not cut                                                                                           |
-| Per span `origin`                                                                    | Left out; the place of a repeated query is in `n_plus_one`                                        |
-| `errors`                                                                             | `related_errors`, with `uuid`                                                                     |
-| `n_plus_one[].example_span_ids`, at most 3                                           | `span_ids`, all of them                                                                           |
-| `spans_truncated: {"shown", "total"}`                                                | `spans_omitted: {"reason": "too_many", "count", "limit"}`                                         |
-| Top-level `span_count`                                                               | `summary.span_count`                                                                              |
-| `summary.error_logs` of the Sentry and OpenTelemetry logs                            | Of every source; `error_count` and `status` follow                                                |
-| Top-level `queue_jobs`                                                               | Left out: the queue jobs of a trace have no tool of the contract                                  |
-| `transaction.start_ts`, `end_ts`, ISO 8601                                           | `transaction.timestamp`, `end_timestamp`, numbers                                                 |
-| `transaction.op`, `transaction.service_name` an empty string when none               | Null                                                                                              |
-| `errors[].span_id`, `exception_type`, `exception_value` an empty string when none    | `related_errors[]` ones null                                                                      |
-| `errors[].received_at`, ISO 8601                                                     | `related_errors[].timestamp`, a number                                                            |
-| A trace without a transaction: not found                                             | Found, with `transaction` null                                                                    |
-| `max_spans` 0 or below: the default; above 2 000: 2 000                              | The call fails                                                                                    |
-| `max_spans` without a format                                                         | Fails, as text is the default: pass `format: spans` with it                                       |
-| An empty `project`: the whole trace                                                  | The call fails; leave it out for the whole trace                                                  |
-| `start_offset_ms` 0 for a span of unknown start, or when the root's start is unknown | Null for a span of unknown start; from the earliest known start when the root's is unknown        |
-| `peer_type` left out when `unknown`                                                  | `unknown`                                                                                         |
-| Added                                                                                | Arguments `format`, `max_length`; span fields `source`, `peer_address`, `attributes`              |
+| Server 2.21                                                                          | Under the contract                                                                                                                                    |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSON by default                                                                      | Text by default; `format: spans` for the object                                                                                                       |
+| A tree of spans in `children`                                                        | A flat list of `spans` with `parent_span_id`                                                                                                          |
+| Empty span fields left out                                                           | Every field present, null when empty; `is_transaction` and `transaction_id` only on a transaction                                                     |
+| `description` cut at 500 characters                                                  | Not cut                                                                                                                                               |
+| Per span `origin`                                                                    | Left out; the place of a repeated query is in `n_plus_one`                                                                                            |
+| `errors`                                                                             | `related_errors`, with `uuid`                                                                                                                         |
+| `n_plus_one[].example_span_ids`, at most 3                                           | `span_ids`, all of them                                                                                                                               |
+| `spans_truncated: {"shown", "total"}`                                                | `spans_omitted: {"reason": "too_many", "count", "limit"}`                                                                                             |
+| Top-level `span_count`                                                               | `summary.span_count`                                                                                                                                  |
+| `summary.error_logs` of the Sentry and OpenTelemetry logs                            | Of every source; `error_count` and `status` follow                                                                                                    |
+| Top-level `queue_jobs`                                                               | Left out: the queue jobs of a trace have no tool of the contract                                                                                      |
+| `transaction.start_ts`, `end_ts`, ISO 8601                                           | `transaction.timestamp`, `end_timestamp`, numbers                                                                                                     |
+| `transaction.op`, `transaction.service_name` an empty string when none               | Null                                                                                                                                                  |
+| `errors[].span_id`, `exception_type`, `exception_value` an empty string when none    | `related_errors[]` ones null                                                                                                                          |
+| `errors[].received_at`, ISO 8601                                                     | `related_errors[].timestamp`, a number                                                                                                                |
+| A trace without a transaction: not found                                             | Found, with `transaction` null                                                                                                                        |
+| `max_spans` 0 or below: the default; above 2 000: 2 000                              | The call fails                                                                                                                                        |
+| `max_spans` without a format                                                         | Fails, as text is the default: pass `format: spans` with it                                                                                           |
+| An empty `project`: the whole trace                                                  | The call fails; leave it out for the whole trace                                                                                                      |
+| `start_offset_ms` 0 for a span of unknown start, or when the root's start is unknown | Null for a span of unknown start; from the earliest known start when the root's is unknown                                                            |
+| `peer_type` left out when `unknown`                                                  | `unknown`                                                                                                                                             |
+| Added                                                                                | Arguments `format`, `max_length`; span fields `source`, `peer_address`, `attributes`; `transaction` fields `parent_span_id`, `is_error`, `attributes` |
 
 `duration_ms` of the whole trace and `related_log_count` of every source keep their names and meanings; the
 durations may have a fraction now, as in [Every tool](#every-tool).

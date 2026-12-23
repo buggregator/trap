@@ -79,7 +79,8 @@ final class GetTrace implements RenamedTool
             . 'tell it, the ID of the first span and the query with its values as `?`; then the tree of its spans '
             . 'and transactions with kind, duration, offset from the trace start, status, attributes, events and '
             . 'links. `format: spans` gives an object for code: `transaction`, the root transaction (null while '
-            . 'none has arrived); `summary` with the counts and `status` of `traces_list`; `spans`, a flat list '
+            . 'none has arrived), with `parent_span_id`, `is_error` and `attributes` as a span has them; '
+            . '`summary` with the counts and `status` of `traces_list`; `spans`, a flat list '
             . 'with `parent_span_id` to build the tree from, the earliest start first, `start_offset_ms` from the '
             . 'start of the root, each with `op`, `description`, `status`, `duration_ms`, `is_error`, `source`, '
             . '`service_name`, `peer_type` and `peer_address` (what it called), `attributes`, and '
@@ -297,14 +298,17 @@ final class GetTrace implements RenamedTool
                 'transaction_name' => $root->name,
                 'op' => $root->op,
                 'status' => $root->status,
+                'is_error' => $root->isError(),
                 'timestamp' => Time::output($root->start),
                 'end_timestamp' => Time::output($root->end),
                 'duration_ms' => TraceSummary::milliseconds($root->start, $root->end),
                 'sources' => $summary->sources,
                 'span_id' => SpanObject::spanId($root),
+                'parent_span_id' => $root->parentSpanId,
                 'source' => $root->source->value,
                 'service_name' => $root->service === '' ? null : $root->service,
                 'profile_uuid' => $this->profileOf($root->id),
+                'attributes' => SpanObject::attributes($root),
             ],
             'summary' => [
                 'status' => $summary->status($counts),

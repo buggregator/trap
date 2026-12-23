@@ -44,14 +44,17 @@ The trace as an object in `structuredContent`:
         "transaction_name": "POST /checkout",
         "op": "http.server",
         "status": "ok",
+        "is_error": false,
         "timestamp": 1765102242.033412,
         "end_timestamp": 1765102242.441002,
         "duration_ms": 407.59,
         "sources": ["sentry", "otel"],
         "span_id": "3a9d5f1b7c2e4801",
+        "parent_span_id": null,
         "source": "sentry",
         "service_name": "shop",
-        "profile_uuid": null
+        "profile_uuid": null,
+        "attributes": {"http.request.method": "POST"}
     },
     "summary": {
         "status": "error",
@@ -102,7 +105,11 @@ The trace as an object in `structuredContent`:
 }
 ```
 
-- `transaction` is the [root](traces_list.md#the-root-of-a-trace) transaction; null while none has arrived.
+- `transaction` is the [root](traces_list.md#the-root-of-a-trace) transaction; null while none has arrived. Its
+  `parent_span_id`, `is_error` and `attributes` are those of a span: `parent_span_id` is not null when the root
+  continues a remote call; `is_error` as in
+  [Errors of a trace](traces_list.md#errors-of-a-trace); `attributes`, null when it has none, are the attributes of
+  an OpenTelemetry entry span, and `contexts.trace.data` of a Sentry transaction.
 - `start_offset_ms` of a span counts from `transaction.timestamp`; while `transaction` or its `timestamp` is null,
   from the earliest known start of any span, so no span has a negative one then. A span that started before the
   root transaction has a negative one.

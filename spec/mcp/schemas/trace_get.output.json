@@ -50,21 +50,27 @@
                 "transaction_name": {"type": ["string", "null"]},
                 "op": {"type": ["string", "null"]},
                 "status": {"type": "string"},
+                "is_error": {"$ref": "#/$defs/span/properties/is_error"},
                 "timestamp": {"$ref": "#/$defs/time"},
                 "end_timestamp": {"$ref": "#/$defs/time"},
                 "duration_ms": {"$ref": "#/$defs/ms", "description": "Of the root alone."},
                 "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "description": "Of the whole trace, Sentry first."},
                 "span_id": {"type": ["string", "null"]},
+                "parent_span_id": {
+                    "$ref": "#/$defs/span/properties/parent_span_id",
+                    "description": "Not null when the root continues a remote call."
+                },
                 "source": {"$ref": "#/$defs/source"},
                 "service_name": {"type": ["string", "null"]},
                 "profile_uuid": {
                     "type": ["string", "null"],
                     "description": "The `uuid` of the profiler event of the transaction, for `event_get`."
-                }
+                },
+                "attributes": {"$ref": "#/$defs/span/properties/attributes"}
             },
             "required": [
-                "id", "transaction_name", "op", "status", "timestamp", "end_timestamp", "duration_ms", "sources",
-                "span_id", "source", "service_name", "profile_uuid"
+                "id", "transaction_name", "op", "status", "is_error", "timestamp", "end_timestamp", "duration_ms",
+                "sources", "span_id", "parent_span_id", "source", "service_name", "profile_uuid", "attributes"
             ]
         },
         "summary": {

@@ -123,14 +123,17 @@ final class GetTraceTest
             'transaction_name' => 'POST /checkout',
             'op' => 'http.server',
             'status' => 'ok',
+            'is_error' => false,
             'timestamp' => 1_700_000_000.0,
             'end_timestamp' => 1_700_000_000.25,
             'duration_ms' => 250.0,
             'sources' => ['sentry'],
             'span_id' => 'aaaaaaaaaaaaaaaa',
+            'parent_span_id' => null,
             'source' => 'sentry',
             'service_name' => 'checkout-api',
             'profile_uuid' => $profile->event->uuid,
+            'attributes' => null,
         ]);
         Assert::same($result['summary'], [
             'status' => 'error',
@@ -226,6 +229,30 @@ final class GetTraceTest
         $result = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans']);
 
         Assert::same($result['transaction']['span_id'], 't1');
+    }
+
+    public function testRootHasTheParentFailureAndAttributesOfASpan(): void
+    {
+        $trap = new Trap();
+        $batch = new Batch('default');
+        $batch->transactions[] = new Transaction('t1', 'default', self::TRACE, 'a0', 'remote', 'GET /', 'http.server', 'internal_error', 1.0, 2.0, Source::Otel, 'web', ['http.route' => '/']);
+        $trap->get(TelemetryStore::class)->add($batch);
+
+        $root = $trap->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same(
+            [$root['parent_span_id'], $root['is_error'], $root['attributes']],
+            ['remote', true, ['http.route' => '/']],
+        );
+    }
+
+    public function testOtlpServerSpanAttributesReachTheRoot(): void
+    {
+        $root = self::trap()->get(GetTrace::class)->call(['trace_id' => self::TRACE, 'format' => 'spans'])['transaction'];
+
+        Assert::same($root['transaction_name'], 'GET /orders');
+        Assert::same([$root['parent_span_id'], $root['is_error']], [null, false]);
+        Assert::same($root['attributes']['http.response.status_code'] ?? null, 200);
     }
 
     public function testOtherTransactionsAreSpansOfTheirServices(): void
