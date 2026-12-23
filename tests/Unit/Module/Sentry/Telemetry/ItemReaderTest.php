@@ -96,22 +96,32 @@ final class ItemReaderTest
 
         ItemReader::read($batch, 'transaction', [
             'contexts' => ['trace' => ['trace_id' => self::TRACE, 'span_id' => 'aaaaaaaaaaaaaaaa', 'data' => ['a', 'b']]],
-            'spans' => [['span_id' => 'bbbbbbbbbbbbbbbb', 'data' => ['0' => 'a', '1' => 'b']]],
+            'spans' => [['span_id' => 'bbbbbbbbbbbbbbbb', 'data' => ['a']]],
         ]);
         ItemReader::read($batch, 'span', ['items' => [
             ['trace_id' => self::TRACE, 'span_id' => 'cccccccccccccccc', 'is_segment' => true, 'data' => ['a']],
             ['trace_id' => self::TRACE, 'span_id' => 'dddddddddddddddd', 'data' => ['a'], 'attributes' => ['b']],
         ]]);
         ItemReader::read($batch, 'log', ['items' => [['body' => 'x', 'attributes' => ['a']]]]);
-        ItemReader::read($batch, 'trace_metric', ['items' => [['name' => 'orders', 'value' => 1, 'attributes' => ['0' => 'a']]]]);
+        ItemReader::read($batch, 'trace_metric', ['items' => [['name' => 'orders', 'value' => 1, 'attributes' => ['a']]]]);
 
-        Assert::same(
-            [$batch->transactions[0]->attributes, $batch->transactions[1]->attributes],
-            [[], []],
-            'A JSON list would go out where an object is expected.',
-        );
-        Assert::same([$batch->spans[0]->attributes, $batch->spans[1]->attributes], [[], []]);
-        Assert::same([$batch->logs[0]->attributes, $batch->metrics[0]->attributes], [[], []]);
+        // A JSON list would go out where an object is expected
+        Assert::same($batch->transactions[0]->attributes, [], 'transaction');
+        Assert::same($batch->spans[0]->attributes, [], 'span of a transaction');
+        Assert::same($batch->transactions[1]->attributes, [], 'segment');
+        Assert::same($batch->spans[1]->attributes, [], 'v2 span');
+        Assert::same($batch->logs[0]->attributes, [], 'log line');
+        Assert::same($batch->metrics[0]->attributes, [], 'trace metric');
+    }
+
+    public function testMapOfIntegerKeysThatIsNoListIsKept(): void
+    {
+        $batch = new Batch('default');
+
+        // JSON `{"1": "a"}`: an object all the same
+        ItemReader::read($batch, 'log', ['items' => [['body' => 'x', 'attributes' => [1 => 'a']]]]);
+
+        Assert::same($batch->logs[0]->attributes, [1 => 'a']);
     }
 
     public function testReadsV2SpansAndTurnsSegmentIntoTransaction(): void
