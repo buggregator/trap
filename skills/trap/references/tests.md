@@ -132,12 +132,11 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   silent past `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's
   `output`. A port another process listens on or holds bound fails at once as
   `Port <port> is taken: <reason>.` with an empty `output` (for `0.0.0.0` and `::`, also one held on `127.0.0.1` or
-  `::1`); it passes on Windows for a process on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`, and
-  Trap then takes its local traffic; on Linux for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
+  `::1`); it passes on Windows and macOS for a process on the wildcard address, as Docker Desktop or a Trap on
+  `0.0.0.0`, and Trap then takes its local traffic; outside Windows for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
   (no such interface, an unknown name) or a port the OS refuses outside Windows (below 1024 without root) fails as
   `Unable to bind <host>:<port>: <reason>.`. A port taken after that check, as Trap prints `Can't listen on port`,
-  fails at once for a fixed `port`; a picked free port lost so or before is replaced, three ports in all. On macOS
-  a fixed `port` stays taken for up to a minute after its Trap stopped; the default free port avoids it. The client
+  fails at once for a fixed `port`; a picked free port lost so or before is replaced, three ports in all. The client
   reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without brackets, for an
   application on this machine; one in a container needs the host as the container sees it, as
   `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in

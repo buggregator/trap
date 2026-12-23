@@ -130,17 +130,16 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
   a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
-  output, as does a port in a range Windows reserves; on Linux a socket that sets `SO_REUSEADDR` and does not
-  listen passes. For `0.0.0.0` it binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the
-  exception for a process that listens on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind
-  of `127.0.0.1` passes beside it, and the Trap started then takes the local traffic of that process. A host that
+  output, as does a port in a range Windows reserves; outside Windows a socket that sets `SO_REUSEADDR` and does
+  not listen passes. For `0.0.0.0` it binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows and
+  macOS are the exception for a process that listens on the wildcard address, as Docker Desktop or a Trap on
+  `0.0.0.0`: a bind of `127.0.0.1` passes beside it, and the Trap started then takes the local traffic of that
+  process. A host that
   binds no port, as an address of no interface or an unknown name, or a port the OS refuses outside Windows (as one
   below 1024 without root on Linux and macOS), fails as `Unable to bind <host>:<port>: <reason>.`, or
   `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
   takes it, it replaces, twice at most, as it does when Trap prints `Can't listen on port <port>: <reason>`; a fixed
   `$port` taken so fails at once.
-- On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
-  `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time, or in a child

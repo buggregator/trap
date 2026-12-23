@@ -291,10 +291,10 @@ final class TrapServer
         $clientHost = self::clientHost($host);
         $url = "http://{$clientHost}:{$port}/mcp";
         $client = Mcp::create($url, $token ?? '', $timeout);
-        $reuse = \PHP_OS_FAMILY === 'Linux';
+        $reuse = \PHP_OS_FAMILY !== 'Windows';
         $taken = self::bind($host, $port, $reuse);
-        // Windows lets the wildcard address be bound beside a listener on a loopback one, which would then take the
-        // connections of the client, or of an application pointed at 127.0.0.1
+        // Windows, and macOS and BSD with SO_REUSEADDR, let the wildcard address be bound beside a listener on a
+        // loopback one, which would then take the connections of the client, or of an application pointed at 127.0.0.1
         $loopbacks = match (\trim($host, '[]')) {
             '0.0.0.0' => ['127.0.0.1'],
             '::' => ['::1', '127.0.0.1'],
@@ -458,11 +458,12 @@ final class TrapServer
 
     /**
      * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to,
-     * except on Windows for a socket on the wildcard address: a loopback one binds beside it, as Trap does, and takes
-     * its local connections; and with `$reuse`, for a socket that sets SO_REUSEADDR too and does not listen.
+     * except for a socket on the wildcard address on Windows, and with `$reuse` on macOS and BSD: a loopback one binds
+     * beside it, as Trap does, and takes its local connections; and with `$reuse`, for a socket that sets
+     * SO_REUSEADDR too and does not listen.
      *
      * @param non-empty-string $host
-     * @param bool $reuse As Trap binds on Linux: a port held only by closed connections is free to it.
+     * @param bool $reuse As Trap binds outside Windows: a port held only by closed connections is free to it.
      *
      * @return int<0, 65535>|array{bool, non-empty-string} The port bound, or whether the port is in use and why the
      *         bind failed.
