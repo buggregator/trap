@@ -225,8 +225,8 @@ $event->delete();
 ```
 
 - `pin()` and `unpin()` return the same event with the `uuid` and `isPinned` Trap answered: the UUID the event is
-  stored under, another one only for an event reached by the UUID of a version it replaced; the other fields, and a
-  payload read already, stay as they were read. The object they are called on keeps its old
+  stored under, another one only for an event reached by the UUID an update in place came with; the other fields,
+  and a payload read already, stay as they were read. The object they are called on keeps its old
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$mcp->event($uuid)` reads one event by its UUID and throws `NotFound`; `$mcp->findEvent($uuid)` returns `null`
@@ -254,10 +254,13 @@ foreach ($payload->assets as $asset) {
 - An event reads its payload once. `$mcp->event()`, `findEvent()` and `LogLine::event()` read it with the event, so
   their `payload()` makes no call.
 - A payload whose JSON is larger than 1 MiB comes without `data`: `data` is `null`, and `omitted` tells why
-  (`reason` `too_large`, `size` and `limit` in bytes). The assets are still there, and `$event->read()` gives the text.
+  (`reason` `too_large`, `size` and `limit` in bytes). The assets are still there, and `$event->read($maxLength)`
+  gives the text, cut at that length.
 - A link of the web UI to an asset in `data`, as an attachment in the HTML of a mail, is the asset's `uri`.
 - `$asset->read()` reads the bytes on each call, within the client's timeout. Trap gives at most 32 MiB: a larger
-  asset throws `TooLarge` with its `size` and the `limit`. The asset of an event deleted since throws `NotFound`.
+  asset throws `TooLarge` with its `size` (the limit plus one for an asset of unknown size) and the `limit`. The
+  asset of an event deleted, or updated in place, since the payload was read throws `NotFound`: an update brings
+  assets of its own.
 - The bytes come base64 in JSON, so a read holds about three times the asset's size in memory at its peak: a read of
   tens of MiB needs a `memory_limit` to match, and maybe `$mcp->withTimeout()`.
 

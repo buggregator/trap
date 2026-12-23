@@ -19,7 +19,8 @@ final class Payload
      * @internal Built by the client.
      *
      * @param array<array-key, mixed>|null $data The payload of the event type, as the web UI reads it; the links of
-     *        the web UI to the assets are their {@see Asset::$uri}. Null when the payload is too large to send.
+     *        the web UI to the assets are their {@see Asset::$uri}. Null when the payload is too large to send. A JSON
+     *        object and a list both read as an array, an empty object as `[]`.
      * @param list<Asset> $assets
      * @param PayloadOmitted|null $omitted Why {@see $data} is null.
      */

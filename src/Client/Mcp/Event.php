@@ -129,7 +129,8 @@ final class Event
      * {@see LogLine::event()} has it read already.
      *
      * Read later, of an event updated in place since it was listed, it is the payload of the newer version, as
-     * {@see read()} gives that version's text, while the fields of this object stay as listed.
+     * {@see read()} gives that version's text, while the fields of this object stay as listed. Read before an update
+     * in place, its assets are gone after it: the update brings assets of its own.
      *
      * @throws NotFound The event is gone.
      * @throws McpException
@@ -199,8 +200,8 @@ final class Event
 
     /**
      * The UUID the server answers with is the one the event is stored under: it differs from this one only for an
-     * event reached by the UUID of a version it replaced. Either way it is the same event, so a payload read already
-     * goes with it.
+     * event reached by the UUID an update in place came with. Either way it is the same event, so a payload read
+     * already goes with it.
      *
      * @throws McpException
      */
