@@ -16,6 +16,7 @@ use Buggregator\Trap\Client\Mcp\Transport\Response;
 use Buggregator\Trap\Tests\Unit\Client\Mcp\Stub\FakeTransport;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
@@ -102,9 +103,12 @@ final class AssetTest
         }
     }
 
-    public function internalErrorWithoutSizesIsAProtocolError(): never
+    #[DataSet([null], 'no data')]
+    #[DataSet([['size' => 40]], 'no limit')]
+    #[DataSet([['size' => '40', 'limit' => '32']], 'sizes as strings')]
+    public function internalErrorWithoutSizesIsAProtocolError(mixed $data): never
     {
-        $asset = $this->asset(FakeTransport::rpcError(-32603, 'Boom.'));
+        $asset = $this->asset(FakeTransport::rpcError(-32603, 'Boom.', $data));
 
         Expect::exception(ProtocolError::class)->withMessageContaining('JSON-RPC error -32603: Boom.');
 

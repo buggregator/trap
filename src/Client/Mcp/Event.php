@@ -127,6 +127,9 @@ final class Event
      * The payload of the event, as the web UI gets it, and its assets. Read once; an event of
      * {@see \Buggregator\Trap\Client\Mcp::event()} or {@see LogLine::event()} has it read already.
      *
+     * Read later, of an event updated in place since it was listed, it is the payload of the newer version, as
+     * {@see read()} gives that version's text, while the fields of this object stay as listed.
+     *
      * @throws NotFound The event is gone.
      * @throws McpException
      */
