@@ -229,7 +229,8 @@ final class Mcp
     }
 
     /**
-     * Reads one event by its UUID. The event has no {@see Event::$text}: {@see Event::read()} gives it.
+     * Reads one event by its UUID, with its {@see Event::payload()}. The event has no {@see Event::$text}:
+     * {@see Event::read()} gives it.
      *
      * @throws NotFound No event of the UUID: deleted, pushed out by newer ones, or mistyped.
      * @throws McpException

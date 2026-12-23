@@ -67,15 +67,14 @@ final class FakeTransport implements Transport
     /**
      * @return \Closure(Request): Response
      */
-    public static function rpcError(int $code, string $message): \Closure
+    public static function rpcError(int $code, string $message, mixed $data = null): \Closure
     {
+        $error = ['code' => $code, 'message' => $message] + ($data === null ? [] : ['data' => $data]);
+
         return static fn(Request $request): Response => new Response(
             200,
             ['Content-Type' => 'application/json'],
-            \json_encode(
-                ['jsonrpc' => '2.0', 'id' => $request->id, 'error' => ['code' => $code, 'message' => $message]],
-                \JSON_THROW_ON_ERROR,
-            ),
+            \json_encode(['jsonrpc' => '2.0', 'id' => $request->id, 'error' => $error], \JSON_THROW_ON_ERROR),
         );
     }
 

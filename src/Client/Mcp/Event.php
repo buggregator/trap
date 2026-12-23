@@ -22,6 +22,11 @@ final class Event
     /** @var array<int, string> The texts read, by their length. */
     private array $texts = [];
 
+    private ?Payload $payload = null;
+
+    /** @var array<array-key, mixed>|null The answer of `event_get` the event was read from, for {@see payload()}. */
+    private ?array $payloadAnswer = null;
+
     /**
      * @internal Built by the client: a test that needs an event gets it through a fake transport.
      *
@@ -92,7 +97,12 @@ final class Event
         $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
 
         // `events_list` has no UUID filter: the payload format is the one call that gives the fields by UUID
-        return self::fromArray($client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']), $client);
+        $data = $client->structured('event_get', ['uuid' => $uuid, 'format' => 'payload']);
+        $event = self::fromArray($data, $client);
+        // Parsed on the first `payload()`: a payload the client fails to read leaves the event readable
+        $event->payloadAnswer = $data;
+
+        return $event;
     }
 
     /**
@@ -111,6 +121,29 @@ final class Event
         return $this->texts[$maxLength] ??= $this->client
             ->call('event_get', ['uuid' => $this->uuid, 'max_length' => $maxLength])
             ->text();
+    }
+
+    /**
+     * The payload of the event, as the web UI gets it, and its assets. Read once; an event of
+     * {@see \Buggregator\Trap\Client\Mcp::event()}, {@see \Buggregator\Trap\Client\Mcp::findEvent()} or
+     * {@see LogLine::event()} has it read already.
+     *
+     * Read later, of an event updated in place since it was listed, it is the payload of the newer version, as
+     * {@see read()} gives that version's text, while the fields of this object stay as listed. Read before an update
+     * in place, its assets are gone after it: the update brings assets of its own.
+     *
+     * @throws NotFound The event is gone.
+     * @throws McpException
+     */
+    public function payload(): Payload
+    {
+        $this->payload ??= Payload::fromArray(
+            $this->payloadAnswer ?? $this->client->structured('event_get', ['uuid' => $this->uuid, 'format' => 'payload']),
+            $this->client,
+        );
+        $this->payloadAnswer = null;
+
+        return $this->payload;
     }
 
     /**
@@ -166,7 +199,9 @@ final class Event
     }
 
     /**
-     * The UUID the server answers with can differ from this one for an event updated in place.
+     * The UUID the server answers with is the one the event is stored under: it differs from this one only for an
+     * event reached by the UUID an update in place came with. Either way it is the same event, so a payload read
+     * already goes with it.
      *
      * @throws McpException
      */
@@ -175,7 +210,7 @@ final class Event
         $answer = $this->client->structured('event_pin', ['uuid' => $this->uuid, 'pinned' => $pinned]);
         $uuid = Data::string($answer, 'uuid', 'the result of `event_pin`');
 
-        return new self(
+        $event = new self(
             $uuid === '' ? $this->uuid : $uuid,
             $this->type,
             $this->project,
@@ -188,5 +223,9 @@ final class Event
             $this->text,
             $this->client,
         );
+        $event->payload = $this->payload;
+        $event->payloadAnswer = $this->payloadAnswer;
+
+        return $event;
     }
 }

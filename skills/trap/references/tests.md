@@ -65,6 +65,16 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 `text` (with `withText()`). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
 `$mcp->event($uuid)` throws `NotFound`, `$mcp->findEvent($uuid)` returns `null`.
 
+`payload()` gives the event as the web UI gets it, read once: `data` (the payload of the type, `null` with `omitted`
+when its JSON passes 1 MiB) and `assets`, the files of a mail, an upload or raw bytes. An `Asset` has `uri`, `name`,
+`mimeType`, `size`; `read()` gives its bytes, `TooLarge` past Trap's 32 MiB. A test asserts on an attachment so:
+
+```php
+[$asset] = $mail->payload()->assets;
+self::assertSame('invoice.pdf', $asset->name);
+self::assertStringStartsWith('%PDF', $asset->read());
+```
+
 ## Traces
 
 A trace comes in parts, so wait for the filter that says it is whole, and check the spans in `until`:
@@ -113,5 +123,5 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 - A slow CI: `Mcp::create(timeout: 20.0)`, or `$mcp->withTimeout(30.0)` for some calls.
 
 Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
-`UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`,
+`UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`, `TooLarge`,
 `ScanIncomplete`; and `WaitTimeout`.
