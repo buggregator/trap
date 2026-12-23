@@ -55,6 +55,32 @@ final class PayloadTest
         Assert::count($this->transport->toolCalls(), 1);
     }
 
+    public function eventOfALogLineKeepsItsPayload(): void
+    {
+        $mcp = $this->client(
+            FakeTransport::tool(['logs' => [[
+                'source' => 'monolog',
+                'id' => 'u1',
+                'level' => 'error',
+                'level_name' => 'ERROR',
+                'body' => 'Order confirmed',
+                'channel' => 'app',
+                'service_name' => null,
+                'trace_id' => null,
+                'span_id' => null,
+                'timestamp' => 1765102242.5,
+                'project' => 'default',
+                'attributes' => null,
+            ]], 'cursor' => 'l.1:1', 'has_more' => false, 'total' => 1]),
+            FakeTransport::tool(self::EVENT + ['payload' => ['message' => 'Order confirmed']]),
+        );
+
+        $payload = $mcp->logs()->page()->items[0]->event()?->payload();
+
+        Assert::same($payload?->data, ['message' => 'Order confirmed']);
+        Assert::same(\array_column($this->transport->toolCalls(), 'tool'), ['logs_list', 'event_get']);
+    }
+
     public function listedEventReadsItsPayloadOnce(): void
     {
         $mcp = $this->client(

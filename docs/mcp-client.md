@@ -257,7 +257,7 @@ foreach ($payload->assets as $asset) {
 - A link of the web UI to an asset in `data`, as an attachment in the HTML of a mail, is the asset's `uri`.
 - `$asset->read()` reads the bytes on each call, within the client's timeout. Trap gives at most 32 MiB: a larger
   asset throws `TooLarge` with its `size` and the `limit`. The asset of an event deleted since throws `NotFound`.
-- The bytes come base64 in JSON, so a read holds about four times the asset's size in memory at its peak: a read of
+- The bytes come base64 in JSON, so a read holds about three times the asset's size in memory at its peak: a read of
   tens of MiB needs a `memory_limit` to match, and maybe `$mcp->withTimeout()`.
 
 ## Clearing events

@@ -58,7 +58,7 @@ final class Asset
     }
 
     /**
-     * The bytes of the asset, read from the server on each call. They come base64 in JSON: a read holds about four
+     * The bytes of the asset, read from the server on each call. They come base64 in JSON: a read holds about three
      * times the size of the asset in memory at its peak.
      *
      * @throws NotFound The event or its asset is gone.
