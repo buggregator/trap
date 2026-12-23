@@ -90,6 +90,27 @@ final class ItemReaderTest
         Assert::same($batch->transactions[0]->service, 'sentry.php');
     }
 
+    public function testListAsAttributeMapIsNoAttributes(): void
+    {
+        $batch = new Batch('default');
+
+        ItemReader::read($batch, 'transaction', [
+            'contexts' => ['trace' => ['trace_id' => self::TRACE, 'span_id' => 'aaaaaaaaaaaaaaaa', 'data' => ['a', 'b']]],
+            'spans' => [['span_id' => 'bbbbbbbbbbbbbbbb', 'data' => ['0' => 'a', '1' => 'b']]],
+        ]);
+        ItemReader::read($batch, 'span', ['items' => [
+            ['trace_id' => self::TRACE, 'span_id' => 'cccccccccccccccc', 'is_segment' => true, 'data' => ['a']],
+            ['trace_id' => self::TRACE, 'span_id' => 'dddddddddddddddd', 'data' => ['a'], 'attributes' => ['b']],
+        ]]);
+
+        Assert::same(
+            [$batch->transactions[0]->attributes, $batch->transactions[1]->attributes],
+            [[], []],
+            'A JSON list would go out where an object is expected.',
+        );
+        Assert::same([$batch->spans[0]->attributes, $batch->spans[1]->attributes], [[], []]);
+    }
+
     public function testReadsV2SpansAndTurnsSegmentIntoTransaction(): void
     {
         $batch = new Batch('default');

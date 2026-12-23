@@ -382,12 +382,15 @@ final class ItemReader
     /**
      * The map with non-finite numbers as their names, `NaN`, `Infinity`, `-Infinity`: JSON cannot carry them,
      * and the answer of every page with the record would fail.
+     *
+     * @return array<array-key, mixed> Empty for a list, `{"0": …}` too: it would go out as a JSON list, where the
+     *         readers of the record expect an object.
      */
     private static function map(array $data, string $key): array
     {
         /** @var mixed $value */
         $value = $data[$key] ?? null;
-        return \is_array($value) ? (array) Json::finite($value) : [];
+        return \is_array($value) && !\array_is_list($value) ? (array) Json::finite($value) : [];
     }
 
     private static function list(array $data, string $key): array
