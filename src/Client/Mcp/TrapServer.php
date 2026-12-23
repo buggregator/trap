@@ -15,7 +15,7 @@ use Psr\Log\LoggerInterface;
  *
  * ```php
  * $trap = TrapServer::start(logger: $logger);
- * // point the application at 127.0.0.1:$trap->port
+ * // point the application at $trap->host and $trap->port
  * $mark = $trap->client()->mark();
  * // ...
  * $trap->stop();                    // or let it go: the destructor stops it too
@@ -57,12 +57,15 @@ final class TrapServer
 
     /**
      * @param resource $process
+     * @param non-empty-string $host The address the client connects to, as `127.0.0.1` or `::1` without brackets:
+     *        the one to point the application at.
      * @param int<1, 65535> $port
      * @param non-empty-string $url
      * @param non-empty-string $outputFile
      */
     private function __construct(
         $process,
+        public readonly string $host,
         public readonly int $port,
         public readonly string $url,
         private readonly Mcp $client,
@@ -147,8 +150,9 @@ final class TrapServer
             \preg_match('/^(?:-[^-ps]*s|--sender\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the senders there.",
             );
-            // Trap's start line tells that it took the port
-            \preg_match('/^(?:-[^-ps]*q|--quiet\b|--silent\b)/', $option) and throw new \InvalidArgumentException(
+            // Trap's start line tells that it took the port. Symfony Console reads the verbosity off the raw options: a
+            // group of short ones is quiet only when it starts with `q`, as `-qv`
+            \preg_match('/^(?:-q|--quiet(?:=|$)|--silent(?:=|$))/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` would hide the line that tells Trap took its port.",
             );
         }
@@ -257,12 +261,13 @@ final class TrapServer
         float $startTimeout,
         float $timeout,
     ): self {
-        $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
+        $clientHost = self::clientHost($host);
+        $url = "http://{$clientHost}:{$port}/mcp";
         $client = Mcp::create($url, $token ?? '', $timeout);
         $reuse = \PHP_OS_FAMILY === 'Linux';
         $taken = self::bind($host, $port, $reuse);
-        // Windows and BSD let the wildcard address be bound beside a listener on a loopback one, which would then take
-        // the connections of the client, or of an application pointed at 127.0.0.1
+        // Windows lets the wildcard address be bound beside a listener on a loopback one, which would then take the
+        // connections of the client, or of an application pointed at 127.0.0.1
         $loopbacks = match (\trim($host, '[]')) {
             '0.0.0.0' => ['127.0.0.1'],
             '::' => ['::1', '127.0.0.1'],
@@ -320,8 +325,11 @@ final class TrapServer
         }
         \fclose($pipes[0]);
 
+        $bareHost = \trim($clientHost, '[]');
+        \assert($bareHost !== '');
         $server = new self(
             $process,
+            $bareHost,
             $port,
             $url,
             $client,

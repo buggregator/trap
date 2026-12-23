@@ -46,6 +46,7 @@ final class TrapServerTest
         [$event] = $mcp->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
 
         Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::same($trap->host, '127.0.0.1');
         Assert::same($mcp, $trap->client());
         Assert::same($status, 404);
         Assert::string($event->summary)->contains('/orders');
@@ -230,11 +231,21 @@ final class TrapServerTest
         Assert::same(\substr_count($trap->output(), 'Server started on'), 1);
     }
 
+    public function theIpv6HostGoesWithoutBrackets(): void
+    {
+        $this->trap = $trap = TrapServer::start(host: '::');
+
+        Assert::same($trap->host, '::1');
+        Assert::same($trap->url, "http://[::1]:{$trap->port}/mcp");
+        Assert::true($trap->client()->isReady());
+    }
+
     public function localhostIsReachedOverIpv4(): void
     {
         $this->trap = $trap = TrapServer::start(host: 'localhost');
 
         Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::same($trap->host, '127.0.0.1');
         Assert::true($trap->client()->isReady());
     }
 

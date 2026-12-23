@@ -182,6 +182,25 @@ final class TrapServerTest
     }
 
     /**
+     * The start timeout is checked after the options: its error tells that they passed, before anything starts.
+     */
+    #[DataSet(['--xdebug=9013'])]
+    #[DataSet(['--xdebug'])]
+    #[DataSet(['-v'])]
+    #[DataSet(['-vvv'])]
+    #[DataSet(['--verbose=2'])]
+    #[DataSet(['-n'])]
+    #[DataSet(['--no-ansi'])]
+    #[DataSet(['--ansi'])]
+    #[DataSet(['-vq'], 'quiet after another short option: Symfony Console reads it as verbose')]
+    public function letsAnOptionThrough(string $option): never
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('The start timeout must be');
+
+        TrapServer::start(options: [$option], startTimeout: 0.0);
+    }
+
+    /**
      * @param array<non-empty-string, mixed> $arguments
      */
     #[DataSet([['port' => 0], 'The port must be 1 to 65535, got 0.'], 'port 0')]
@@ -195,8 +214,8 @@ final class TrapServerTest
     #[DataSet([['env' => ['SHELL_VERBOSITY' => '-1']], '`SHELL_VERBOSITY` is set by start()'], 'verbosity variable')]
     #[DataSet([['options' => ['--quiet']], '`--quiet` would hide the line'], 'quiet option')]
     #[DataSet([['options' => ['-q']], '`-q` would hide the line'], 'short quiet option')]
-    #[DataSet([['options' => ['-vq']], '`-vq` would hide the line'], 'quiet option after another short one')]
     #[DataSet([['options' => ['-qv']], '`-qv` would hide the line'], 'quiet option before another short one')]
+    #[DataSet([['options' => ['--silent']], '`--silent` would hide the line'], 'silent option')]
     #[DataSet([['options' => ['-vp1025']], '`-vp1025` is set from the arguments'], 'port option after another short one')]
     #[DataSet([['senders' => ['console', 'ui']], 'The `ui` sender is set from the arguments of start(): pass `ui: true`.'], 'ui sender')]
     #[DataSet([['senders' => ['UI']], 'The `ui` sender is set from the arguments'], 'ui sender in upper case')]

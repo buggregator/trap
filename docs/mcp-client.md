@@ -85,7 +85,7 @@ use Buggregator\Trap\Client\Mcp\TrapServer;
 $trap = TrapServer::start(logger: $logger);     // a free port; waits until the MCP server answers
 $mcp = $trap->client();                         // the same Mcp on every call
 
-// point the application at the host of $trap->url and $trap->port, then run the tests
+// point the application at $trap->host:$trap->port, then run the tests
 
 $trap->stop();                                  // or drop the object: the destructor stops Trap too
 ```
@@ -113,14 +113,14 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   `PATH` instead of `PHP_BINARY`.
 - The client connects to `127.0.0.1` when `$host` is `0.0.0.0` or `localhost`, and to `::1` when it is `::`. Trap
   listens on IPv4 for a name, and a client that tried `::1` first would wait for it to fail. Point the application
-  at the host of `$trap->url`; for `::` `127.0.0.1` reaches Trap as well.
+  at `$trap->host`, that address without brackets; for `::` `127.0.0.1` reaches Trap as well.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; inherited ones are dropped, the UI ones too when `$ui` is
   off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet`, `--silent` in `$options`,
-  `-p`, `-s` and `-q` in a group of short options too, as `-vq`, and the `ui` and `xdebug` senders in `$senders`:
-  each would listen on a port of its own. It sets `XDEBUG_MODE=off` unless `$env`
-  names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
+  `-p` and `-s` in a group of short options too, as `-vp1025`, and a group that starts with `-q`, as `-qv`; and the
+  `ui` and `xdebug` senders in `$senders`: each would listen on a port of its own. It sets `XDEBUG_MODE=off` unless
+  `$env` names it, so a debug session or coverage of the suite does not hold Trap up; Trap then picks up
   [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set. It sets `XDEBUG_PROXY_ENABLED=false` unless `$env` names it, so
   an inherited one does not open the [Xdebug debugger](xdebug.md)'s port; `--xdebug=<port>` in `$options` or
@@ -128,13 +128,14 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
   a port another process listens on or holds bound fails at once, `Port <port> is taken: <reason>.` with no
-  output, as does a port in a range Windows reserves; on Linux a socket that sets `SO_REUSEADDR` and does not listen passes. For `0.0.0.0` it binds
-  `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the exception for a process that listens
-  on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind of `127.0.0.1` passes beside it, and
-  the Trap started then takes the local traffic of that process. A host that binds no port, as an address of no
-  interface or an unknown name, or a privileged port outside Windows, fails as `Unable to bind <host>:<port>: <reason>.`, or
-  `Unable to find a free port on <host>: <reason>.`. A free port it picks and loses to another process before Trap
-  takes it, it replaces, twice at most; a port Trap prints `Can't listen on port <port>: <reason>` for fails at once.
+  output, as does a port in a range Windows reserves; on Linux a socket that sets `SO_REUSEADDR` and does not
+  listen passes. For `0.0.0.0` it binds `127.0.0.1` as well, for `::` both `::1` and `127.0.0.1`. Windows is the
+  exception for a process that listens on the wildcard address, as Docker Desktop or a Trap on `0.0.0.0`: a bind
+  of `127.0.0.1` passes beside it, and the Trap started then takes the local traffic of that process. A host that
+  binds no port, as an address of no interface or an unknown name, or a privileged port outside Windows, fails as
+  `Unable to bind <host>:<port>: <reason>.`, or `Unable to find a free port on <host>: <reason>.`. A free port it
+  picks and loses to another process before Trap takes it, it replaces, twice at most; a port Trap prints
+  `Can't listen on port <port>: <reason>` for fails at once.
 - On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
   `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
