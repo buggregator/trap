@@ -102,6 +102,8 @@ final class ItemReaderTest
             ['trace_id' => self::TRACE, 'span_id' => 'cccccccccccccccc', 'is_segment' => true, 'data' => ['a']],
             ['trace_id' => self::TRACE, 'span_id' => 'dddddddddddddddd', 'data' => ['a'], 'attributes' => ['b']],
         ]]);
+        ItemReader::read($batch, 'log', ['items' => [['body' => 'x', 'attributes' => ['a']]]]);
+        ItemReader::read($batch, 'trace_metric', ['items' => [['name' => 'orders', 'value' => 1, 'attributes' => ['0' => 'a']]]]);
 
         Assert::same(
             [$batch->transactions[0]->attributes, $batch->transactions[1]->attributes],
@@ -109,6 +111,7 @@ final class ItemReaderTest
             'A JSON list would go out where an object is expected.',
         );
         Assert::same([$batch->spans[0]->attributes, $batch->spans[1]->attributes], [[], []]);
+        Assert::same([$batch->logs[0]->attributes, $batch->metrics[0]->attributes], [[], []]);
     }
 
     public function testReadsV2SpansAndTurnsSegmentIntoTransaction(): void
