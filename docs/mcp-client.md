@@ -105,11 +105,14 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 | `$command`      | `PHP_BINARY` and `trap`     | What runs Trap, before the options                                                            |
 | `$outputFile`   | a temporary file            | Where Trap's output goes; a file given here is kept                                           |
 | `$logger`       | none                        | A PSR-3 logger that gets the output at debug level when Trap stops                            |
-| `$startTimeout` | `10.0` seconds              | How long to wait for the MCP server to answer                                                 |
+| `$startTimeout` | `10.0` seconds              | How long to wait for the MCP server to answer, per port tried                                 |
 | `$timeout`      | `5.0` seconds               | The timeout of the client                                                                     |
 
 - `trap` is the one of the Composer bin directory of the running tool, as `vendor/bin/trap` next to
-  `vendor/bin/testo`, else the `bin/trap` of the package.
+  `vendor/bin/testo`, else the `bin/trap` of the package. A PHP that is no CLI, as phpdbg, runs it as `php` of
+  `PATH` instead of `PHP_BINARY`.
+- The client connects to `127.0.0.1` when `$host` is `0.0.0.0` or `localhost`, and to `::1` when it is `::`. Trap
+  listens on IPv4 for a name, and a client that tried `::1` first would wait for it to fail.
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; and `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`,
@@ -117,14 +120,28 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   the suite does not hold Trap up; Trap then picks up [Xdebug profiles](profiles.md) and
   [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
-  `$startTimeout`, or another server answers on the port. A free port it picks and loses to another process before
-  Trap takes it, it replaces, twice at most; Trap waits for a taken port rather than exiting, so a port held
-  silently is told only at `$startTimeout`.
+  `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
+  a port another process listens on or holds bound fails at once, with the reason. A free port it picks and loses to
+  another process before Trap takes it, it replaces, twice at most. Trap waits for a taken port rather than
+  exiting; its output then has `Can't listen on port <port>: <reason>`.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time. A suite that
   dies of a fatal error stops it too. `output()`
   gives what Trap printed, without color codes; `isRunning()` tells whether it still runs.
+- A suite killed outright, as by `SIGKILL`, the stop button of an IDE or a cancelled CI job, runs no code of its
+  own, so its Trap keeps running and holds the port. Find it by the port, with `lsof -i :<port>` or
+  `netstat -ano | findstr :<port>` on Windows, and end it. Trap also inherits what the suite had open when it
+  started, sockets included: a port the suite listened on then stays held until Trap stops.
+
+A plugin of a test framework can use a Trap that already runs, as one started by hand, and start its own only
+when none answers:
+
+```php
+$mcp = Mcp::create();                           // TRAP_MCP_URL, or http://127.0.0.1:8000/mcp
+$trap = $mcp->isReady() ? null : TrapServer::start(logger: $logger);
+$mcp = $trap?->client() ?? $mcp;
+```
 
 ## Marks
 

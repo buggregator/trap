@@ -125,8 +125,15 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
   `SHELL_VERBOSITY`, `options` the `-p`, `--port`, `--mcp`, `--ui` ones and `-q`: Trap's start line tells it took
   the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need
-  `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past `startTimeout`, or
-  another server on the port throws `StartFailed` with Trap's `output`.
+  `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past
+  `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's `output`; a port
+  another process listens on or holds bound fails at once. The client reaches `localhost` and `0.0.0.0` at
+  `127.0.0.1`. Under phpdbg Trap runs with `php` of `PATH`.
+- A plugin that also takes a Trap already running starts its own only when none answers:
+  `$trap = $mcp->isReady() ? null : TrapServer::start(logger: $logger);`, then `$mcp = $trap?->client() ?? $mcp;`.
+- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) leaves its Trap running on the port: find
+  it by the port (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open
+  sockets, so a port the suite listened on at `start()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages

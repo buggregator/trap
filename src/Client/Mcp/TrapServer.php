@@ -81,10 +81,11 @@ final class TrapServer
      * @param list<string> $options More options of `trap run`, as `--xdebug=9013`; not the port ones.
      * @param array<non-empty-string, string|null> $env Variables to add; null removes one. The variables of the
      *        arguments above are refused here.
-     * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY` with
-     *        the `trap` of the Composer bin directory of the running tool, else the one of this package. Trap's
-     *        output has to reach the output file: it tells that Trap took the port. Outside Windows only the
-     *        started process gets the stop signal, so a wrapper script hands it on, as with `exec`.
+     * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY`, or `php` when
+     *        this is no CLI run, as under phpdbg, with the `trap` of the Composer bin directory of the running tool,
+     *        else the one of this package. Trap's output has to reach the output file: it tells that Trap took the
+     *        port. Outside Windows only the started process gets the stop signal, so a wrapper script hands it on,
+     *        as with `exec`.
      * @param string|null $outputFile Where Trap's output goes; kept after {@see stop()}. By default a
      *        temporary file, removed then.
      * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
@@ -138,7 +139,7 @@ final class TrapServer
             "The timeout must be a number of seconds above 0, got {$timeout}.",
         );
 
-        $command ??= [\PHP_BINARY, self::script()];
+        $command ??= [self::php(), self::script()];
         /** @var list<non-empty-string> $senders */
         for ($attempt = 1; ; ++$attempt) {
             try {
@@ -230,10 +231,11 @@ final class TrapServer
     ): self {
         $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
         $client = Mcp::create($url, $token ?? '', $timeout);
-        self::isListening(self::clientHost($host), $port) and throw new StartFailed(
-            "Port {$port} is taken: another process listens on it.",
+        $taken = self::bind($host, $port, reuse: \PHP_OS_FAMILY !== 'Windows');
+        \is_string($taken) and throw new StartFailed(
+            "Port {$port} is taken: {$taken}",
             '',
-            new PortLost("Port {$port} accepts connections before Trap starts."),
+            new PortLost("Port {$port} is bound before Trap starts."),
         );
 
         $file = $outputFile ?? self::tempFile();
@@ -305,14 +307,26 @@ final class TrapServer
         $package = \dirname(__DIR__, 3);
         /** @var mixed $binDir Set by the Composer proxies */
         $binDir = $GLOBALS['_composer_bin_dir'] ?? null;
-        if (\is_string($binDir) && \is_file("{$binDir}/trap")
-            && \realpath("{$binDir}/../buggregator/trap") === \realpath($package)
-        ) {
-            return "{$binDir}/trap";
+        /** @var mixed $autoload Set by the Composer proxies, as `vendor/autoload.php` */
+        $autoload = $GLOBALS['_composer_autoload_path'] ?? null;
+        if (\is_string($binDir) && \is_file("{$binDir}/trap")) {
+            // The bin directory may be set apart from the vendor one, as `config.bin-dir`
+            $vendor = \is_string($autoload) ? \dirname($autoload) : "{$binDir}/..";
+            if (\realpath("{$vendor}/buggregator/trap") === \realpath($package)) {
+                return "{$binDir}/trap";
+            }
         }
 
         $phar = \class_exists(\Phar::class) ? \Phar::running(false) : '';
         return $phar !== '' ? $phar : $package . '/bin/trap';
+    }
+
+    /**
+     * The PHP to run Trap with: the running one when it is the CLI, not phpdbg or a web SAPI, else `php` of PATH.
+     */
+    private static function php(string $sapi = \PHP_SAPI, string $binary = \PHP_BINARY): string
+    {
+        return $sapi === 'cli' && $binary !== '' ? $binary : 'php';
     }
 
     /**
@@ -324,47 +338,58 @@ final class TrapServer
      */
     private static function freePort(string $host): int
     {
-        $ipv6 = \str_contains($host, ':');
-        // Not stream_socket_server(): closing a listening stream takes half a second on Windows
-        $socket = \socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP)
-            ?: throw new StartFailed('Unable to create a socket to find a free port.', '');
-        try {
-            \socket_bind($socket, \trim($host, '[]'), 0) && \socket_getsockname($socket, $address, $port)
-                or throw new StartFailed(
-                    "Unable to find a free port on {$host}: " . \socket_strerror(\socket_last_error($socket)),
-                    '',
-                );
-        } finally {
-            \socket_close($socket);
-        }
+        $port = self::bind($host, 0);
+        \is_int($port) or throw new StartFailed("Unable to find a free port on {$host}: {$port}", '');
+        \assert($port > 0);
 
-        /** @var int<1, 65535> $port */
         return $port;
     }
 
     /**
+     * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to.
+     *
+     * @param non-empty-string $host
+     * @param bool $reuse As Trap binds outside Windows: a port held only by closed connections is free to it.
+     *
+     * @return int<0, 65535>|non-empty-string The port bound, or why the bind failed.
+     */
+    private static function bind(string $host, int $port, bool $reuse = false): int|string
+    {
+        $bare = \trim($host, '[]');
+        // Not stream_socket_server(): closing a listening stream takes half a second on Windows
+        $socket = @\socket_create(\str_contains($bare, ':') ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP);
+        if ($socket === false) {
+            return 'Unable to create a socket.';
+        }
+
+        try {
+            $reuse and @\socket_set_option($socket, \SOL_SOCKET, \SO_REUSEADDR, 1);
+            if (@\socket_bind($socket, $bare, $port) && \socket_getsockname($socket, $address, $bound)) {
+                /** @var int<0, 65535> $bound */
+                return $bound;
+            }
+
+            return \rtrim(\socket_strerror(\socket_last_error($socket)), ". \r\n") ?: 'Unable to bind.';
+        } finally {
+            \socket_close($socket);
+        }
+    }
+
+    /**
+     * The host the client connects to. `localhost` goes as `127.0.0.1`: Trap binds the IPv4 address of a name, and a
+     * client that tries `::1` first waits for it to fail, two seconds on Windows.
+     *
      * @param non-empty-string $host
      */
     private static function clientHost(string $host): string
     {
-        $host = match ($bare = \trim($host, '[]')) {
-            '0.0.0.0' => '127.0.0.1',
+        $host = match ($bare = \strtolower(\trim($host, '[]'))) {
+            '0.0.0.0', 'localhost' => '127.0.0.1',
             '::' => '::1',
             default => $bare,
         };
 
         return \str_contains($host, ':') ? "[{$host}]" : $host;
-    }
-
-    private static function isListening(string $host, int $port): bool
-    {
-        $socket = @\stream_socket_client("tcp://{$host}:{$port}", $errno, $error, 0.5);
-        if ($socket === false) {
-            return false;
-        }
-
-        \fclose($socket);
-        return true;
     }
 
     /**
@@ -452,7 +477,6 @@ final class TrapServer
     {
         \assert($this->process !== null);
         $deadline = \microtime(true) + $startTimeout;
-        $other = null;
         while (true) {
             $ready = false;
             try {
@@ -466,19 +490,21 @@ final class TrapServer
                 );
                 $this->fail("Trap refused the client at {$this->url}: {$e->getMessage()}", $e);
             }
-            // Trap retries a taken port without exiting, and another Trap there answers the handshake as well
+            // Trap prints that it took the port before it accepts the handshake, so an answer without it is of another
+            // MCP server, as another Trap: Trap retries a taken port without exiting
             if ($ready) {
-                if ($this->hasBound()) {
-                    return;
-                }
-                $other = "Another MCP server answers at {$this->url}, and Trap has not taken port {$this->port}.";
+                $this->hasBound() or $this->fail(
+                    "Another MCP server answers at {$this->url}, and Trap has not taken port {$this->port}.",
+                    new PortLost('Port taken after Trap started.'),
+                );
+                return;
             }
 
             $status = \proc_get_status($this->process);
             $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before its MCP server answered at {$this->url}.");
             // A port held by a socket that never answers, as of an outgoing connection, shows only as no bind
             \microtime(true) < $deadline or $this->fail(
-                $other ?? "Trap did not answer at {$this->url} within {$startTimeout} s.",
+                "Trap did not answer at {$this->url} within {$startTimeout} s.",
                 $this->hasBound() ? null : new PortLost('Trap has not taken the port.'),
             );
             \usleep(50_000);

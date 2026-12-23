@@ -116,23 +116,47 @@ final class TrapServerTest
     }
 
     /**
-     * A socket bound without listening holds the port: Trap waits for it, and the client is refused.
+     * A socket bound without listening refuses no connection, yet holds the port: Trap would wait for it.
      */
-    public function aPortThatNeverAnswersFailsAtTheStartTimeout(): never
+    public function aPortBoundWithoutListeningIsRefusedAtOnce(): never
     {
         $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
         \socket_bind($socket, '127.0.0.1', 0) && \socket_getsockname($socket, $address, $port)
             or throw new \RuntimeException('Unable to bind.');
         \assert($port >= 1 && $port <= 65535);
+        $start = \microtime(true);
 
-        Expect::exception(StartFailed::class)
-            ->withMessageContaining("did not answer at http://127.0.0.1:{$port}/mcp within 1 s");
+        Expect::exception(StartFailed::class)->withMessageContaining("Port {$port} is taken: ");
 
         try {
-            TrapServer::start(port: $port, startTimeout: 1.0, timeout: 0.3);
+            TrapServer::start(port: $port, startTimeout: 5.0);
         } finally {
             \socket_close($socket);
+            Assert::float(\microtime(true) - $start)->lessThan(1.0);
         }
+    }
+
+    /**
+     * Trap closed the connections of the first run, which hold the port in TIME_WAIT for a minute.
+     */
+    public function restartsOnTheSamePortAtOnce(): void
+    {
+        $first = TrapServer::start();
+        $port = $first->port;
+        TrapProcess::http($port, 'GET', '/before-the-restart');
+        $first->stop();
+
+        $this->trap = $trap = TrapServer::start(port: $port);
+
+        Assert::true($trap->client()->isReady());
+    }
+
+    public function localhostIsReachedOverIpv4(): void
+    {
+        $this->trap = $trap = TrapServer::start(host: 'localhost');
+
+        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::true($trap->client()->isReady());
     }
 
     public function aPortAnotherTrapListensOnIsRefused(): never
