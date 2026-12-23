@@ -180,14 +180,14 @@ final class TrapServerTest
             or throw new SkipTest('Needs the pcntl and posix extensions.');
         $this->trap = $trap = TrapServer::start();
 
-        $child = pcntl_fork();
+        $child = \pcntl_fork();
         $child >= 0 or throw new \RuntimeException('Unable to fork.');
         if ($child === 0) {
             $trap->stop();
             // Ends the child before the test runner's own shutdown runs in it
-            posix_kill(\getmypid(), \SIGKILL);
+            \posix_kill(\getmypid(), \SIGKILL);
         }
-        pcntl_waitpid($child, $status);
+        \pcntl_waitpid($child, $status);
 
         Assert::true($trap->isRunning());
         Assert::true($trap->client()->isReady());
