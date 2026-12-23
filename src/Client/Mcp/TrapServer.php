@@ -43,6 +43,9 @@ final class TrapServer
 
     private ?string $output = null;
 
+    /** The process that started Trap: a child forked by the suite leaves Trap and its output to it */
+    private readonly int $owner;
+
     /**
      * @param resource $process
      * @param int<1, 65535> $port
@@ -60,6 +63,7 @@ final class TrapServer
         private readonly ?LoggerInterface $logger,
     ) {
         $this->process = $process;
+        $this->owner = (int) \getmypid();
     }
 
     /**
@@ -117,11 +121,12 @@ final class TrapServer
             $sender !== '' or throw new \InvalidArgumentException('A sender must not be empty.');
         }
         foreach ($options as $option) {
-            \preg_match('/^(?:-p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
+            // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
+            \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the port or ui there.",
             );
             // Trap's start line tells that it took the port
-            \preg_match('/^(?:-q|--quiet\b|--silent\b)/', $option) and throw new \InvalidArgumentException(
+            \preg_match('/^(?:-[^-ps]*q|--quiet\b|--silent\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` would hide the line that tells Trap took its port.",
             );
         }
@@ -185,11 +190,12 @@ final class TrapServer
     }
 
     /**
-     * Stops Trap and hands its output to the logger. Does nothing the second time.
+     * Stops Trap and hands its output to the logger. Does nothing the second time, or in a process forked from the
+     * one that started Trap.
      */
     public function stop(): void
     {
-        if ($this->process === null) {
+        if ($this->process === null || \getmypid() !== $this->owner) {
             return;
         }
 
@@ -231,7 +237,16 @@ final class TrapServer
     ): self {
         $url = 'http://' . self::clientHost($host) . ":{$port}/mcp";
         $client = Mcp::create($url, $token ?? '', $timeout);
-        $taken = self::bind($host, $port, reuse: \PHP_OS_FAMILY !== 'Windows');
+        $reuse = \PHP_OS_FAMILY === 'Linux';
+        $taken = self::bind($host, $port, $reuse);
+        // Windows and BSD let the wildcard address be bound beside a listener on the loopback one, which would then
+        // take the client's connections
+        $loopback = match (\trim($host, '[]')) {
+            '0.0.0.0' => '127.0.0.1',
+            '::' => '::1',
+            default => null,
+        };
+        \is_int($taken) && $loopback !== null and $taken = self::bind($loopback, $port, $reuse);
         \is_string($taken) and throw new StartFailed(
             "Port {$port} is taken: {$taken}",
             '',
@@ -349,7 +364,7 @@ final class TrapServer
      * Binds the address and closes the socket at once. Fails on a port another socket listens on or is bound to.
      *
      * @param non-empty-string $host
-     * @param bool $reuse As Trap binds outside Windows: a port held only by closed connections is free to it.
+     * @param bool $reuse As Trap binds on Linux: a port held only by closed connections is free to it.
      *
      * @return int<0, 65535>|non-empty-string The port bound, or why the bind failed.
      */
@@ -357,12 +372,15 @@ final class TrapServer
     {
         $bare = \trim($host, '[]');
         // Not stream_socket_server(): closing a listening stream takes half a second on Windows
-        $socket = @\socket_create(\str_contains($bare, ':') ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP);
+        $ipv6 = \str_contains($bare, ':');
+        $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM, \SOL_TCP);
         if ($socket === false) {
             return 'Unable to create a socket.';
         }
 
         try {
+            // As Trap binds `::`: for IPv4 clients too, where the system makes IPv6 sockets IPv6-only by default
+            $ipv6 and @\socket_set_option($socket, \IPPROTO_IPV6, \IPV6_V6ONLY, 0);
             $reuse and @\socket_set_option($socket, \SOL_SOCKET, \SO_REUSEADDR, 1);
             if (@\socket_bind($socket, $bare, $port) && \socket_getsockname($socket, $address, $bound)) {
                 /** @var int<0, 65535> $bound */

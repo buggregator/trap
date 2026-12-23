@@ -116,30 +116,43 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`; and `-p`, `--port`, `--mcp`, `--ui`, `-q`, `--quiet`,
-  `--silent` in `$options`. It sets `XDEBUG_MODE=off` unless `$env` names it, so a debug session or coverage of
+  `--silent` in `$options`, `-p` and `-q` in a group of short options too, as `-vq`. It sets `XDEBUG_MODE=off` unless `$env` names it, so a debug session or coverage of
   the suite does not hold Trap up; Trap then picks up [Xdebug profiles](profiles.md) and
   [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set.
 - `start()` throws `StartFailed` with Trap's output when the port is taken, Trap exits, does not answer within
   `$startTimeout`, or another server answers on the port. It binds the port for a moment before it starts Trap, so
-  a port another process listens on or holds bound fails at once, with the reason. A free port it picks and loses to
-  another process before Trap takes it, it replaces, twice at most. Trap waits for a taken port rather than
-  exiting; its output then has `Can't listen on port <port>: <reason>`.
+  a port another process listens on or holds bound fails at once, with the reason and no output; for `0.0.0.0` and
+  `::` it binds the address the client connects to as well. A free port it picks and loses to another process
+  before Trap takes it, it replaces, twice at most. Trap waits for a taken port rather than exiting; its output then
+  has `Can't listen on port <port>: <reason>`.
+- On macOS a fixed `$port` is taken for up to a minute after the Trap on it stopped, by the connections it closed:
+  `start()` fails at once then. A free port, the default, avoids it.
 - Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. Outside Windows `stop()`
   signals the started process only: a wrapper script hands the signal on, as with `exec`.
-- `stop()` ends the process, on Windows with its child processes, and does nothing the second time. A suite that
-  dies of a fatal error stops it too. `output()`
-  gives what Trap printed, without color codes; `isRunning()` tells whether it still runs.
+- `stop()` ends the process, on Windows with its child processes, and does nothing the second time, or in a child
+  process the suite forked. A suite that dies of a fatal error stops it too. `output()` gives what Trap printed,
+  without color codes; `isRunning()` tells whether it still runs.
 - A suite killed outright, as by `SIGKILL`, the stop button of an IDE or a cancelled CI job, runs no code of its
   own, so its Trap keeps running and holds the port. Find it by the port, with `lsof -i :<port>` or
   `netstat -ano | findstr :<port>` on Windows, and end it. Trap also inherits what the suite had open when it
   started, sockets included: a port the suite listened on then stays held until Trap stops.
 
 A plugin of a test framework can use a Trap that already runs, as one started by hand, and start its own only
-when none answers:
+when none answers. `isReady()` is `false` when nothing listens, and throws when something else answers there:
 
 ```php
+use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
+use Buggregator\Trap\Client\Mcp\Exception\McpException;
+
 $mcp = Mcp::create();                           // TRAP_MCP_URL, or http://127.0.0.1:8000/mcp
-$trap = $mcp->isReady() ? null : TrapServer::start(logger: $logger);
+try {
+    $running = $mcp->isReady();
+} catch (AuthenticationFailed $e) {
+    throw $e;                                   // the user's Trap asks for TRAP_MCP_TOKEN
+} catch (McpException) {
+    $running = false;                           // a Trap without --mcp, or another server, holds the port
+}
+$trap = $running ? null : TrapServer::start(logger: $logger);  // on a free port of its own
 $mcp = $trap?->client() ?? $mcp;
 ```
 
@@ -522,7 +535,7 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `ToolFailed`           | Another failed call, as a pattern that hits a PCRE limit; extends `CallFailed`               |
 | `ScanIncomplete`       | `first()` with `newest()` got only pages cut by Trap's time limit; extends `CallFailed`      |
 | `WaitTimeout`          | `waitFor()` ran out of time                                                                  |
-| `StartFailed`          | `TrapServer::start()` got no answer of the Trap it started: `output`                         |
+| `StartFailed`          | `TrapServer::start()` found the port taken (empty `output`), or its Trap failed: `output`    |
 
 A mistake in the calling code, as an empty filter, is an `InvalidArgumentException` or a `LogicException`.
 

@@ -123,14 +123,18 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   containers), `token`, `senders: ['console']` to see what came in its output, `ui: true`, `options`, `env`,
   `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout` (10 s), `timeout`
   (of the client). The ports, hosts and token go as arguments: `env` refuses their `TRAP_*` variables and
-  `SHELL_VERBOSITY`, `options` the `-p`, `--port`, `--mcp`, `--ui` ones and `-q`: Trap's start line tells it took
-  the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need
-  `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past
+  `SHELL_VERBOSITY`, `options` the `-p`, `--port`, `--mcp`, `--ui` ones and `-q`, grouped (`-vq`) too: Trap's start
+  line tells it took the port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then
+  need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in `env`. A taken port, a Trap that exits or stays silent past
   `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's `output`; a port
-  another process listens on or holds bound fails at once. The client reaches `localhost` and `0.0.0.0` at
-  `127.0.0.1`. Under phpdbg Trap runs with `php` of `PATH`.
-- A plugin that also takes a Trap already running starts its own only when none answers:
-  `$trap = $mcp->isReady() ? null : TrapServer::start(logger: $logger);`, then `$mcp = $trap?->client() ?? $mcp;`.
+  another process listens on or holds bound fails at once, with an empty `output` (for `0.0.0.0` and `::`, also one
+  held on `127.0.0.1` or `::1`). On macOS a fixed `port` stays taken for up to a minute after its Trap stopped; the
+  default free port avoids it. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`. Under phpdbg Trap runs
+  with `php` of `PATH`. `stop()` and the destructor do nothing in a child the suite forked.
+- A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
+  when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
+  `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
+  Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
 - A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) leaves its Trap running on the port: find
   it by the port (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open
   sockets, so a port the suite listened on at `start()` stays held while Trap runs.
