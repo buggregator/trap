@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.30.0](https://github.com/buggregator/trap/compare/1.29.1...1.30.0) (2026-12-23)
+
+
+### Features
+
+* **client:** add `Trap\Client\Mcp`, an MCP client that reads, waits for and clears the events Trap caught, for tests ([8285cea](https://github.com/buggregator/trap/commit/8285cea571096a78718a0f8790b9102e311f9433))
+* **mcp:** bring the MCP tools to a contract shared with Buggregator Server: renamed tools, cursors and waits for events, traces and logs, event payloads and assets ([e7c9bab](https://github.com/buggregator/trap/commit/e7c9baba1574e761a849bab77c99797520f6979e))
+* **mcp:** return the `closed_reason` of a session that ended while `xdebug_continue` waited ([1f27ae7](https://github.com/buggregator/trap/commit/1f27ae7500e7bf87b7c054aa6d546997cdc0d791))
+* **mcp:** tell the kind of a failed tool call in `_meta` `buggregator.dev/error`, and release the MCP contract as version 1 ([9e10f7e](https://github.com/buggregator/trap/commit/9e10f7ef7b0d35569fbea506c36c1cb5e1d8affa))
+* **sentry:** give the exception lists and the errors of a trace a `message`, the text of `captureMessage` or the log line sent with the exception, and the errors of a trace their own time as `event_ts` ([8af3a23](https://github.com/buggregator/trap/commit/8af3a23019a12ebcb9ed1b977a00c99c3e9b144d))
+* **ui:** update the web UI to buggregator/frontend 1.49.0 ([2d77675](https://github.com/buggregator/trap/commit/2d776755d6324fdc27019be1ac93f8a6edc037a6))
+* **xdebug:** the web UI API answers an unreadable Xdebug reply with `protocol_error` (502) and an expression Xdebug refuses with `eval_error` ([9e10f7e](https://github.com/buggregator/trap/commit/9e10f7ef7b0d35569fbea506c36c1cb5e1d8affa))
+
+
+### Bug Fixes
+
+* **sentry:** read an `exception` sent as a single object as one exception, not its `stacktrace` and `mechanism` as exceptions ([8af3a23](https://github.com/buggregator/trap/commit/8af3a23019a12ebcb9ed1b977a00c99c3e9b144d))
+* **sentry:** title and group a chained exception by the exception that was thrown, not by its root cause ([8af3a23](https://github.com/buggregator/trap/commit/8af3a23019a12ebcb9ed1b977a00c99c3e9b144d))
+* **xdebug:** close a session the IDE detached before its end as `detached`, not as `stopped` ([1f27ae7](https://github.com/buggregator/trap/commit/1f27ae7500e7bf87b7c054aa6d546997cdc0d791))
+* **xdebug:** close a session whose script ran to its end with `closed_reason: finished`, and keep `stopped` for a script stopped before its end ([1f27ae7](https://github.com/buggregator/trap/commit/1f27ae7500e7bf87b7c054aa6d546997cdc0d791))
+* **xdebug:** pass on to the IDE the `stopping` Xdebug sends after the IDE's stop at a pause, so the IDE stops once more and the script ends ([1f27ae7](https://github.com/buggregator/trap/commit/1f27ae7500e7bf87b7c054aa6d546997cdc0d791))
+
+
+### Documentation
+
+* **readme:** list cron jobs, profile formats and Sentry and OTLP data in "What Trap receives" ([df3f536](https://github.com/buggregator/trap/commit/df3f536817f39a70455b81daf2a6cc9672638a5c))
+
 ## [1.29.1](https://github.com/buggregator/trap/compare/1.29.0...1.29.1) (2026-12-14)
 
 
