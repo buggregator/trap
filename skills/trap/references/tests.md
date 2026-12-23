@@ -111,7 +111,45 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
 ## Setup and cleanup
 
-- Start Trap once for the suite: `vendor/bin/trap --mcp=<port>` on a free port, with
+- Start Trap once for the suite with `Mcp\TrapServer`:
+
+  ```php
+  $trap = TrapServer::start(logger: $logger);  // a free port; returns once MCP answers
+  $mcp = $trap->client();                       // send everything to $trap->host:$trap->port
+  $trap->stop();                                // after the suite; the destructor stops it too
+  ```
+
+  One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
+  containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
+  `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
+  (10 s), `timeout` (of the client). The ports, hosts, token and senders go as arguments: `env` refuses their
+  `TRAP_*` variables and `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses `-p`, `--port`,
+  `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`, and `-p`, `-s` grouped (`-vp1025`) and a
+  group starting with `-q` (`-qv`) too: Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off`
+  unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in
+  `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a port of its own only with
+  `--xdebug=<port>` in `options` or `XDEBUG_PROXY_ENABLED=true` in `env`. A taken port, a Trap that exits or stays
+  silent past `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's
+  `output`. A port another process listens on or holds bound fails at once as
+  `Port <port> is taken: <reason>.` with an empty `output` (for `0.0.0.0` and `::`, also one held on `127.0.0.1` or
+  `::1`); it passes on Windows and macOS for a process on the wildcard address, as Docker Desktop or a Trap on
+  `0.0.0.0`, and Trap then takes its local traffic; outside Windows for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
+  (no such interface, an unknown name) or a port the OS refuses outside Windows (below 1024 without root) fails as
+  `Unable to bind <host>:<port>: <reason>.`. A port taken after that check, as Trap prints `Can't listen on port`,
+  fails at once for a fixed `port`; a picked free port lost so or before is replaced, three ports in all. The client
+  reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without brackets, for an
+  application on this machine; one in a container needs the host as the container sees it, as
+  `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in
+  a child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a
+  `TrapServer` can't be cloned. Inside the phar of another tool it needs `command`.
+- A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
+  when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
+  `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
+  Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
+- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) leaves its Trap running on the port: find
+  it by the port (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open
+  sockets, so a port the suite listened on at `start()` stays held while Trap runs.
+- Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
   only, so not on Windows), an exception for a wrong token,
@@ -125,4 +163,4 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
 Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
 `UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`, `TooLarge`,
-`ScanIncomplete`; and `WaitTimeout`.
+`ScanIncomplete`; `WaitTimeout`; and `StartFailed`.

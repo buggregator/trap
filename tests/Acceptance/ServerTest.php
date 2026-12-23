@@ -41,6 +41,26 @@ final class ServerTest
         $this->trap = null;
     }
 
+    public function testTakenPortIsReportedOnce(): void
+    {
+        $holder = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        \socket_bind($holder, '127.0.0.1', $this->port) or throw new \RuntimeException('Unable to hold the port.');
+        try {
+            $trap = $this->startTrap('taken-port', wait: [$this->uiPort]);
+            $warning = "Can't listen on port {$this->port}: Socket bind failed: ";
+            TrapProcess::waitFor(
+                static fn(): ?bool => \str_contains($trap->output(), $warning) ?: null,
+                'the warning about the taken port',
+            );
+            // Past the next retries, a second apart
+            \usleep(2_200_000);
+            Assert::same(\substr_count($trap->output(), $warning), 1);
+            Assert::string($trap->output())->contains('Retrying every second.');
+        } finally {
+            \socket_close($holder);
+        }
+    }
+
     public function testHttpRequestIsCapturedAndAnswered(): void
     {
         $trap = $this->startTrap('http');
@@ -1147,13 +1167,16 @@ final class ServerTest
         return self::toolResult($status, $body);
     }
 
-    private function startTrap(string $name): TrapProcess
+    /**
+     * @param list<int>|null $wait The ports to wait for; both by default.
+     */
+    private function startTrap(string $name, ?array $wait = null): TrapProcess
     {
         return $this->trap = TrapProcess::start(
             $name,
             ["--port=$this->port", '--sender=file', '--sender=console', "--ui=$this->uiPort"],
             ['TRAP_TCP_PORTS' => (string) $this->port, 'TRAP_UI_PORT' => (string) $this->uiPort],
-            [$this->port, $this->uiPort],
+            $wait ?? [$this->port, $this->uiPort],
         );
     }
 

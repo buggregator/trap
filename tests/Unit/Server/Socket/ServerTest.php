@@ -243,6 +243,44 @@ final class ServerTest
         }
     }
 
+    /**
+     * The server closes a connection first, which leaves it in TIME_WAIT on the server's side.
+     */
+    #[Test]
+    public function listensAgainOnThePortOfAConnectionItClosed(): void
+    {
+        $clients = [];
+        [$server, $port] = $this->listen(static function (Client $client) use (&$clients): void {
+            $clients[] = $client;
+        });
+        $remote = $this->connect($port);
+        \usleep(50_000);
+        $server->process();
+        Assert::count($clients, 1);
+        $server->destroy();
+        // Takes the server's FIN, so the server's side goes on to TIME_WAIT
+        \socket_set_option($remote, \SOL_SOCKET, \SO_RCVTIMEO, ['sec' => 1, 'usec' => 0]);
+        @\socket_read($remote, 1);
+        \socket_close($remote);
+
+        $again = Server::init('tcp', '127.0.0.1', $port, acceptPeriod: 3600.0);
+
+        $again->destroy();
+    }
+
+    #[Test]
+    public function aFailedBindNamesTheReason(): never
+    {
+        [$server, $port] = $this->listen();
+
+        Expect::exception(\RuntimeException::class)->withMessageContaining('Socket bind failed: ');
+        try {
+            Server::init('tcp', '127.0.0.1', $port);
+        } finally {
+            $server->destroy();
+        }
+    }
+
     #[Test]
     public function hasNoSocketsWhenDestroyed(): void
     {

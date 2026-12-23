@@ -192,12 +192,20 @@ final class Application implements Processable, Cancellable, Destroyable
     private function prepareServerFiber(SocketServer $config, Inspector $inspector, Logger $logger): \Fiber
     {
         return $this->fibers[] = new \Fiber(function () use ($config, $inspector, $logger): void {
+            $reported = false;
             do {
                 try {
                     $this->processors[] = $this->servers[$config->port] = $this->createServer($config, $inspector);
                     return;
-                } catch (\Throwable) {
-                    $logger->error("Can't create TCP socket on port $config->port.");
+                } catch (\Throwable $e) {
+                    $reported
+                        ? $logger->error("Can't create TCP socket on port %d: %s", $config->port, $e->getMessage())
+                        : $logger->warning(
+                            "Can't listen on port %d: %s. Retrying every second.",
+                            $config->port,
+                            \rtrim($e->getMessage(), '.'),
+                        );
+                    $reported = true;
                     (new Timer(1.0))->wait();
                 }
             } while (!$this->cancelled);
