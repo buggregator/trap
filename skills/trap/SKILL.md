@@ -1,6 +1,6 @@
 ---
 name: trap
-description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `events_list`, or when code calls trap(), tr() or td().
+description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `events_list`, writing a test that reads Trap through trap()::client() or starts it with trap()::serve(), or when code calls trap(), tr() or td().
 ---
 
 # Trap

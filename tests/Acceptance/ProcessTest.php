@@ -55,11 +55,16 @@ final class ProcessTest
 
     public function trapServeStartsAndStopsTrap(): void
     {
-        $this->trap = $trap = trap()::serve();
+        $this->trap = $trap = trap()::serve(token: 'secret');
 
         Assert::instanceOf($trap, Process::class);
         Assert::true($trap->isRunning());
         Assert::true($trap->client()->isReady());
+        try {
+            trap()::client($trap->url, token: '')->isReady();
+            Assert::fail('The token was not passed on to Trap.');
+        } catch (AuthenticationFailed) {
+        }
 
         $trap->stop();
 

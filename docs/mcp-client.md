@@ -231,6 +231,8 @@ It returns a list of `Event`, and throws `WaitTimeout` when the time runs out.
 | `$until`   | none                | `fn(Event $e): bool`: turns down the events it returns `false` for   |
 
 ```php
+use Buggregator\Trap\Client\Mcp\Event\Event;
+
 $events = $mcp->events()->since($mark)->type('monolog')
     ->waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => $e->fields['channel'] === 'payments');
 ```
@@ -248,6 +250,8 @@ $events = $mcp->events()->since($mark)->type('monolog')
 A `WaitTimeout` tells what came:
 
 ```php
+use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
+
 try {
     $mcp->events()->since($mark)->type('smtp')->waitFor(count: 2);
 } catch (WaitTimeout $e) {
