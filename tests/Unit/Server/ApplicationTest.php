@@ -14,11 +14,13 @@ use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Application;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Bootstrap;
+use Buggregator\Trap\Server\Config\Lifeline as LifelineConfig;
 use Buggregator\Trap\Server\Config\SocketServer;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Http\Middleware\UndecodedBodyGuard;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
+use Buggregator\Trap\Server\Lifelines;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Proto\Buffer;
 use Buggregator\Trap\Server\Proto\Frame;
@@ -26,10 +28,12 @@ use Buggregator\Trap\Server\Sender;
 use Buggregator\Trap\Server\Sender\HttpEndpoint;
 use Buggregator\Trap\Server\Sender\ObservesHttpHost;
 use Buggregator\Trap\Server\Sender\ServesHttp;
+use Buggregator\Trap\Server\Traffic;
 use Buggregator\Trap\Server\Traffic\Dispatcher\Http;
 use Buggregator\Trap\Server\Traffic\Inspector;
 use Buggregator\Trap\Server\Traffic\Parser;
 use Buggregator\Trap\Server\Traffic\StreamClient;
+use Buggregator\Trap\Support\StreamHelper;
 use Buggregator\Trap\Tests\Unit\Module\Frontend\Stub\TakingHttpUi;
 use Buggregator\Trap\Tests\Unit\Server\Event\Stub\EventSender;
 use Psr\Http\Message\ResponseInterface;
@@ -239,6 +243,234 @@ final class ApplicationTest
         $this->application([], [new EventSender()], modules: [HttpDumpModule::class, TakingHttpUi::class]);
     }
 
+    public function testEveryInspectorTakesLifelinesOnlyWithTheToken(): void
+    {
+        $map = [new SocketServer(port: 9912)];
+        $senders = [self::endpointSender(9912), self::endpointSender(9999)];
+
+        $with = $this->application($map, $senders, ['TRAP_LIFELINE' => 'f00d']);
+        $without = $this->application($map, $senders);
+
+        // The core inspector and the one of the endpoint sharing the TCP port; the endpoint on its own port takes HTTP
+        Assert::same(self::lifelineDispatchers($with), 2);
+        Assert::same(self::lifelineDispatchers($without), 0);
+        $with->destroy();
+        $without->destroy();
+    }
+
+    /**
+     * Every protocol of the modules is asked before or beside the lifeline: none may take its line.
+     */
+    #[DataSet([0.0], 'at once')]
+    #[DataSet([5.0], 'after a silence')]
+    public function testNoOtherDispatcherTakesTheLifelineLine(float $silence): void
+    {
+        $container = Bootstrap::init()->withConfig(environment: ['TRAP_LIFELINE' => 'f00d'])->finish();
+        $container->set(new Logger(new BufferedOutput()));
+        $app = new Application($container);
+
+        $taken = [];
+        foreach (self::read(self::read($app, 'processors')[0], 'dispatchers') as $dispatcher) {
+            \assert($dispatcher instanceof Traffic\Dispatcher);
+            $dispatcher->detect("TRAP-LIFELINE/1 f00d\n", $silence) === true and $taken[] = $dispatcher::class;
+        }
+        $app->destroy();
+
+        Assert::same($taken, [Traffic\Dispatcher\Lifeline::class]);
+    }
+
+    public function testRunStopsOnceTheLastLifelineCloses(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+
+        $app->run();
+
+        Assert::same($this->output->fetch(), "The process that started Trap is gone: stopping.\n");
+        Assert::same(self::read($app, 'processors'), []);
+    }
+
+    /**
+     * A dump sent just before the suite died is buffered, not yet sent, when the lifeline closes.
+     */
+    public function testRunHandsTheBufferedFramesToTheSendersWhenItStops(): void
+    {
+        $sender = new class implements Sender {
+            /** @var list<Frame> */
+            public array $frames = [];
+
+            public function send(iterable $frames): void
+            {
+                foreach ($frames as $frame) {
+                    $this->frames[] = $frame;
+                }
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $frame = new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable());
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame($frame);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+
+        $app->run();
+
+        Assert::same($sender->frames, [$frame]);
+    }
+
+    /**
+     * A server fiber retrying a taken port, as of `--xdebug`, never ends: only the senders are waited for.
+     */
+    public function testRunStopsWithoutWaitingForOtherFibers(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $fibers = new \ReflectionProperty($app, 'fibers');
+        $fibers->setValue($app, [new \Fiber(static function (): void {
+            while (true) {
+                \Fiber::suspend();
+            }
+        })]);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+        $start = \microtime(true);
+
+        $app->run();
+
+        Assert::float(\microtime(true) - $start)->lessThan(0.5);
+    }
+
+    /**
+     * A sender that takes longer than the grace before the end, started before the stop, is run until it finishes.
+     */
+    public function testRunWaitsForASenderStillSending(): void
+    {
+        $sender = new class implements Sender {
+            public bool $done = false;
+
+            public function send(iterable $frames): void
+            {
+                $until = \microtime(true) + 0.3;
+                while (\microtime(true) < $until) {
+                    \Fiber::suspend();
+                }
+                $this->done = true;
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()));
+        (new \ReflectionMethod($app, 'sendBuffer'))->invoke($app, [$sender]);
+        self::cut($app);
+
+        $app->run();
+
+        Assert::true($sender->done);
+    }
+
+    /**
+     * A sender that writes to a remote server delivers in its own `process()`, as the loop runs it.
+     */
+    public function testRunLetsASenderDeliverWhatItQueued(): void
+    {
+        $sender = new class implements Sender, Sender\DeliversLater {
+            /** @var list<Frame> */
+            public array $queue = [];
+
+            /** @var list<Frame> */
+            public array $delivered = [];
+
+            public function send(iterable $frames): void
+            {
+                foreach ($frames as $frame) {
+                    $this->queue[] = $frame;
+                }
+            }
+
+            public function process(): void
+            {
+                $frame = \array_shift($this->queue);
+                $frame === null or $this->delivered[] = $frame;
+            }
+
+            public function isDelivering(): bool
+            {
+                return $this->queue !== [];
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $frames = [
+            new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()),
+            new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()),
+        ];
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame($frames[0]);
+        $buffer->addFrame($frames[1]);
+        self::cut($app);
+
+        $app->run();
+
+        Assert::same($sender->delivered, $frames);
+    }
+
+    public function testRunGivesTheSendersASecondAtMost(): void
+    {
+        $sender = new class implements Sender {
+            public function send(iterable $frames): void
+            {
+                while (true) {
+                    \Fiber::suspend();
+                }
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()));
+        self::cut($app);
+        $start = \microtime(true);
+
+        $app->run();
+
+        Assert::float(\microtime(true) - $start)->lessThan(1.5);
+    }
+
+    public function testCancelLeavesTheStopToItsOwnPath(): void
+    {
+        $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+
+        $app->cancel();
+        $lifelines->release();
+
+        Assert::null($lifelines->stopReason());
+        $app->destroy();
+    }
+
+    public function testRunStopsWhenNoLifelineCameInTime(): void
+    {
+        $container = Bootstrap::init()->withConfig(environment: ['TRAP_LIFELINE' => 'f00d'])->finish();
+        $output = new BufferedOutput();
+        $container->set(new Logger($output));
+        $container->set(new Modules($container, []));
+        $container->get(LifelineConfig::class)->wait = 0.0;
+
+        (new Application($container))->run();
+
+        Assert::same($output->fetch(), "No lifeline came within 0 s: stopping.\n");
+    }
+
     /**
      * @param list<Middleware> $middlewares
      * @param list<RequestHandler> $handlers
@@ -354,6 +586,32 @@ final class ApplicationTest
         }
 
         return $dispatchers;
+    }
+
+    /**
+     * Closes the one lifeline of the application: its next run stops at once.
+     */
+    private static function cut(Application $app): void
+    {
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
+    }
+
+    private static function lifelineDispatchers(Application $app): int
+    {
+        $count = 0;
+        foreach (self::read($app, 'processors') as $processor) {
+            if (!$processor instanceof Inspector) {
+                continue;
+            }
+            foreach (self::read($processor, 'dispatchers') as $dispatcher) {
+                $dispatcher instanceof Traffic\Dispatcher\Lifeline and ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /**

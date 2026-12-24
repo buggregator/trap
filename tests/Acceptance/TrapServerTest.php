@@ -253,6 +253,162 @@ final class TrapServerTest
         Assert::true($trap->client()->isReady());
     }
 
+    /**
+     * The OS closes the lifeline of a suite killed outright, which runs no shutdown function and no destructor.
+     */
+    public function trapStopsWhenTheSuiteIsKilled(): void
+    {
+        $file = Info::TRAP_ROOT . '/runtime/tests/trap-server-holder.log';
+        \is_dir(\dirname($file)) or \mkdir(\dirname($file), 0777, true);
+        [$holder, $port, $pid] = self::startHolder(stopWithParent: true, outputFile: $file);
+        try {
+            self::kill($holder);
+
+            TrapProcess::waitFor(
+                static fn(): ?bool => TrapProcess::isListening($port) || self::isAlive($pid) ? null : true,
+                "Trap of the killed suite to stop",
+            );
+            Assert::string((string) \file_get_contents($file))
+                ->contains('The process that started Trap is gone: stopping.');
+        } finally {
+            self::kill($holder, $pid);
+            @\unlink($file);
+        }
+    }
+
+    /**
+     * With `SOCK_CLOEXEC` the lifeline stays out of a process the suite starts after Trap, as an application server,
+     * which would otherwise hold Trap up past the suite.
+     */
+    public function trapStopsWhileAProcessStartedAfterItRuns(): void
+    {
+        \PHP_OS_FAMILY === 'Linux' && \defined('SOCK_CLOEXEC')
+            or throw new SkipTest('Needs Linux and the SOCK_CLOEXEC of PHP 8.4.');
+        $file = Info::TRAP_ROOT . '/runtime/tests/trap-server-holder-child.log';
+        \is_dir(\dirname($file)) or \mkdir(\dirname($file), 0777, true);
+        [$holder, $port, $pid, $child, $uninherited] = self::startHolder(true, $file, child: true);
+        try {
+            Assert::true($uninherited);
+            Assert::int($child)->greaterThan(0);
+            self::kill($holder);
+
+            TrapProcess::waitFor(
+                static fn(): ?bool => TrapProcess::isListening($port) || self::isAlive($pid) ? null : true,
+                'Trap of the killed suite to stop',
+            );
+            Assert::string((string) \file_get_contents($file))->contains('The process that started Trap is gone');
+            Assert::true(self::isAlive($child));
+        } finally {
+            self::kill($holder, $pid);
+            $child > 0 && self::isAlive($child) and \exec("kill -9 {$child}");
+            @\unlink($file);
+        }
+    }
+
+    /**
+     * Each host takes the socket the processes started later don't inherit: an IPv6 one, and a name resolved as Trap
+     * binds it.
+     */
+    #[DataSet(['::'], 'IPv6')]
+    #[DataSet(['hostname'], 'name of this machine')]
+    public function theLifelineStaysUninheritedForAnyHost(string $host): void
+    {
+        \PHP_OS_FAMILY === 'Linux' && \defined('SOCK_CLOEXEC')
+            or throw new SkipTest('Needs Linux and the SOCK_CLOEXEC of PHP 8.4.');
+        if ($host === 'hostname') {
+            $host = (string) \gethostname();
+            $address = \gethostbyname($host);
+            self::bindable($address) or throw new SkipTest("`{$host}` resolves to no address of this machine.");
+        }
+
+        $this->trap = $trap = TrapServer::start(host: $host);
+
+        Assert::notNull((new \ReflectionProperty(TrapServer::class, 'lifelineSocket'))->getValue($trap));
+    }
+
+    public function trapOutlivesTheSuiteWithoutTheLifeline(): void
+    {
+        [$holder, $port, $pid] = self::startHolder(stopWithParent: false);
+        try {
+            self::kill($holder);
+            \usleep(1_500_000);
+
+            Assert::true(TrapProcess::isListening($port));
+            Assert::true(self::isAlive($pid));
+        } finally {
+            self::kill($holder, $pid);
+        }
+    }
+
+    /**
+     * `stop()` ends Trap before it closes the lifeline: Trap tells of no lost process on its way out.
+     */
+    public function stopEndsTrapWithTheLifeline(): void
+    {
+        $trap = TrapServer::start();
+
+        $trap->stop();
+
+        Assert::false($trap->isRunning());
+        Assert::false(TrapProcess::isListening($trap->port));
+        Assert::string($trap->output())->notContains('The process that started Trap is gone');
+    }
+
+    /**
+     * Without a lifeline of its own an inherited token would still reach Trap, unless it is dropped.
+     */
+    public function anInheritedLifelineTokenIsDropped(): void
+    {
+        $saved = \getenv('TRAP_LIFELINE');
+        \putenv('TRAP_LIFELINE=inherited');
+        try {
+            $this->trap = $trap = TrapServer::start(stopWithParent: false);
+        } finally {
+            \putenv($saved === false ? 'TRAP_LIFELINE' : "TRAP_LIFELINE={$saved}");
+        }
+
+        Assert::same(TrapProcess::exchange($trap->port, "TRAP-LIFELINE/1 inherited\n", timeout: 1.0), '');
+        Assert::true($trap->isRunning());
+    }
+
+    /**
+     * A wrapper that passes on only the options it knows runs a Trap with no lifeline: the start fails and ends it.
+     */
+    public function aTrapThatDoesNotTakeTheLifelineFailsTheStart(): void
+    {
+        $port = TrapProcess::freePort();
+        $command = [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-without-lifeline.php'];
+
+        try {
+            TrapServer::start(port: $port, command: $command, timeout: 1.0);
+            Assert::fail('Trap started without taking the lifeline.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())
+                ->contains('Trap did not take the lifeline within 1 s')
+                ->contains('`--lifeline`');
+        }
+
+        Assert::false(TrapProcess::isListening($port));
+    }
+
+    /**
+     * Trap closes a lifeline of another token unanswered: the start tells that from a Trap that stays silent.
+     */
+    public function aTrapThatRefusesTheLifelineFailsTheStart(): void
+    {
+        $port = TrapProcess::freePort();
+        $command = [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-other-lifeline.php'];
+
+        try {
+            TrapServer::start(port: $port, command: $command);
+            Assert::fail('Trap started with a lifeline it refused.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())->contains('Trap closed the lifeline without taking it.');
+        }
+
+        Assert::false(TrapProcess::isListening($port));
+    }
+
     public function aPortAnotherTrapListensOnIsRefused(): never
     {
         $this->trap = $other = TrapServer::start();
@@ -260,5 +416,102 @@ final class TrapServerTest
         Expect::exception(StartFailed::class)->withMessageContaining("Port {$other->port} is taken");
 
         TrapServer::start(port: $other->port);
+    }
+
+    /**
+     * Starts a PHP process that starts a Trap and holds it, as a suite does.
+     *
+     * @param string|null $outputFile Where Trap's output goes; a temporary file by default.
+     *
+     * @param bool $child Whether the holder starts a long `sleep` after Trap, as an application server.
+     *
+     * @return array{resource, int, int, int, bool} The holder, the port and the PID of its Trap, the PID of the child
+     *         or 0, and whether the lifeline keeps from the processes started after it.
+     */
+    private static function startHolder(bool $stopWithParent, ?string $outputFile = null, bool $child = false): array
+    {
+        $holder = \proc_open(
+            [
+                \PHP_BINARY,
+                Info::TRAP_ROOT . '/tests/Stub/trap-server-holder.php',
+                $stopWithParent ? '1' : '0',
+                $outputFile ?? '',
+                ...($child ? ['child'] : []),
+            ],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        ) ?: throw new \RuntimeException('Unable to start the holder.');
+        \fclose($pipes[0]);
+        // Trap inherits the pipes of the holder on Windows: a blocking read would wait for Trap too
+        \stream_set_blocking($pipes[1], false);
+        \stream_set_blocking($pipes[2], false);
+
+        $line = '';
+        $deadline = \microtime(true) + 15.0;
+        while (!\str_contains($line, "\n") && \microtime(true) < $deadline && \proc_get_status($holder)['running']) {
+            $line .= (string) \fgets($pipes[1]);
+            \usleep(20_000);
+        }
+        if (\preg_match('/^(\d+) (\d+) (\d+) ([01])\n/', $line, $m) !== 1) {
+            $error = (string) \stream_get_contents($pipes[2]);
+            self::kill($holder);
+            throw new \RuntimeException("The holder printed no port: {$line}{$error}");
+        }
+
+        return [$holder, (int) $m[1], (int) $m[2], (int) $m[3], $m[4] === '1'];
+    }
+
+    /**
+     * Kills the holder at once, as `SIGKILL` does, not its Trap; then the Trap of `$pid` if it still runs.
+     *
+     * @param resource $holder
+     */
+    private static function kill($holder, ?int $pid = null): void
+    {
+        if (\is_resource($holder) && \proc_get_status($holder)['running']) {
+            $status = \proc_get_status($holder);
+            \PHP_OS_FAMILY === 'Windows'
+                ? \exec("taskkill /F /PID {$status['pid']} 2>NUL")
+                : \proc_terminate($holder, 9);
+            $deadline = \microtime(true) + 5.0;
+            while (\proc_get_status($holder)['running'] && \microtime(true) < $deadline) {
+                \usleep(20_000);
+            }
+        }
+        \is_resource($holder) and \proc_close($holder);
+        if ($pid !== null && self::isAlive($pid)) {
+            \PHP_OS_FAMILY === 'Windows' ? \exec("taskkill /F /T /PID {$pid} 2>NUL") : \exec("kill -9 {$pid}");
+        }
+    }
+
+    private static function bindable(string $address): bool
+    {
+        if (\filter_var($address, \FILTER_VALIDATE_IP, \FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        try {
+            return @\socket_bind($socket, $address, 0);
+        } finally {
+            \socket_close($socket);
+        }
+    }
+
+    /**
+     * @param int $pid Not a process at or below 0: `kill -0 0` asks about the whole process group.
+     */
+    private static function isAlive(int $pid): bool
+    {
+        if ($pid <= 0) {
+            return false;
+        }
+        if (\PHP_OS_FAMILY !== 'Windows') {
+            \exec("kill -0 {$pid} 2>/dev/null", result_code: $code);
+
+            return $code === 0;
+        }
+        \exec("tasklist /FI \"PID eq {$pid}\" /NH 2>NUL", $lines);
+
+        return \str_contains(\implode("\n", $lines), " {$pid} ");
     }
 }

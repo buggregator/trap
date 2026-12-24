@@ -42,12 +42,17 @@ final class Application implements Processable, Cancellable, Destroyable
     /** @var \Fiber[] Any tasks in fibers */
     private array $fibers = [];
 
+    /** @var array<int, \Fiber> The fibers of {@see self::$fibers} that run a {@see Sender::send()}, by object ID */
+    private array $sending = [];
+
     private readonly Buffer $buffer;
     private bool $cancelled = false;
     private readonly Logger $logger;
 
     /** Null when no sender consumes events: then frames are not mapped at all. */
     private readonly ?EventCollector $collector;
+
+    private readonly Lifelines $lifelines;
 
     /**
      * @param SocketServer[] $map
@@ -61,6 +66,7 @@ final class Application implements Processable, Cancellable, Destroyable
         private readonly ?Context $tls = null,
     ) {
         $this->logger = $this->container->get(Logger::class);
+        $this->lifelines = $this->container->get(Lifelines::class);
         $this->buffer = new Buffer(bufferSize: 10485760, timer: 0.1);
         $this->container->set($this->buffer);
 
@@ -113,7 +119,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $gc === null or \gc_disable();
         $pacer = new LoopPacer($sleep);
 
-        while (true) {
+        while (($stop = $this->lifelines->stopReason()) === null) {
             $this->process($this->senders);
             if ($gc?->isReady()) {
                 \gc_collect_cycles();
@@ -126,6 +132,10 @@ final class Application implements Processable, Cancellable, Destroyable
                 }
             }
         }
+
+        $this->logger->print($stop);
+        $this->flush();
+        $this->destroy();
     }
 
     /**
@@ -148,11 +158,11 @@ final class Application implements Processable, Cancellable, Destroyable
                 $fiber->isStarted() ? $fiber->resume() : $fiber->start();
 
                 if ($fiber->isTerminated()) {
-                    unset($this->fibers[$key]);
+                    unset($this->fibers[$key], $this->sending[\spl_object_id($fiber)]);
                 }
             } catch (\Throwable $e) {
                 $this->logger->exception($e);
-                unset($this->fibers[$key]);
+                unset($this->fibers[$key], $this->sending[\spl_object_id($fiber)]);
             }
         }
     }
@@ -169,12 +179,15 @@ final class Application implements Processable, Cancellable, Destroyable
         $this->servers = [];
         $this->processors = [];
         $this->fibers = [];
+        $this->sending = [];
     }
 
     #[\Override]
     public function cancel(): void
     {
         $this->cancelled = true;
+        // The servers close the lifelines too: the stop is the cancel's, not of a process gone
+        $this->lifelines->cancel();
         $this->fibers[] = new \Fiber(
             function (): void {
                 foreach ($this->servers as $server) {
@@ -370,6 +383,38 @@ final class Application implements Processable, Cancellable, Destroyable
     }
 
     /**
+     * Lets what came just before the end reach the senders: the connections closed with the lifeline take a few
+     * passes of the loop to become frames. Then the loop runs on while a sender still sends or delivers, about a
+     * second: a sender may block it longer, as the remote one connecting to a host that does not answer.
+     */
+    private function flush(): void
+    {
+        $grace = \microtime(true) + 0.1;
+        while (\microtime(true) < $grace) {
+            $this->process($this->senders);
+            \usleep(1_000);
+        }
+        $this->buffer->isEmpty() or $this->sendBuffer($this->senders);
+
+        $deadline = \microtime(true) + 1.0;
+        while (($this->sending !== [] || $this->delivering()) && \microtime(true) < $deadline) {
+            $this->process($this->senders);
+            \usleep(1_000);
+        }
+    }
+
+    private function delivering(): bool
+    {
+        foreach ($this->senders as $sender) {
+            if ($sender instanceof Sender\DeliversLater && $sender->isDelivering()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param Sender[] $senders
      */
     private function sendBuffer(array $senders = []): void
@@ -389,9 +434,8 @@ final class Application implements Processable, Cancellable, Destroyable
         }
         $data = $sent;
         foreach ($senders as $sender) {
-            $this->fibers[] = new \Fiber(
-                static fn() => $sender->send($data),
-            );
+            $fiber = new \Fiber(static fn() => $sender->send($data));
+            $this->fibers[] = $this->sending[\spl_object_id($fiber)] = $fiber;
         }
     }
 
@@ -425,6 +469,7 @@ final class Application implements Processable, Cancellable, Destroyable
     private function dispatchers(Modules $modules, Traffic\Dispatcher\Http $http): array
     {
         $dispatchers = [$http];
+        $this->lifelines->enabled() and $dispatchers[] = $this->container->make(Traffic\Dispatcher\Lifeline::class);
         foreach ($modules->implementing(Traffic\ProvidesDispatchers::class) as $module) {
             foreach ($module->dispatchers() as $class) {
                 $dispatchers[] = $this->container->make($class);

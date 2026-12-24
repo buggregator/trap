@@ -120,14 +120,16 @@ TRAP_TCP_HOST=0.0.0.0 vendor/bin/trap --mcp
 Environment variables win over CLI options, which win over `trap.xml` of the package
 (`vendor/buggregator/trap/trap.xml`). Server variables of note: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`,
 `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`, `TRAP_UI_PORT`, `TRAP_UI_HOST`, `TRAP_TLS_CERT`, `TRAP_TLS_KEY`,
-`TRAP_MEMORY_LIMIT` (512M, for large profiles), `TRAP_HTTP_MAX_BODY_SIZE` (128M; a request body past it, counted
-plain as sent, chunked by its data without the framing, and compressed after decoding, gets `413` and the connection
-is closed; its former name `TRAP_HTTP_MAX_INFLATED_SIZE` still works, and the new name wins when both are set),
+`TRAP_MEMORY_LIMIT` (512M, for large profiles), `TRAP_HTTP_MAX_BODY_SIZE` (128M; a request body past it, counted plain
+as sent, chunked by its data without the framing, and compressed after decoding, gets `413` and the connection is
+closed; its former name `TRAP_HTTP_MAX_INFLATED_SIZE` still works, and the new name wins when both are set),
 `TRAP_XDEBUG_PATH`, `TRAP_XHPROF_PATH`, `TRAP_SPX_PATH` (the directories of profiles to pick up), `TRAP_PHPSPY_PATH`,
-`TRAP_PHPSPY_PERIOD` (phpspy traces followed as they grow, see
-[profiling.md](profiling.md#profile-from-outside)), `XDEBUG_PROXY_ENABLED` (`true` turns the debugger on as `--xdebug` does), `TRAP_XDEBUG_PORT`, `TRAP_XDEBUG_IDE`, `TRAP_XDEBUG_MODE`, `TRAP_XDEBUG_ALLOW_EVAL`,
-`TRAP_XDEBUG_ALLOW_CONTROL` (the debugger of `--xdebug`, see [xdebug.md](xdebug.md)), `TRAP_XDEBUG_TRACE_PATH`,
-`TRAP_XDEBUG_TRACE_MAX_UPLOAD`, `_MAX_SIZE`, `_KEEP` (Xdebug traces, see [profiling.md](profiling.md#trace-the-calls)),
-`TRAP_TRACES_MAX_SPANS`, `TRAP_TRACES_TTL` (the OpenTelemetry spans the console keeps to print a trace as a tree),
-`TRAP_TELEMETRY_MAX_SPANS`, `_MAX_LOGS`, `_MAX_METRICS` (the traces, logs and metrics of the web UI's Sentry pages
-and of `traces_list`).
+`TRAP_PHPSPY_PERIOD` (phpspy traces followed as they grow, see [profiling.md](profiling.md#profile-from-outside)),
+`XDEBUG_PROXY_ENABLED` (`true` turns the debugger on as `--xdebug` does), `TRAP_XDEBUG_PORT`, `TRAP_XDEBUG_IDE`,
+`TRAP_XDEBUG_MODE`, `TRAP_XDEBUG_ALLOW_EVAL`, `TRAP_XDEBUG_ALLOW_CONTROL` (the debugger of `--xdebug`, see
+[xdebug.md](xdebug.md)), `TRAP_XDEBUG_TRACE_PATH`, `TRAP_XDEBUG_TRACE_MAX_UPLOAD`, `_MAX_SIZE`, `_KEEP` (Xdebug
+traces, see [profiling.md](profiling.md#trace-the-calls)), `TRAP_TRACES_MAX_SPANS`, `TRAP_TRACES_TTL` (the
+OpenTelemetry spans the console keeps to print a trace as a tree), `TRAP_TELEMETRY_MAX_SPANS`, `_MAX_LOGS`,
+`_MAX_METRICS` (the traces, logs and metrics of the web UI's Sentry pages and of `traces_list`). `TRAP_LIFELINE`, or
+the `--lifeline` option `Mcp\TrapServer` passes: Trap stops once the last connection that presented its token closes,
+or with none in 60 s, see [tests.md](tests.md#setup-and-cleanup).

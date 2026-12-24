@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Remote;
 
 use Buggregator\Trap\Server\Logger;
-use Buggregator\Trap\Server\Processable;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Server\Sender;
+use Buggregator\Trap\Server\Sender\DeliversLater;
 use Buggregator\Trap\Support\Json;
 use Buggregator\Trap\Support\Timer;
 use Fiber;
@@ -16,7 +16,7 @@ use Socket;
 /**
  * @internal
  */
-abstract class SocketSender implements Sender, Processable
+abstract class SocketSender implements Sender, DeliversLater
 {
     private ?\Socket $socket = null;
 
@@ -61,6 +61,12 @@ abstract class SocketSender implements Sender, Processable
             $this->handler = new \Fiber([$this, 'sendNext']);
             $this->handler->start();
         }
+    }
+
+    #[\Override]
+    public function isDelivering(): bool
+    {
+        return $this->handler !== null || !$this->queue->isEmpty();
     }
 
     #[\Override]

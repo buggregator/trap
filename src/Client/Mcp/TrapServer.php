@@ -23,7 +23,10 @@ use Psr\Log\LoggerInterface;
  */
 final class TrapServer
 {
-    /** Variables {@see start()} sets from its arguments: Trap prefers them to its options. */
+    /**
+     * Variables of the arguments of {@see start()}, which it sets or drops: Trap prefers them to its options, as
+     * `TRAP_LIFELINE` to `--lifeline`.
+     */
     private const OWN_ENV = [
         'TRAP_TCP_PORTS',
         'TRAP_TCP_HOST',
@@ -33,6 +36,7 @@ final class TrapServer
         'TRAP_UI_PORT',
         'TRAP_UI_HOST',
         'SHELL_VERBOSITY',
+        'TRAP_LIFELINE',
     ];
 
     /**
@@ -47,10 +51,30 @@ final class TrapServer
     /** Tries of a free port when another server took the one picked before Trap bound it. */
     private const ATTEMPTS = 3;
 
+    /** What opens a lifeline and what Trap answers to it, as Trap's lifeline dispatcher reads and writes them */
+    private const LIFELINE_MARKER = 'TRAP-LIFELINE/1 ';
+
+    private const LIFELINE_ANSWER = self::LIFELINE_MARKER . "OK\n";
+
     /** @var resource|null */
     private $process;
 
     private ?string $output = null;
+
+    /**
+     * The connection Trap stops on once it closes, as the OS closes it when this process dies in any way; a child
+     * forked after it holds a copy, as does one started after it on Windows, macOS, or before PHP 8.4, and Trap runs
+     * while one is open.
+     *
+     * @var resource|null
+     */
+    private $lifeline = null;
+
+    /** The socket under {@see $lifeline} when it is opened with `SOCK_CLOEXEC`: the stream shares its descriptor */
+    private ?\Socket $lifelineSocket = null;
+
+    /** Seconds of {@see \microtime()} Trap is to answer the lifeline by */
+    private float $lifelineDueBy = 0.0;
 
     /** The process that started Trap: a child forked by the suite leaves Trap and its output to it */
     private readonly int $owner;
@@ -111,8 +135,12 @@ final class TrapServer
      * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
      * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
      * @param float $timeout The timeout of {@see client()}.
+     * @param bool $stopWithParent Trap stops by itself when this process ends without {@see stop()}, as when it is
+     *        killed: it holds a connection open to Trap, with the token Trap gets as `--lifeline`. An older Trap
+     *        refuses the option and exits.
      *
-     * @throws StartFailed The port is taken, Trap exited, did not answer in time, or another server answered.
+     * @throws StartFailed The port is taken, Trap exited, did not answer in time, another server answered, or Trap
+     *         did not take the lifeline.
      * @throws \InvalidArgumentException
      */
     public static function start(
@@ -128,6 +156,7 @@ final class TrapServer
         ?LoggerInterface $logger = null,
         float $startTimeout = 10.0,
         float $timeout = 5.0,
+        bool $stopWithParent = true,
     ): self {
         $port === null || ($port >= 1 && $port <= 65535)
             or throw new \InvalidArgumentException("The port must be 1 to 65535, got {$port}.");
@@ -149,6 +178,9 @@ final class TrapServer
             \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the port or ui there.",
             );
+            \preg_match('/^--lifeline\b/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` is set from the arguments of start(): pass stopWithParent there.",
+            );
             \preg_match('/^(?:-[^-ps]*s|--sender\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the senders there.",
             );
@@ -160,7 +192,7 @@ final class TrapServer
         }
         foreach (\array_keys($env) as $name) {
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
-                "`{$name}` is set by start(): the port, host, token and ui go as its arguments.",
+                "`{$name}` is set by start(): the port, host, token, ui and stopWithParent go as its arguments.",
             );
         }
         $command === null || $command !== [] or throw new \InvalidArgumentException('The command must not be empty.');
@@ -189,6 +221,7 @@ final class TrapServer
                     $logger,
                     $startTimeout,
                     $timeout,
+                    $stopWithParent,
                 );
             } catch (StartFailed $e) {
                 $port === null && $attempt < self::ATTEMPTS && $e->getPrevious() instanceof PortLost or throw $e;
@@ -287,6 +320,7 @@ final class TrapServer
         ?LoggerInterface $logger,
         float $startTimeout,
         float $timeout,
+        bool $stopWithParent,
     ): self {
         $clientHost = self::clientHost($host);
         $url = "http://{$clientHost}:{$port}/mcp";
@@ -318,24 +352,8 @@ final class TrapServer
         // One file for both streams, opened for appending by each: a pipe nobody drains would block Trap once full
         \file_put_contents($file, '') !== false or throw new \InvalidArgumentException("Unable to write to `{$file}`.");
 
-        $own = [
-            'TRAP_TCP_PORTS' => (string) $port,
-            'TRAP_TCP_HOST' => $host,
-            'TRAP_MCP_PORT' => (string) $port,
-            'TRAP_MCP_HOST' => $host,
-            'TRAP_MCP_TOKEN' => $token ?? '',
-            // Symfony Console reads it before the options; a quiet run of a command in the suite leaves it at -1
-            'SHELL_VERBOSITY' => '0',
-        ];
-        $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
-        $argv = [
-            ...$command,
-            "--port={$port}",
-            "--mcp={$port}",
-            ...($ui ? ["--ui={$port}"] : []),
-            ...($senders === [] ? ['-s'] : \array_map(static fn(string $s): string => "--sender={$s}", $senders)),
-            ...$options,
-        ];
+        $lifeline = $stopWithParent ? \bin2hex(\random_bytes(16)) : null;
+        $argv = self::arguments($command, $port, $ui, $senders, $options, $lifeline);
 
         $process = @\proc_open(
             $argv,
@@ -343,7 +361,7 @@ final class TrapServer
             [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['redirect', 1]],
             $pipes,
             null,
-            self::environment($own, $env),
+            self::environment(self::ownEnvironment($port, $host, $token, $ui), $env),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -368,7 +386,8 @@ final class TrapServer
         // A fatal error skips destructors but runs shutdown functions; a weak reference keeps the destructor's turn
         $reference = \WeakReference::create($server);
         \register_shutdown_function(static fn() => $reference->get()?->stop());
-        $server->waitUntilReady($startTimeout, $timeout);
+        $server->waitUntilReady($startTimeout, $timeout, $lifeline);
+        $lifeline === null or $server->awaitLifeline($lifeline, $timeout);
 
         return $server;
     }
@@ -530,6 +549,60 @@ final class TrapServer
     }
 
     /**
+     * The variables of {@see OWN_ENV} that the arguments of {@see start()} set.
+     *
+     * @param non-empty-string $host
+     * @param non-empty-string|null $token
+     *
+     * @return array<non-empty-string, string>
+     */
+    private static function ownEnvironment(int $port, string $host, ?string $token, bool $ui): array
+    {
+        $own = [
+            'TRAP_TCP_PORTS' => (string) $port,
+            'TRAP_TCP_HOST' => $host,
+            'TRAP_MCP_PORT' => (string) $port,
+            'TRAP_MCP_HOST' => $host,
+            'TRAP_MCP_TOKEN' => $token ?? '',
+            // Symfony Console reads it before the options; a quiet run of a command in the suite leaves it at -1
+            'SHELL_VERBOSITY' => '0',
+        ];
+        $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
+
+        return $own;
+    }
+
+    /**
+     * The command line of Trap. The lifeline token goes as an option, not a variable: a wrapper, as `docker run`,
+     * passes the options on, and not always the environment.
+     *
+     * @param list<string> $command
+     * @param list<non-empty-string> $senders
+     * @param list<string> $options
+     * @param non-empty-string|null $lifeline The token of the lifeline; null for none.
+     *
+     * @return list<string>
+     */
+    private static function arguments(
+        array $command,
+        int $port,
+        bool $ui,
+        array $senders,
+        array $options,
+        ?string $lifeline,
+    ): array {
+        return [
+            ...$command,
+            "--port={$port}",
+            "--mcp={$port}",
+            ...($ui ? ["--ui={$port}"] : []),
+            ...($lifeline === null ? [] : ["--lifeline={$lifeline}"]),
+            ...($senders === [] ? ['-s'] : \array_map(static fn(string $s): string => "--sender={$s}", $senders)),
+            ...$options,
+        ];
+    }
+
+    /**
      * @param array<non-empty-string, string|null> $env
      *
      * @return array<non-empty-string, string>
@@ -622,13 +695,19 @@ final class TrapServer
     }
 
     /**
+     * @param non-empty-string|null $lifeline The token of the lifeline to open as soon as Trap listens; null for none.
+     *
      * @throws StartFailed
      */
-    private function waitUntilReady(float $startTimeout, float $timeout): void
+    private function waitUntilReady(float $startTimeout, float $timeout, ?string $lifeline = null): void
     {
         \assert($this->process !== null);
         $deadline = \microtime(true) + $startTimeout;
         while (true) {
+            // Before the MCP server answers: a process killed while Trap starts takes Trap along
+            if ($lifeline !== null && $this->lifeline === null && $this->hasBound()) {
+                $this->openLifeline($lifeline, $timeout);
+            }
             $ready = false;
             try {
                 // A handshake that hangs takes no more than the time left
@@ -665,6 +744,132 @@ final class TrapServer
             );
             \usleep(50_000);
         }
+    }
+
+    /**
+     * Opens the lifeline and sends its token; {@see awaitLifeline()} reads the answer within the same `$timeout`.
+     *
+     * @param non-empty-string $token
+     *
+     * @throws StartFailed
+     */
+    private function openLifeline(string $token, float $timeout): void
+    {
+        $this->lifelineDueBy = \microtime(true) + $timeout;
+        $host = \str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
+        $error = '';
+        $stream = $this->connectUninherited() ?? @\stream_socket_client(
+            "tcp://{$host}:{$this->port}",
+            $errorCode,
+            $error,
+            \max(0.001, $this->lifelineDueBy - \microtime(true)),
+        );
+        \is_resource($stream) or $this->fail("Unable to open the lifeline to Trap at {$host}:{$this->port}: {$error}.");
+        $this->lifeline = $stream;
+        @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
+    }
+
+    /**
+     * Connects to Trap with a socket the processes started later don't inherit, as an application server that would
+     * hold the lifeline open past this process: `SOCK_CLOEXEC` of PHP 8.4 on Linux and BSD. The connect takes the
+     * time left of the lifeline's `$timeout`.
+     *
+     * @return resource|null Null where the flag is missing, a name resolves to no IPv4 address, or the connect fails
+     *         or runs out of time: a plain stream is opened then, in the time left, and tells the reason.
+     */
+    private function connectUninherited()
+    {
+        if (\PHP_OS_FAMILY === 'Windows' || !\defined('SOCK_CLOEXEC')) {
+            return null;
+        }
+
+        // As Trap binds them: an IPv6 address as it is, with its zone, as `fe80::1%eth0`; the IPv4 address of a name
+        $ipv6 = \str_contains($this->host, ':');
+        $address = $ipv6 || \filter_var($this->host, \FILTER_VALIDATE_IP) !== false
+            ? $this->host
+            : \gethostbyname($this->host);
+        if (!$ipv6 && \filter_var($address, \FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+        /** @var int $cloexec */
+        $cloexec = \constant('SOCK_CLOEXEC');
+        $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM | $cloexec, \SOL_TCP);
+        if ($socket === false) {
+            return null;
+        }
+        if (!$this->connectInTime($socket, $address)) {
+            \socket_close($socket);
+            return null;
+        }
+        $stream = \socket_export_stream($socket);
+        if ($stream === false) {
+            \socket_close($socket);
+            return null;
+        }
+        $this->lifelineSocket = $socket;
+
+        return $stream;
+    }
+
+    /**
+     * Connects the socket within the time left of the lifeline's `$timeout` and leaves it blocking. Not a blocking
+     * connect: one to a port that drops packets would wait for minutes, and no socket option bounds it everywhere.
+     */
+    private function connectInTime(\Socket $socket, string $address): bool
+    {
+        \socket_set_nonblock($socket);
+        if (!@\socket_connect($socket, $address, $this->port)) {
+            $error = \socket_last_error($socket);
+            if (!\in_array($error, [\SOCKET_EINPROGRESS, \SOCKET_EALREADY, \SOCKET_EWOULDBLOCK], true)) {
+                return false;
+            }
+            // A signal of the suite, as SIGCHLD or SIGALRM of a test runner, cuts the wait short
+            do {
+                $left = \max(0.0, $this->lifelineDueBy - \microtime(true));
+                $read = null;
+                $except = null;
+                $write = [$socket];
+                $ready = @\socket_select($read, $write, $except, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+                $interrupted = $ready === false && \socket_last_error() === \SOCKET_EINTR;
+                \socket_clear_error();
+            } while ($interrupted);
+            if ($ready !== 1 || \socket_get_option($socket, \SOL_SOCKET, \SO_ERROR) !== 0) {
+                return false;
+            }
+            \socket_clear_error($socket);
+        }
+
+        return \socket_set_block($socket);
+    }
+
+    /**
+     * Waits for Trap to take the lifeline, opening it first unless the readiness loop did.
+     *
+     * @param non-empty-string $token
+     *
+     * @throws StartFailed
+     */
+    private function awaitLifeline(string $token, float $timeout): void
+    {
+        $this->lifeline === null and $this->openLifeline($token, $timeout);
+        \assert($this->lifeline !== null);
+        $left = \max(0.001, $this->lifelineDueBy - \microtime(true));
+        \stream_set_timeout($this->lifeline, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+        $answer = @\fgets($this->lifeline, \strlen(self::LIFELINE_ANSWER) + 1);
+        if ($answer === self::LIFELINE_ANSWER) {
+            return;
+        }
+
+        \assert($this->process !== null);
+        $status = \proc_get_status($this->process);
+        $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before it took the lifeline.");
+        $answer === false && !(\stream_get_meta_data($this->lifeline)['timed_out'] ?? false) and $this->fail(
+            'Trap closed the lifeline without taking it.',
+        );
+        $this->fail(
+            "Trap did not take the lifeline within {$timeout} s, as when " . '`$command` does not pass `--lifeline` on:'
+            . ' pass `stopWithParent: false` to run it without one.',
+        );
     }
 
     /**
@@ -710,6 +915,11 @@ final class TrapServer
             }
         }
         \proc_close($process);
+        // Only now: Trap would print that this process is gone on its way out
+        $lifeline = $this->lifeline;
+        $this->lifeline = null;
+        \is_resource($lifeline) and \fclose($lifeline);
+        $this->lifelineSocket = null;
 
         $this->output = $this->readOutput($this->outputFile);
         $this->removeOutput and $this->remove($this->outputFile);

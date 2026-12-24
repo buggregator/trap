@@ -122,33 +122,43 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
   containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
-  (10 s), `timeout` (of the client). The ports, hosts, token and senders go as arguments: `env` refuses their
-  `TRAP_*` variables and `SHELL_VERBOSITY`, and inherited ones are dropped; `options` refuses `-p`, `--port`,
-  `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`, and `-p`, `-s` grouped (`-vp1025`) and a
-  group starting with `-q` (`-qv`) too: Trap's start line tells it took the port. Trap gets `XDEBUG_MODE=off`
-  unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH` in
-  `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a port of its own only with
-  `--xdebug=<port>` in `options` or `XDEBUG_PROXY_ENABLED=true` in `env`. A taken port, a Trap that exits or stays
-  silent past `startTimeout` (per port tried), or another server on the port throws `StartFailed` with Trap's
-  `output`. A port another process listens on or holds bound fails at once as
+  (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments:
+  `env` refuses their `TRAP_*` variables, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and inherited ones are dropped;
+  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
+  and `-p`, `-s` grouped (`-vp1025`) and a group starting with `-q` (`-qv`) too: Trap's start line tells it took the
+  port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and
+  `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a
+  port of its own only with `--xdebug=<port>` in `options` or `XDEBUG_PROXY_ENABLED=true` in `env`. A taken port, a
+  Trap that exits or stays silent past `startTimeout` (per port tried), or another server on the port throws
+  `StartFailed` with Trap's `output`. A port another process listens on or holds bound fails at once as
   `Port <port> is taken: <reason>.` with an empty `output` (for `0.0.0.0` and `::`, also one held on `127.0.0.1` or
   `::1`); it passes on Windows and macOS for a process on the wildcard address, as Docker Desktop or a Trap on
-  `0.0.0.0`, and Trap then takes its local traffic; outside Windows for a bound socket that sets `SO_REUSEADDR`. A host no port binds on
-  (no such interface, an unknown name) or a port the OS refuses outside Windows (below 1024 without root) fails as
-  `Unable to bind <host>:<port>: <reason>.`. A port taken after that check, as Trap prints `Can't listen on port`,
-  fails at once for a fixed `port`; a picked free port lost so or before is replaced, three ports in all. The client
-  reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without brackets, for an
-  application on this machine; one in a container needs the host as the container sees it, as
-  `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in
-  a child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a
-  `TrapServer` can't be cloned. Inside the phar of another tool it needs `command`.
+  `0.0.0.0`, and Trap then takes its local traffic; outside Windows for a bound socket that sets `SO_REUSEADDR`. A
+  host no port binds on (no such interface, an unknown name) or a port the OS refuses outside Windows (below 1024
+  without root) fails as `Unable to bind <host>:<port>: <reason>.`. A port taken after that check, as Trap prints
+  `Can't listen on port`, fails at once for a fixed `port`; a picked free port lost so or before is replaced, three
+  ports in all. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without
+  brackets, for an application on this machine; one in a container needs the host as the container sees it, as
+  `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in a
+  child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a `TrapServer` can't
+  be cloned. Inside the phar of another tool it needs `command`.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
   when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
   `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
   Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
-- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) leaves its Trap running on the port: find
-  it by the port (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open
-  sockets, so a port the suite listened on at `start()` stays held while Trap runs.
+- A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: as soon as Trap
+  listens, `start()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
+  `--lifeline=<token>` (an option, so a wrapper passes it on), and Trap exits with code 0 once it closes
+  (`The process that started Trap is gone: stopping.`); the senders get about a second for what it got just before (a
+  remote server that does not answer can delay the exit; one unreachable misses the last frames). With no lifeline
+  within 60 s of its start Trap stops too (`No lifeline came within 60 s: stopping.`), so a suite killed before it
+  opened one leaves no Trap. A forked child holds a copy, so Trap runs until the last one ends; so does a process
+  started after `start()` (an application server) on Windows, macOS and Linux before PHP 8.4, where `SOCK_CLOEXEC`
+  can't keep the lifeline from it, or when that socket can't be opened and a plain one is used. An older Trap refuses
+  `--lifeline` and exits, and a Trap that does not take it within `timeout` (a `command` that drops `--lifeline`)
+  throws `StartFailed` too; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
+  (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a port
+  the suite listened on at `start()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
