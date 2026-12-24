@@ -51,6 +51,15 @@ final class MapperTest
         Assert::count($event->assets, 0);
     }
 
+    public function testPathIsDecoded(): void
+    {
+        $request = new ServerRequest('GET', 'http://example.com/files/a%20b/100%25/caf%C3%A9/a%2Fb');
+
+        $event = (new Mapper())->map(new HttpFrame($request));
+
+        Assert::same($event->payload->jsonSerialize()['request']['uri'], 'files/a b/100%/café/a/b');
+    }
+
     public function testFacetsAreHostWithoutPortAndTraceOfHeaders(): void
     {
         $request = new ServerRequest('GET', 'http://shop.test:8080/', [

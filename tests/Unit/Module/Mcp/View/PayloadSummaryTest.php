@@ -211,6 +211,14 @@ final class PayloadSummaryTest
         ],
         'HTTP request',
     )]
+    #[DataSet(
+        [
+            'http-dump',
+            ['host' => 'shop.test', 'request' => ['method' => 'GET', 'uri' => "a/1<2/&amp;b/c  d/\xFF/e\tf"]],
+            ['method' => 'GET', 'path' => "/a/1<2/&amp;b/c  d/?/e f", 'host' => 'shop.test'],
+        ],
+        'decoded path kept as received',
+    )]
     public function testFields(string $type, array $payload, array $expected): void
     {
         Assert::same(\array_filter((array) (new PayloadSummary())->fields(self::event($type, $payload))), $expected);

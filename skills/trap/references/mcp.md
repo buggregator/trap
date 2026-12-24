@@ -132,7 +132,7 @@ call: leave the argument out to take any.
 | `monolog`   | `level`, `channel`, `trace_id`                                                                                              |
 | `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status`, `trace_id` |
 | `smtp`      | `subject`, `from`, `to`, `cc`, `bcc`, `trace_id`                                                                            |
-| `http-dump` | `method`, `path`, `host`, `trace_id`                                                                                        |
+| `http-dump` | `method`, `path` (decoded: `a b`, not `a%20b`), `host`, `trace_id`                                                          |
 | `ray`       | `payload_type`, `exception`, `label`, `color`                                                                               |
 | `profiler`  | `name`, `format`, `trace_id`                                                                                                |
 | `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file`, see [csp.md](csp.md)                           |
