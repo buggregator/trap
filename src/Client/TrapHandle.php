@@ -6,6 +6,8 @@ namespace Buggregator\Trap\Client;
 
 use Buggregator\Trap\Client\Caster\Trace;
 use Buggregator\Trap\Client\Log\TrapLogger;
+use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
+use Buggregator\Trap\Client\Mcp\Process;
 use Buggregator\Trap\Client\Profiler\Excimer;
 use Buggregator\Trap\Client\Profiler\Internal\Driver;
 use Buggregator\Trap\Client\Profiler\Profiling;
@@ -30,6 +32,8 @@ final class TrapHandle
 
     /** @var array<string, TrapLogger> */
     private static array $loggers = [];
+
+    private static ?Mcp $client = null;
 
     private function __construct(
         private array $values,
@@ -98,6 +102,120 @@ final class TrapHandle
     {
         /** @psalm-suppress InternalMethod */
         return Profiling::create($profiler);
+    }
+
+    /**
+     * A client of the Trap or Buggregator Server MCP endpoint, for tests and scripts that read what an application
+     * sent there. Connects on the first call that needs the server.
+     *
+     * ```php
+     * $mark = trap()::client()->mark();
+     * // ... run the code under test
+     * $mails = trap()::client()->events()->since($mark)->type('smtp')->waitFor();
+     * ```
+     *
+     * Called without arguments, it returns one client for the whole process, built from `TRAP_MCP_URL` and
+     * `TRAP_MCP_TOKEN` as they are at the first call; later changes of them reach only a client built with arguments.
+     * Called with any argument, even one equal to its default, it builds a new client each time.
+     *
+     * @param string|null $url The MCP endpoint; else `TRAP_MCP_URL`, else {@see Mcp::DEFAULT_URL}.
+     * @param string|null $token The token the server asks for; else `TRAP_MCP_TOKEN`, the variable Trap reads it from.
+     * @param float $timeout Seconds to wait for an answer beyond the time the server is asked to spend, and the
+     *        default length of a wait.
+     *
+     * @throws \InvalidArgumentException For a URL other than http:// or https://, or a timeout of 0 or less.
+     */
+    public static function client(?string $url = null, ?string $token = null, float $timeout = 5.0): Mcp
+    {
+        if (\func_num_args() > 0) {
+            /** @psalm-suppress InternalMethod */
+            return Mcp::create($url, $token, $timeout);
+        }
+
+        /** @psalm-suppress InternalMethod */
+        return self::$client ??= Mcp::create();
+    }
+
+    /**
+     * Starts a Trap of the caller's own, as of a test suite: `trap --mcp` on one port, which takes every kind of
+     * traffic and answers MCP. Returns once its MCP server answers.
+     *
+     * ```php
+     * $trap = trap()::serve();
+     * // point an application on this machine at $trap->host and $trap->port
+     * $mark = $trap->client()->mark();
+     * // ...
+     * $trap->stop();                    // or let it go: the destructor stops it too
+     * ```
+     *
+     * Trap inherits the environment of this process, with its ports, hosts and token set from the arguments, and
+     * `XDEBUG_MODE=off` and `XDEBUG_PROXY_ENABLED=false` unless `$env` names them: a debug session or coverage of the
+     * suite would hold Trap up, and the debugger takes a port of its own. Trap then watches for Xdebug profiles and
+     * traces only in `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`; `--xdebug` in `$options` still turns the
+     * debugger on.
+     *
+     * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
+     *        null picks a free one, and picks another if a different process takes it before Trap does.
+     * @param string $host Where the port listens; `0.0.0.0` lets containers reach it. The client
+     *        connects to `127.0.0.1` then.
+     * @param string|null $token The token the MCP server asks for; null asks for none, whatever
+     *        `TRAP_MCP_TOKEN` says.
+     * @param list<string> $senders Where else Trap sends what it gets, as `console` to see it in the
+     *        output; none by default.
+     * @param bool $ui Turns on the web UI on the same port.
+     * @param list<string> $options More options of `trap run`, as `--xdebug=9013`; not the port ones.
+     * @param array<non-empty-string, string|null> $env Variables to add; null removes one. The variables of the
+     *        arguments above are refused here.
+     * @param list<string>|null $command What runs Trap, before the options; by default `PHP_BINARY`, or `php` when
+     *        this is no CLI run, as under phpdbg, with the `trap` of the Composer bin directory of the running tool,
+     *        else the one of this package, or Trap's own phar; Trap's micro binary alone. Required when this package
+     *        is inside the phar of another tool. Trap's output has to reach the output file: it tells that Trap
+     *        took the port. Outside Windows only the started process gets the stop signal, so a wrapper script hands
+     *        it on, as with `exec`.
+     * @param string|null $outputFile Where Trap's output goes; kept after {@see Process::stop()}. By default a
+     *        temporary file, removed then.
+     * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
+     * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
+     * @param float $timeout The timeout of {@see Process::client()}.
+     * @param bool $stopWithParent Trap stops by itself when this process ends without {@see Process::stop()}, as
+     *        when it is killed: it holds a connection open to Trap, with the token Trap gets as `--lifeline`. An
+     *        older Trap refuses the option and exits.
+     *
+     * @throws StartFailed The port is taken, Trap exited, did not answer in time, another server answered, or Trap
+     *         did not take the lifeline.
+     * @throws \InvalidArgumentException
+     */
+    public static function serve(
+        ?int $port = null,
+        string $host = '127.0.0.1',
+        ?string $token = null,
+        array $senders = [],
+        bool $ui = false,
+        array $options = [],
+        array $env = [],
+        ?array $command = null,
+        ?string $outputFile = null,
+        ?LoggerInterface $logger = null,
+        float $startTimeout = 10.0,
+        float $timeout = 5.0,
+        bool $stopWithParent = true,
+    ): Process {
+        /** @psalm-suppress InternalMethod */
+        return Process::start(
+            port: $port,
+            host: $host,
+            token: $token,
+            senders: $senders,
+            ui: $ui,
+            options: $options,
+            env: $env,
+            command: $command,
+            outputFile: $outputFile,
+            logger: $logger,
+            startTimeout: $startTimeout,
+            timeout: $timeout,
+            stopWithParent: $stopWithParent,
+        );
     }
 
     /**

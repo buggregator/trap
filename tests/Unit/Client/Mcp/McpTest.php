@@ -14,8 +14,8 @@ use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
 use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
-use Buggregator\Trap\Client\Mcp\Transport\Response;
-use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\StreamTransport;
 use Buggregator\Trap\Tests\Unit\Client\Mcp\Stub\FakeTransport;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -232,7 +232,7 @@ final class McpTest
 
         // The client's timeout, the scan limit, and a wait asked for or the default 30 seconds
         Assert::same(
-            \array_map(static fn(Mcp\Transport\Request $request): float => $request->timeout, \array_slice($transport->requests, 2)),
+            \array_map(static fn(Mcp\Internal\Transport\Request $request): float => $request->timeout, \array_slice($transport->requests, 2)),
             [25.0, 45.0, 15.0, 45.0],
         );
     }

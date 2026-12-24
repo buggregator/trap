@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp\Internal;
 
+use Buggregator\Trap\Client\Mcp\CallResult;
 use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
 use Buggregator\Trap\Client\Mcp\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
@@ -12,7 +13,6 @@ use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
 use Buggregator\Trap\Client\Mcp\Exception\TooLarge;
 use Buggregator\Trap\Client\Mcp\Exception\ToolFailed;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedTool;
-use Buggregator\Trap\Client\Mcp\Result;
 
 /**
  * Tool calls with the timeout of one client: the client, its queries and its models call through it.
@@ -50,7 +50,7 @@ final class Caller
      * @throws CallFailed
      * @throws McpException
      */
-    public function call(string $tool, array $arguments, float $serverTime = 0.0): Result
+    public function call(string $tool, array $arguments, float $serverTime = 0.0): CallResult
     {
         $tool === '' and throw new \InvalidArgumentException('The tool name must not be empty.');
         $arguments !== [] && \array_is_list($arguments) and throw new \InvalidArgumentException(
@@ -72,7 +72,7 @@ final class Caller
         $structured = $result['structuredContent'] ?? null;
         $structured === null || \is_array($structured) or throw new ProtocolError("`structuredContent` of {$where} is no object.");
         $isError = Data::bool($result, 'isError', $where, false);
-        $result = new Result(Data::objects($result, 'content', $where), $structured, Data::array($result, '_meta', $where));
+        $result = new CallResult(Data::objects($result, 'content', $where), $structured, Data::array($result, '_meta', $where));
         $isError and throw $this->toolError($result, $tool, $arguments);
 
         return $result;
@@ -129,7 +129,7 @@ final class Caller
      * @param non-empty-string $tool
      * @param array<array-key, mixed> $arguments
      */
-    private function toolError(Result $result, string $tool, array $arguments): CallFailed
+    private function toolError(CallResult $result, string $tool, array $arguments): CallFailed
     {
         /** @var mixed $kind */
         $kind = $result->meta[self::ERROR_META] ?? null;

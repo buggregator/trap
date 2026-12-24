@@ -1,18 +1,22 @@
 # Tests that read Trap
 
-`Buggregator\Trap\Client\Mcp` reads what the code under test sent to Trap, from PHP: a test of the project asserts
-on the mail, dump, log record, Sentry event, trace or log line. It ships with Trap and needs a Trap started with
-`--mcp`. Full docs: <https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
+The MCP client, `trap()::client()`, reads what the code under test sent to Trap, from PHP: a test of the project
+asserts on the mail, dump, log record, Sentry event, trace or log line. It ships with Trap and needs a Trap started
+with `--mcp`; `trap()::serve()` starts one for the suite. Full docs:
+<https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
+
+The client is `Buggregator\Trap\Client\Mcp`; what it returns lives under `Buggregator\Trap\Client\Mcp\`: `Process`,
+`Mark`, `Page`, `WaitResult`, `CallResult` there, events in `Event\`, traces in `Trace\`, log lines in `Log\`,
+exceptions in `Exception\`.
 
 ## The pattern
 
 Mark, run, wait:
 
 ```php
-use Buggregator\Trap\Client\Mcp;
-use Buggregator\Trap\Client\Mcp\Event;
+use Buggregator\Trap\Client\Mcp\Event\Event;
 
-$mcp = Mcp::create();                        // TRAP_MCP_URL, TRAP_MCP_TOKEN from $_SERVER, $_ENV or getenv(); no I/O yet
+$mcp = trap()::client();                     // TRAP_MCP_URL, TRAP_MCP_TOKEN from $_SERVER, $_ENV or getenv(); no I/O yet
 $mark = $mcp->mark();                        // before the code runs: the cursors of events, traces and logs
 
 $checkout->placeOrder($order);               // the code under test
@@ -22,6 +26,9 @@ self::assertStringContainsString('Order confirmed', $mail->summary);
 self::assertStringContainsString('#42', $mail->read());
 ```
 
+- `trap()::client()` without arguments is one client per process, built from the variables at the first call; with
+  any argument (`url`, `token`, `timeout`) it builds a new client on each call, reading unset ones from the variables
+  then.
 - Take the mark before the code runs: a wait without `since()` counts only what comes after the wait starts.
 - `waitFor()` blocks on the server until the items come, so the test needs no sleep or retry loop. It returns a list
   and throws `WaitTimeout` whose message names the filter and each item that came; let it fail the test as it is.
@@ -80,8 +87,8 @@ self::assertStringStartsWith('%PDF', $asset->read());
 A trace comes in parts, so wait for the filter that says it is whole, and check the spans in `until`:
 
 ```php
-use Buggregator\Trap\Client\Mcp\SpanCondition;
-use Buggregator\Trap\Client\Mcp\TraceTree;
+use Buggregator\Trap\Client\Mcp\Trace\SpanCondition;
+use Buggregator\Trap\Client\Mcp\Trace\TraceTree;
 
 [$tree] = $mcp->traces()->since($mark)->name('POST /checkout')->hasRoot()
     ->spans(new SpanCondition(op: 'db*', attributes: ['db.system' => 'mysql']))
@@ -111,10 +118,10 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 
 ## Setup and cleanup
 
-- Start Trap once for the suite with `Mcp\TrapServer`:
+- Start Trap once for the suite with `trap()::serve()`, which returns an `Mcp\Process`:
 
   ```php
-  $trap = TrapServer::start(logger: $logger);  // a free port; returns once MCP answers
+  $trap = trap()::serve(logger: $logger);      // a free port; returns once MCP answers
   $mcp = $trap->client();                       // send everything to $trap->host:$trap->port
   $trap->stop();                                // after the suite; the destructor stops it too
   ```
@@ -140,25 +147,25 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   ports in all. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without
   brackets, for an application on this machine; one in a container needs the host as the container sees it, as
   `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in a
-  child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a `TrapServer` can't
+  child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a `Process` can't
   be cloned. Inside the phar of another tool it needs `command`.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
   when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
   `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
-  Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
+  Then `$trap = $running ? null : trap()::serve(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
 - A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: as soon as Trap
-  listens, `start()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
+  listens, `serve()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
   `--lifeline=<token>` (an option, so a wrapper passes it on), and Trap exits with code 0 once it closes
   (`The process that started Trap is gone: stopping.`); the senders get about a second for what it got just before (a
   remote server that does not answer can delay the exit; one unreachable misses the last frames). With no lifeline
   within 60 s of its start Trap stops too (`No lifeline came within 60 s: stopping.`), so a suite killed before it
   opened one leaves no Trap. A forked child holds a copy, so Trap runs until the last one ends; so does a process
-  started after `start()` (an application server) on Windows, macOS and Linux before PHP 8.4, where `SOCK_CLOEXEC`
+  started after `serve()` (an application server) on Windows, macOS and Linux before PHP 8.4, where `SOCK_CLOEXEC`
   can't keep the lifeline from it, or when that socket can't be opened and a plain one is used. An older Trap refuses
   `--lifeline` and exits, and a Trap that does not take it within `timeout` (a `command` that drops `--lifeline`)
   throws `StartFailed` too; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
   (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a port
-  the suite listened on at `start()` stays held while Trap runs.
+  the suite listened on at `serve()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
@@ -169,7 +176,7 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   [integrations.md](integrations.md).
 - Clean the events of a test with `$mcp->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
   needs `all: true`.
-- A slow CI: `Mcp::create(timeout: 20.0)`, or `$mcp->withTimeout(30.0)` for some calls.
+- A slow CI: `trap()::client(timeout: 20.0)`, or `$mcp->withTimeout(30.0)` for some calls.
 
 Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
 `UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`, `TooLarge`,

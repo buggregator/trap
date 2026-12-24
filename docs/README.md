@@ -35,6 +35,6 @@
 - [Senders](senders.md) - console, files, a remote server, the web UI.
 - [Web UI](web-ui.md) - the `--ui` option.
 - [MCP server](mcp.md) - the `--mcp` option: Trap for AI agents.
-- [MCP client](mcp-client.md) - `Trap\Client\Mcp`: tests that wait for and assert on what the application sent.
+- [MCP client](mcp-client.md) - `trap()::client()` and `trap()::serve()`: tests that wait for and assert on what the application sent.
 - [Xdebug debugger](xdebug.md) - the `--xdebug` option: step debugging with Xdebug or PHP Debugger from the web UI and AI agents, or relayed to the IDE.
 - [Agent skills](agent-skills.md) - the `trap` skill that teaches coding agents to debug and profile with Trap.
