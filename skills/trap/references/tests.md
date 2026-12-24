@@ -6,8 +6,9 @@ with `--mcp`; `trap()::serve()` starts one for the suite. Full docs:
 <https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
 
 The client is `Buggregator\Trap\Client\Mcp`; `trap()::serve()` returns `Mcp\Process`. What the client returns lives
-under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `CallResult` there, events in `Event\`, traces in
-`Trace\`, log lines in `Log\`, exceptions in `Exception\`.
+under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `ServerInfo` there, events in `Event\`, traces in
+`Trace\`, log lines in `Log\`, exceptions in `Exception\`. The client has no method for the profiler and Xdebug tools:
+a test doesn't call them.
 
 ## The pattern
 

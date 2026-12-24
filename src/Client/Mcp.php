@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client;
 
-use Buggregator\Trap\Client\Mcp\CallResult;
 use Buggregator\Trap\Client\Mcp\Event\Event;
 use Buggregator\Trap\Client\Mcp\Event\EventQuery;
 use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
@@ -15,6 +14,7 @@ use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
 use Buggregator\Trap\Client\Mcp\Internal\Caller;
+use Buggregator\Trap\Client\Mcp\Internal\CallResult;
 use Buggregator\Trap\Client\Mcp\Internal\Connection;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
@@ -146,6 +146,8 @@ final class Mcp
      * server's scan limit, and for a `*_wait` tool the wait it asks for too, up to 50 seconds. A tool that waits
      * under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait time: call
      * it through {@see withTimeout()}.
+     *
+     * @internal Its result is to become a future; the queries call it.
      *
      * @param array<non-empty-string, mixed> $arguments Sent as a JSON object, `{}` when empty.
      *

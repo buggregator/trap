@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Client\Mcp;
+namespace Buggregator\Trap\Client\Mcp\Internal;
 
 /**
  * What the server answered to a successful tool call. A result with `isError: true` is thrown instead.
+ *
+ * @internal The result of {@see \Buggregator\Trap\Client\Mcp::call()}.
  */
 final class CallResult
 {

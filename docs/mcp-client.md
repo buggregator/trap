@@ -11,12 +11,12 @@ $mcp = $trap->client();
 ```
 
 The client covers events (dumps, Monolog records, Sentry events, mails, HTTP dumps, profiles), traces of Sentry
-and OpenTelemetry, and the log lines of every source. The other tools, as the profiler and Xdebug ones, go through
-[`call()`](#any-tool).
+and OpenTelemetry, and the log lines of every source. The other tools of the MCP server, as the profiler and Xdebug
+ones, have no methods in the client.
 
 The client is `Buggregator\Trap\Client\Mcp`, and `trap()::serve()` returns `Buggregator\Trap\Client\Mcp\Process`. The
-classes the client returns live under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `CallResult` and
-`ServerInfo` there, the events in `Event\`, the traces in `Trace\`, the log lines in `Log\`, the exceptions in
+classes the client returns live under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult` and `ServerInfo`
+there, the events in `Event\`, the traces in `Trace\`, the log lines in `Log\`, the exceptions in
 `Exception\`.
 
 - [Connecting](#connecting)
@@ -30,7 +30,6 @@ classes the client returns live under `Buggregator\Trap\Client\Mcp\`: `Mark`, `P
 - [Log lines](#log-lines)
 - [Timeouts](#timeouts)
 - [Errors](#errors)
-- [Any tool](#any-tool)
 
 ## Connecting
 
@@ -582,24 +581,3 @@ Every exception of the server or the connection implements `Buggregator\Trap\Cli
 | `StartFailed`          | `trap()::serve()` could not bind the port (empty `output`), or its Trap failed: `output`     |
 
 A mistake in the calling code, as an empty filter, is an `InvalidArgumentException` or a `LogicException`.
-
-## Any tool
-
-`call()` calls any tool of the [MCP server](mcp.md#tools) with its arguments, and returns a `CallResult`: `content`
-(the items as sent), `structured` (the `structuredContent`, or `null`), `meta` and `text()`.
-
-```php
-$top = $mcp->call('profile_top', ['id' => $profile->uuid, 'limit' => 10])->structured['functions'];
-```
-
-A failed call throws as above.
-
-The answer may take the client's timeout plus the server's time limit of a check. A `*_wait` tool, as `xdebug_wait`,
-gets the wait it asks for on top, its `timeout` argument or the default 30 seconds, up to 50:
-
-```php
-$paused = $mcp->call('xdebug_wait', ['timeout' => 10])->text();
-```
-
-A tool that waits under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait
-time: call it through `$mcp->withTimeout(60.0)->call(...)`.
