@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client;
 
-use Buggregator\Trap\Client\Mcp\Event;
-use Buggregator\Trap\Client\Mcp\EventQuery;
+use Buggregator\Trap\Client\Mcp\CallResult;
+use Buggregator\Trap\Client\Mcp\Event\Event;
+use Buggregator\Trap\Client\Mcp\Event\EventQuery;
 use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
 use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
 use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
@@ -17,21 +18,21 @@ use Buggregator\Trap\Client\Mcp\Internal\Caller;
 use Buggregator\Trap\Client\Mcp\Internal\Connection;
 use Buggregator\Trap\Client\Mcp\Internal\Data;
 use Buggregator\Trap\Client\Mcp\Internal\Limits;
-use Buggregator\Trap\Client\Mcp\LogQuery;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\StreamTransport;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Transport;
+use Buggregator\Trap\Client\Mcp\Log\LogQuery;
 use Buggregator\Trap\Client\Mcp\Mark;
-use Buggregator\Trap\Client\Mcp\Result;
+use Buggregator\Trap\Client\Mcp\Process;
 use Buggregator\Trap\Client\Mcp\ServerInfo;
-use Buggregator\Trap\Client\Mcp\TraceQuery;
-use Buggregator\Trap\Client\Mcp\TraceTree;
-use Buggregator\Trap\Client\Mcp\Transport;
-use Buggregator\Trap\Client\Mcp\Transport\StreamTransport;
+use Buggregator\Trap\Client\Mcp\Trace\TraceQuery;
+use Buggregator\Trap\Client\Mcp\Trace\TraceTree;
 
 /**
  * A client of the Buggregator MCP contract: reads what an application sent to Trap or Buggregator Server, for tests
- * and scripts.
+ * and scripts. Built by {@see TrapHandle::client()}, or {@see Process::client()} for a Trap of a suite's own.
  *
  * ```php
- * $mcp = Mcp::create();
+ * $mcp = trap()::client();
  * $mark = $mcp->mark();
  * // ... run the code under test
  * $mails = $mcp->events()->since($mark)->type('smtp')->waitFor();
@@ -49,6 +50,8 @@ final class Mcp
 
     /**
      * Builds a client; connects on the first call that needs the server, so a test can build it before Trap is up.
+     *
+     * @internal Use {@see TrapHandle::client()}.
      *
      * @param string|null $url The MCP endpoint; else `TRAP_MCP_URL`, else {@see DEFAULT_URL}.
      * @param string|null $token The token the server asks for; else `TRAP_MCP_TOKEN`, the variable Trap reads it from.
@@ -149,7 +152,7 @@ final class Mcp
      * @throws CallFailed The server refused or failed the call; a subclass tells the kind.
      * @throws McpException
      */
-    public function call(string $tool, array $arguments = []): Result
+    public function call(string $tool, array $arguments = []): CallResult
     {
         // Any tool may scan; a `*_wait` tool waits as long as asked, 30 seconds by default
         $serverTime = Limits::SCAN;

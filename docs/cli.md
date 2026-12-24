@@ -15,7 +15,7 @@ to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendo
 | `--ui`       |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.                                                                              |
 | `--mcp`      |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.                                                                            |
 | `--xdebug`   |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`.                                                                       |
-| `--lifeline` |       | none                                   | A token: Trap stops once the last connection that presented it closes, or with none within 60 s. [`TrapServer`](mcp-client.md#starting-trap-from-tests) passes it. |
+| `--lifeline` |       | none                                   | A token: Trap stops once the last connection that presented it closes, or with none in 60 s. [`trap()::serve()`](mcp-client.md#starting-trap-from-tests) sends it. |
 
 A port Trap can't listen on, as one another process holds, it reports once with the reason, as
 `Can't listen on port 4318: Socket bind failed: Address already in use. Retrying every second.`, and keeps retrying

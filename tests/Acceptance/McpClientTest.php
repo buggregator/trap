@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Acceptance;
 
 use Buggregator\Trap\Client\Mcp;
-use Buggregator\Trap\Client\Mcp\Asset;
-use Buggregator\Trap\Client\Mcp\Event;
+use Buggregator\Trap\Client\Mcp\Event\Asset;
+use Buggregator\Trap\Client\Mcp\Event\Event;
 use Buggregator\Trap\Client\Mcp\Exception\NotFound;
 use Buggregator\Trap\Client\Mcp\Exception\WaitTimeout;
-use Buggregator\Trap\Client\Mcp\Span;
-use Buggregator\Trap\Client\Mcp\Trace;
-use Buggregator\Trap\Client\Mcp\TraceTree;
+use Buggregator\Trap\Client\Mcp\Trace\Span;
+use Buggregator\Trap\Client\Mcp\Trace\Trace;
+use Buggregator\Trap\Client\Mcp\Trace\TraceTree;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
 use Testo\Assert;

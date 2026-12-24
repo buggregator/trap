@@ -8,9 +8,9 @@ use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
 use Buggregator\Trap\Client\Mcp\Exception\ConnectionFailed;
 use Buggregator\Trap\Client\Mcp\Exception\ProtocolError;
 use Buggregator\Trap\Client\Mcp\Exception\UnsupportedServer;
-use Buggregator\Trap\Client\Mcp\Transport;
-use Buggregator\Trap\Client\Mcp\Transport\Request;
-use Buggregator\Trap\Client\Mcp\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Request;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Transport;
 
 /**
  * JSON-RPC over one MCP endpoint, with the state a client and its `withTimeout()` copies share: the handshake, the
@@ -284,7 +284,7 @@ final class Connection
 
         throw $this->token === null
             ? new AuthenticationFailed(
-                "{$this->url} asks for a token: pass it to Mcp::create() or set TRAP_MCP_TOKEN.",
+                "{$this->url} asks for a token: pass it to trap()::client() or set TRAP_MCP_TOKEN.",
                 tokenSent: false,
             )
             : new AuthenticationFailed("{$this->url} refused the token.", tokenSent: true);

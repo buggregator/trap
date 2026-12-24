@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Client\Mcp\Stub;
 
-use Buggregator\Trap\Client\Mcp\Transport;
-use Buggregator\Trap\Client\Mcp\Transport\Request;
-use Buggregator\Trap\Client\Mcp\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Request;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Response;
+use Buggregator\Trap\Client\Mcp\Internal\Transport\Transport;
 
 /**
  * Answers requests from a queue of recorded answers, and keeps the requests.

@@ -131,5 +131,5 @@ closed; its former name `TRAP_HTTP_MAX_INFLATED_SIZE` still works, and the new n
 traces, see [profiling.md](profiling.md#trace-the-calls)), `TRAP_TRACES_MAX_SPANS`, `TRAP_TRACES_TTL` (the
 OpenTelemetry spans the console keeps to print a trace as a tree), `TRAP_TELEMETRY_MAX_SPANS`, `_MAX_LOGS`,
 `_MAX_METRICS` (the traces, logs and metrics of the web UI's Sentry pages and of `traces_list`). `TRAP_LIFELINE`, or
-the `--lifeline` option `Mcp\TrapServer` passes: Trap stops once the last connection that presented its token closes,
+the `--lifeline` option `trap()::serve()` passes: Trap stops once the last connection that presented its token closes,
 or with none in 60 s, see [tests.md](tests.md#setup-and-cleanup).

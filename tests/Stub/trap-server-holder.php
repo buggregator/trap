@@ -10,15 +10,15 @@
 
 declare(strict_types=1);
 
-use Buggregator\Trap\Client\Mcp\TrapServer;
+use Buggregator\Trap\Client\Mcp\Process;
 
 require \dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 /** @var list<string> $argv */
-$trap = TrapServer::start(outputFile: ($argv[2] ?? '') ?: null, stopWithParent: ($argv[1] ?? '1') === '1');
+$trap = Process::start(outputFile: ($argv[2] ?? '') ?: null, stopWithParent: ($argv[1] ?? '1') === '1');
 /** @var int $pid */
-$pid = (new \ReflectionProperty(TrapServer::class, 'pid'))->getValue($trap);
-$uninherited = (new \ReflectionProperty(TrapServer::class, 'lifelineSocket'))->getValue($trap) !== null ? 1 : 0;
+$pid = (new \ReflectionProperty(Process::class, 'pid'))->getValue($trap);
+$uninherited = (new \ReflectionProperty(Process::class, 'lifelineSocket'))->getValue($trap) !== null ? 1 : 0;
 // As an application server the suite starts after Trap; it outlives the suite
 $child = ($argv[3] ?? '') === 'child'
     ? \proc_open(

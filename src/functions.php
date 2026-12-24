@@ -17,9 +17,9 @@ use Symfony\Component\VarDumper\Cloner\AbstractCloner;
 
 try {
     /**
-     * Configure VarDumper to dump values to the local server.
-     * If there are no values - dump stack trace.
-     *
+     * Dumps the values to the local server once the returned handle is destroyed.
+     * Without values nothing is dumped, so `trap()` reaches the static helpers of {@see TrapHandle}:
+     * `trap()::logger()`, `trap()::profile()`, `trap()::client()`, `trap()::serve()`.
      */
     function trap(mixed ...$values): TrapHandle
     {

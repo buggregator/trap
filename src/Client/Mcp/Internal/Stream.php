@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp\Internal;
 
-use Buggregator\Trap\Client\Mcp\Event;
-use Buggregator\Trap\Client\Mcp\LogLine;
-use Buggregator\Trap\Client\Mcp\Trace;
+use Buggregator\Trap\Client\Mcp\Event\Event;
+use Buggregator\Trap\Client\Mcp\Log\LogLine;
+use Buggregator\Trap\Client\Mcp\Trace\Trace;
 
 /**
  * What tells one stream of items from another for the terminal methods they share: its tools, its items, and how

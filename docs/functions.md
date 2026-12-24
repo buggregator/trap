@@ -7,6 +7,7 @@ They work with Trap and with any Buggregator server.
 - [`tr()` and `td()`](#tr-and-td)
 - [`trap()::logger()`](#traplogger)
 - [`trap()::profile()`](#trapprofile)
+- [`trap()::client()` and `trap()::serve()`](#trapclient-and-trapserve)
 - [Protobuf messages](#protobuf-messages)
 
 ## `trap()`
@@ -29,7 +30,9 @@ trap($request, $response, $config);
 trap(user: $user, order: $order);
 ```
 
-The dump is sent when the returned `TrapHandle` is destroyed, so the methods below apply to it.
+The dump is sent when the returned `TrapHandle` is destroyed, so the methods below apply to it. Without values
+`trap()` dumps nothing, unless a method as `->stackTrace()` adds one: it is how the static helpers are reached,
+`trap()::logger()`, `trap()::profile()`, `trap()::client()` and `trap()::serve()`.
 
 ### Methods
 
@@ -138,6 +141,18 @@ Profiles a piece of code and sends the profile to Trap. See [Profiling code](pro
 
 ```php
 $result = trap()::profile()->run(fn() => $app->handle($request));
+```
+
+## `trap()::client()` and `trap()::serve()`
+
+`trap()::client()` is a client of Trap's MCP server, for tests that wait for and assert on what the application sent;
+`trap()::serve()` starts a Trap of the test suite's own and returns the process, which gives a client of it. See
+[MCP client](mcp-client.md).
+
+```php
+$mark = trap()::client()->mark();
+$checkout->placeOrder($order);
+[$mail] = trap()::client()->events()->since($mark)->type('smtp')->waitFor();
 ```
 
 ## Protobuf messages

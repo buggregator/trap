@@ -1,6 +1,6 @@
 ---
 name: trap
-description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `events_list`, or when code calls trap(), tr() or td().
+description: Debug or profile a running PHP application through Buggregator Trap and its MCP tools. Use when reading what the application sent at runtime (dumps, logs, exceptions, mails, requests, traces, profiles, CSP violations, cron runs, HTML pages, raw bytes no protocol took), pointing it at Trap, stepping through PHP code with Xdebug, calling Trap MCP tools such as `events_list`, writing a test that reads Trap through trap()::client() or starts it with trap()::serve(), or when code calls trap(), tr() or td().
 ---
 
 # Trap
@@ -41,7 +41,7 @@ the agent reads back through Trap's MCP tools.
 | Reference                                         | Read when                                                                                                                                                  |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [mcp.md](references/mcp.md)                       | Reading events, traces and logs of Sentry and OpenTelemetry, N+1 queries, cron jobs: the tools, filters, the script for agents without MCP                 |
-| [tests.md](references/tests.md)                   | Writing a PHP test that waits for or asserts on the events, traces or log lines the code sent: `Trap\Client\Mcp`, marks, `waitFor()`, `TrapServer`         |
+| [tests.md](references/tests.md)                   | Writing a PHP test that waits for or asserts on the events, traces or log lines the code sent: `trap()::client()`, marks, `waitFor()`, `trap()::serve()`   |
 | [dumps-and-logs.md](references/dumps-and-logs.md) | Seeing values or the code path at runtime: `trap()`, `tr()`, `td()`, `dump()`, `trap()::logger()`                                                          |
 | [profiling.md](references/profiling.md)           | Finding why code is slow or takes memory: `trap()::profile()`, the profilers, reading a profile; Xdebug function traces                                    |
 | [xdebug.md](references/xdebug.md)                 | Stopping at a line or an exception and stepping through PHP code with Xdebug or PHP Debugger: `--xdebug`, breakpoints, variables, `xdebug_*` tools         |
