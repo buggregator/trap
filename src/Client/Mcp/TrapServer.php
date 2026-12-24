@@ -758,8 +758,12 @@ final class TrapServer
         $this->lifelineDueBy = \microtime(true) + $timeout;
         $host = \str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
         $error = '';
-        $stream = $this->connectUninherited()
-            ?? @\stream_socket_client("tcp://{$host}:{$this->port}", $errorCode, $error, $timeout);
+        $stream = $this->connectUninherited() ?? @\stream_socket_client(
+            "tcp://{$host}:{$this->port}",
+            $errorCode,
+            $error,
+            \max(0.001, $this->lifelineDueBy - \microtime(true)),
+        );
         \is_resource($stream) or $this->fail("Unable to open the lifeline to Trap at {$host}:{$this->port}: {$error}.");
         $this->lifeline = $stream;
         @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
@@ -767,9 +771,11 @@ final class TrapServer
 
     /**
      * Connects to Trap with a socket the processes started later don't inherit, as an application server that would
-     * hold the lifeline open past this process: `SOCK_CLOEXEC` of PHP 8.4 on Linux and BSD.
+     * hold the lifeline open past this process: `SOCK_CLOEXEC` of PHP 8.4 on Linux and BSD. The connect takes the
+     * time left of the lifeline's `$timeout`.
      *
-     * @return resource|null Null where the flag is missing or the connect fails: a plain stream is opened then.
+     * @return resource|null Null where the flag is missing, the name resolves to no IPv4 address, or the connect
+     *         fails: a plain stream is opened then, in the time left, and tells the reason.
      */
     private function connectUninherited()
     {
@@ -777,15 +783,25 @@ final class TrapServer
             return null;
         }
 
-        $ipv6 = \str_contains($this->host, ':');
+        // Trap binds the IPv4 address of a name, as the client connects to it
+        $address = \filter_var($this->host, \FILTER_VALIDATE_IP) === false ? \gethostbyname($this->host) : $this->host;
+        if (\filter_var($address, \FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
         /** @var int $cloexec */
         $cloexec = \constant('SOCK_CLOEXEC');
-        $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM | $cloexec, \SOL_TCP);
+        $family = \str_contains($address, ':') ? \AF_INET6 : \AF_INET;
+        $socket = @\socket_create($family, \SOCK_STREAM | $cloexec, \SOL_TCP);
         if ($socket === false) {
             return null;
         }
-        // Trap listens on the port already: a local connect is done at once
-        if (!@\socket_connect($socket, $this->host, $this->port)) {
+        // Linux and BSD end a blocking connect at the send timeout: a port that drops packets would hold it for minutes
+        $left = \max(0.001, $this->lifelineDueBy - \microtime(true));
+        @\socket_set_option($socket, \SOL_SOCKET, \SO_SNDTIMEO, [
+            'sec' => (int) $left,
+            'usec' => (int) (\fmod($left, 1.0) * 1_000_000.0),
+        ]);
+        if (!@\socket_connect($socket, $address, $this->port)) {
             \socket_close($socket);
             return null;
         }

@@ -276,6 +276,34 @@ final class TrapServerTest
         }
     }
 
+    /**
+     * With `SOCK_CLOEXEC` the lifeline stays out of a process the suite starts after Trap, as an application server,
+     * which would otherwise hold Trap up past the suite.
+     */
+    public function trapStopsWhileAProcessStartedAfterItRuns(): void
+    {
+        \PHP_OS_FAMILY === 'Linux' && \defined('SOCK_CLOEXEC')
+            or throw new SkipTest('Needs Linux and the SOCK_CLOEXEC of PHP 8.4.');
+        $file = Info::TRAP_ROOT . '/runtime/tests/trap-server-holder-child.log';
+        \is_dir(\dirname($file)) or \mkdir(\dirname($file), 0777, true);
+        [$holder, $port, $pid, $child, $uninherited] = self::startHolder(true, $file, child: true);
+        try {
+            Assert::true($uninherited);
+            self::kill($holder);
+
+            TrapProcess::waitFor(
+                static fn(): ?bool => TrapProcess::isListening($port) || self::isAlive($pid) ? null : true,
+                'Trap of the killed suite to stop',
+            );
+            Assert::string((string) \file_get_contents($file))->contains('The process that started Trap is gone');
+            Assert::true(self::isAlive($child));
+        } finally {
+            self::kill($holder, $pid);
+            $child > 0 && self::isAlive($child) and \exec("kill -9 {$child}");
+            @\unlink($file);
+        }
+    }
+
     public function trapOutlivesTheSuiteWithoutTheLifeline(): void
     {
         [$holder, $port, $pid] = self::startHolder(stopWithParent: false);
@@ -373,16 +401,20 @@ final class TrapServerTest
      *
      * @param string|null $outputFile Where Trap's output goes; a temporary file by default.
      *
-     * @return array{resource, int, int} The holder, the port and the PID of its Trap.
+     * @param bool $child Whether the holder starts a long `sleep` after Trap, as an application server.
+     *
+     * @return array{resource, int, int, int, bool} The holder, the port and the PID of its Trap, the PID of the child
+     *         or 0, and whether the lifeline keeps from the processes started after it.
      */
-    private static function startHolder(bool $stopWithParent, ?string $outputFile = null): array
+    private static function startHolder(bool $stopWithParent, ?string $outputFile = null, bool $child = false): array
     {
         $holder = \proc_open(
             [
                 \PHP_BINARY,
                 Info::TRAP_ROOT . '/tests/Stub/trap-server-holder.php',
                 $stopWithParent ? '1' : '0',
-                ...($outputFile === null ? [] : [$outputFile]),
+                $outputFile ?? '',
+                ...($child ? ['child'] : []),
             ],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
@@ -398,13 +430,13 @@ final class TrapServerTest
             $line .= (string) \fgets($pipes[1]);
             \usleep(20_000);
         }
-        if (\preg_match('/^(\d+) (\d+)\n/', $line, $m) !== 1) {
+        if (\preg_match('/^(\d+) (\d+) (\d+) ([01])\n/', $line, $m) !== 1) {
             $error = (string) \stream_get_contents($pipes[2]);
             self::kill($holder);
             throw new \RuntimeException("The holder printed no port: {$line}{$error}");
         }
 
-        return [$holder, (int) $m[1], (int) $m[2]];
+        return [$holder, (int) $m[1], (int) $m[2], (int) $m[3], $m[4] === '1'];
     }
 
     /**
