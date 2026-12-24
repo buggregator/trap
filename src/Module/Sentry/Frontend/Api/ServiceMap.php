@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
+use Buggregator\Trap\Module\Mcp\Tool\Time;
+use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
 
@@ -17,7 +19,10 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  *
  * @internal
  *
- * @psalm-type MapCall = array{source: string, target: string, opType: string, isError: bool, duration: int|null, start: float|null, traceId: string}
+ * @psalm-type MapCall = array{source: string, target: string, opType: string, isError: bool, duration: int|null, ms: float|null, start: float|null, traceId: string}
+ * @psalm-type MapTrace = array{id: string, start: float|null, duration: int, ms: float, error: bool}
+ * @psalm-type MapNode = array{id: string, label: string, kind: 'service'|'external', stats: Stats}
+ * @psalm-type MapEdge = array{source: string, target: string, opType: string, stats: Stats, traces: list<MapTrace>}
  */
 final class ServiceMap
 {
@@ -49,24 +54,51 @@ final class ServiceMap
         float $now,
     ): self {
         [$fromTime, $toTime] = self::period($window, $from, $to, $now);
-        $inPeriod = static fn(?float $time): bool => ($fromTime === null || ($time !== null && $time >= $fromTime))
-            && ($toTime === null || ($time !== null && $time < $toTime + 1.0));
+
+        // A `to` of the web UI takes in its whole second
+        return self::of(
+            $store,
+            $project === null ? [] : [$project],
+            $fromTime === null ? null : self::micros($fromTime),
+            $toTime === null ? null : self::micros($toTime + 1.0),
+            $fromTime,
+            $toTime,
+        );
+    }
+
+    /**
+     * Compares in whole microseconds, as {@see \Buggregator\Trap\Module\Mcp\Tool\TimeRange}: a time listed and
+     * passed back takes its item in.
+     *
+     * @param list<string> $projects Any project when empty.
+     * @param int|float|null $since Unix microseconds of the first moment taken in; unbounded when null.
+     * @param int|float|null $before Unix microseconds of the first moment left out; unbounded when null.
+     * @param float|null $from Unix seconds the map is drawn from; the earliest call when null.
+     * @param float|null $to Unix seconds the map is drawn up to; now or the latest call when null.
+     */
+    public static function of(
+        TelemetryStore $store,
+        array $projects,
+        int|float|null $since,
+        int|float|null $before,
+        ?float $from,
+        ?float $to,
+    ): self {
+        $inPeriod = static fn(?float $time): bool => ($since === null || ($time !== null && self::micros($time) >= $since))
+            && ($before === null || ($time !== null && self::micros($time) < $before));
+        $inProject = static fn(string $project): bool => $projects === [] || \in_array($project, $projects, true);
 
         $calls = [];
         $entries = [];
         foreach ($store->traces() as $trace) {
             foreach ($trace->transactions as $transaction) {
-                ($project === null || $transaction->project === $project) && $inPeriod($transaction->start)
-                    and $entries[] = $transaction;
+                $inProject($transaction->project) && $inPeriod($transaction->start) and $entries[] = $transaction;
             }
 
             // Built for the first call of the trace, once.
             $index = null;
             foreach ($trace->spans as $span) {
-                if ($span->peer->address === null
-                    || ($project !== null && $span->project !== $project)
-                    || !$inPeriod($span->start)
-                ) {
+                if ($span->peer->address === null || !$inProject($span->project) || !$inPeriod($span->start)) {
                     continue;
                 }
 
@@ -78,13 +110,14 @@ final class ServiceMap
                     'opType' => $span->peer->type,
                     'isError' => $span->isError(),
                     'duration' => $span->durationMs(),
+                    'ms' => self::milliseconds($span->start, $span->end),
                     'start' => $span->start,
                     'traceId' => $trace->id,
                 ];
             }
         }
 
-        return new self($calls, $entries, $fromTime, $toTime);
+        return new self($calls, $entries, $from, $to);
     }
 
     /**
@@ -109,86 +142,72 @@ final class ServiceMap
         };
     }
 
+    /**
+     * The map of the web UI: ISO 8601 times, the time buckets of every node and edge.
+     */
     public function json(float $now): array
     {
-        [$from, $to] = $this->bounds($now);
-        $buckets = new Buckets($from, $to);
-        $minutes = ($to - $from) / 60.0;
-
-        /** @var array<string, Stats> $services */
-        $services = [];
-        foreach ($this->entries as $entry) {
-            if ($entry->service !== null && $entry->service !== '') {
-                ($services[$entry->service] ??= new Stats())->add(
-                    $buckets,
-                    $entry->start,
-                    $entry->durationMs(),
-                    self::failed($entry->status),
-                );
-            }
-        }
-
-        /** @var array<string, array{source: string, target: string, opType: string, stats: Stats, calls: list<MapCall>}> $edges */
-        $edges = [];
-        foreach ($this->calls as $call) {
-            $services[$call['source']] ??= new Stats();
-            $key = "{$call['source']}\0{$call['target']}\0{$call['opType']}";
-            $edges[$key] ??= ['source' => $call['source'], 'target' => $call['target'], 'opType' => $call['opType'], 'stats' => new Stats(), 'calls' => []];
-            $edges[$key]['stats']->add($buckets, $call['start'], $call['duration'], $call['isError']);
-            $edges[$key]['calls'][] = $call;
-        }
-
-        $edges = \array_values($edges);
-        \usort($edges, static fn(array $a, array $b): int => [$b['stats']->count, $a['source'], $a['target']]
-            <=> [$a['stats']->count, $b['source'], $b['target']]);
-
-        /** @var array<string, Stats> $externals */
-        $externals = [];
-        /** @var array<string, string> $externalTypes */
-        $externalTypes = [];
-        $edgesJson = [];
-        foreach ($edges as $edge) {
-            $target = $edge['target'];
-            if (!isset($services[$target])) {
-                if (!isset($externals[$target])) {
-                    $externals[$target] = new Stats();
-                    $externalTypes[$target] = $edge['opType'];
-                }
-                foreach ($edge['calls'] as $call) {
-                    $externals[$target]->add($buckets, $call['start'], $call['duration'], $call['isError']);
-                }
-            }
-
-            $traces = self::edgeTraces($edge['calls']);
-            $edgesJson[] = $edge['stats']->json($buckets, $minutes) + [
-                'source' => $edge['source'],
-                'target' => $target,
-                'op_type' => $edge['opType'],
-                'trace_count' => \count($traces),
-                'traces' => \array_slice($traces, 0, self::EDGE_TRACES),
-            ];
-        }
-
-        $nodes = [];
-        \ksort($services, \SORT_STRING);
-        foreach ($services as $name => $stats) {
-            $name = (string) $name;
-            $nodes[] = ['id' => $name, 'label' => $name, 'kind' => 'service'] + $stats->json($buckets, $minutes);
-        }
-        \ksort($externals, \SORT_STRING);
-        foreach ($externals as $name => $stats) {
-            $name = (string) $name;
-            $nodes[] = ['id' => $name, 'label' => self::label($name, $externalTypes[$name]), 'kind' => 'external']
-                + $stats->json($buckets, $minutes);
-        }
+        $map = $this->build($now);
+        $buckets = $map['buckets'];
+        $minutes = $map['minutes'];
 
         return [
-            'from' => Json::time($from),
-            'to' => Json::time($to),
+            'from' => Json::time($map['from']),
+            'to' => Json::time($map['to']),
             'bucket_seconds' => $buckets->step,
             'window_minutes' => (int) \round($minutes),
-            'nodes' => $nodes,
-            'edges' => $edgesJson,
+            'nodes' => \array_map(
+                static fn(array $node): array => ['id' => $node['id'], 'label' => $node['label'], 'kind' => $node['kind']]
+                    + $node['stats']->json($buckets, $minutes),
+                $map['nodes'],
+            ),
+            'edges' => \array_map(
+                static fn(array $edge): array => $edge['stats']->json($buckets, $minutes) + [
+                    'source' => $edge['source'],
+                    'target' => $edge['target'],
+                    'op_type' => $edge['opType'],
+                    'trace_count' => \count($edge['traces']),
+                    'traces' => self::tracesJson(\array_slice($edge['traces'], 0, self::EDGE_TRACES)),
+                ],
+                $map['edges'],
+            ),
+        ];
+    }
+
+    /**
+     * The map of the MCP tool `service_map_get`: times as Unix seconds, no time buckets, a few traces of each edge.
+     *
+     * @param int<0, max> $traces The most traces of an edge, the failed ones first.
+     */
+    public function agent(float $now, int $traces): array
+    {
+        $map = $this->build($now);
+        $minutes = $map['minutes'];
+
+        return [
+            'from_timestamp' => Time::output($map['from']),
+            'to_timestamp' => Time::output($map['to']),
+            'nodes' => \array_map(
+                static fn(array $node): array => ['id' => $node['id'], 'label' => $node['label'], 'kind' => $node['kind']]
+                    + $node['stats']->summary($minutes, precise: true),
+                $map['nodes'],
+            ),
+            'edges' => \array_map(
+                static fn(array $edge): array => [
+                    'source' => $edge['source'],
+                    'target' => $edge['target'],
+                    'op_type' => $edge['opType'],
+                ] + $edge['stats']->summary($minutes, precise: true) + [
+                    'trace_count' => \count($edge['traces']),
+                    'traces' => \array_map(static fn(array $trace): array => [
+                        'trace_id' => $trace['id'],
+                        'timestamp' => Time::output($trace['start']),
+                        'duration_ms' => $trace['ms'],
+                        'is_error' => $trace['error'],
+                    ], \array_slice($edge['traces'], 0, $traces)),
+                ],
+                $map['edges'],
+            ),
         ];
     }
 
@@ -200,28 +219,30 @@ final class ServiceMap
      */
     public function edge(string $source, string $target, ?string $opType): array
     {
-        return self::edgeTraces(\array_values(\array_filter(
+        return self::tracesJson(self::edgeTraces(\array_values(\array_filter(
             $this->calls,
             static fn(array $call): bool => $call['source'] === $source && $call['target'] === $target
                 && ($opType === null || $opType === '' || $call['opType'] === $opType),
-        )));
+        ))));
     }
 
     /**
-     * Calls of a trace grouped: the earliest start, the longest duration, an error when any call failed.
+     * Calls of a trace grouped: the earliest start, the longest duration, an error when any call failed. Errors
+     * first, then the newest.
      *
      * @param list<MapCall> $calls
-     * @return list<array{trace_id: string, start_ts: string|null, duration_ms: int, is_error: bool}>
+     * @return list<MapTrace>
      */
     private static function edgeTraces(array $calls): array
     {
-        /** @var array<string, array{id: string, start: float|null, duration: int, error: bool}> $traces */
+        /** @var array<string, MapTrace> $traces */
         $traces = [];
         foreach ($calls as $call) {
-            $trace = $traces[$call['traceId']] ?? ['id' => $call['traceId'], 'start' => $call['start'], 'duration' => 0, 'error' => false];
+            $trace = $traces[$call['traceId']] ?? ['id' => $call['traceId'], 'start' => $call['start'], 'duration' => 0, 'ms' => 0.0, 'error' => false];
             $call['start'] !== null && ($trace['start'] === null || $call['start'] < $trace['start'])
                 and $trace['start'] = $call['start'];
             $trace['duration'] = \max($trace['duration'], $call['duration'] ?? 0);
+            $trace['ms'] = \max($trace['ms'], $call['ms'] ?? 0.0);
             $trace['error'] = $trace['error'] || $call['isError'];
             $traces[$call['traceId']] = $trace;
         }
@@ -230,12 +251,43 @@ final class ServiceMap
         \usort($traces, static fn(array $a, array $b): int => [!$a['error'], -($a['start'] ?? 0.0), $a['id']]
             <=> [!$b['error'], -($b['start'] ?? 0.0), $b['id']]);
 
+        return $traces;
+    }
+
+    /**
+     * @param list<MapTrace> $traces
+     * @return list<array{trace_id: string, start_ts: string|null, duration_ms: int, is_error: bool}>
+     */
+    private static function tracesJson(array $traces): array
+    {
         return \array_map(static fn(array $trace): array => [
             'trace_id' => $trace['id'],
             'start_ts' => Json::time($trace['start']),
             'duration_ms' => $trace['duration'],
             'is_error' => $trace['error'],
         ], $traces);
+    }
+
+    /**
+     * Whole microseconds as {@see Time::micros()}; a time past the year 9999, as nanoseconds sent for seconds, as a
+     * float, which no integer holds.
+     */
+    private static function micros(float $time): int|float
+    {
+        return \abs($time) <= (float) Time::MAX_TIMESTAMP ? Time::micros($time) : $time * 1e6;
+    }
+
+    /**
+     * @return float|null To a microsecond, 0 for an end before the start; null when either is unknown.
+     */
+    private static function milliseconds(?float $start, ?float $end): ?float
+    {
+        return match (true) {
+            $start === null, $end === null => null,
+            $end <= $start => 0.0,
+            // At most a year, as {@see Span::durationBetween()}: an absurd end would make INF, which JSON lacks
+            default => \min(\round(($end - $start) * 1000.0, 3), (float) Span::MAX_DURATION_MS),
+        };
     }
 
     /**
@@ -257,6 +309,90 @@ final class ServiceMap
     }
 
     /**
+     * @return array{from: float, to: float, minutes: float, buckets: Buckets, nodes: list<MapNode>, edges: list<MapEdge>}
+     */
+    private function build(float $now): array
+    {
+        [$from, $to] = $this->bounds($now);
+        $buckets = new Buckets($from, $to);
+
+        /** @var array<string, Stats> $services */
+        $services = [];
+        foreach ($this->entries as $entry) {
+            if ($entry->service !== null && $entry->service !== '') {
+                ($services[$entry->service] ??= new Stats())->add(
+                    $buckets,
+                    $entry->start,
+                    $entry->durationMs(),
+                    self::failed($entry->status),
+                    self::milliseconds($entry->start, $entry->end),
+                );
+            }
+        }
+
+        /** @var array<string, array{source: string, target: string, opType: string, stats: Stats, calls: list<MapCall>}> $edges */
+        $edges = [];
+        foreach ($this->calls as $call) {
+            $services[$call['source']] ??= new Stats();
+            $key = "{$call['source']}\0{$call['target']}\0{$call['opType']}";
+            $edges[$key] ??= ['source' => $call['source'], 'target' => $call['target'], 'opType' => $call['opType'], 'stats' => new Stats(), 'calls' => []];
+            $edges[$key]['stats']->add($buckets, $call['start'], $call['duration'], $call['isError'], $call['ms']);
+            $edges[$key]['calls'][] = $call;
+        }
+
+        $edges = \array_values($edges);
+        \usort($edges, static fn(array $a, array $b): int => [$b['stats']->count, $a['source'], $a['target']]
+            <=> [$a['stats']->count, $b['source'], $b['target']]);
+
+        /** @var array<string, Stats> $externals */
+        $externals = [];
+        /** @var array<string, string> $externalTypes */
+        $externalTypes = [];
+        $mapEdges = [];
+        foreach ($edges as $edge) {
+            $target = $edge['target'];
+            if (!isset($services[$target])) {
+                if (!isset($externals[$target])) {
+                    $externals[$target] = new Stats();
+                    $externalTypes[$target] = $edge['opType'];
+                }
+                foreach ($edge['calls'] as $call) {
+                    $externals[$target]->add($buckets, $call['start'], $call['duration'], $call['isError'], $call['ms']);
+                }
+            }
+
+            $mapEdges[] = [
+                'source' => $edge['source'],
+                'target' => $target,
+                'opType' => $edge['opType'],
+                'stats' => $edge['stats'],
+                'traces' => self::edgeTraces($edge['calls']),
+            ];
+        }
+
+        $nodes = [];
+        \ksort($services, \SORT_STRING);
+        foreach ($services as $name => $stats) {
+            $name = (string) $name;
+            $nodes[] = ['id' => $name, 'label' => $name, 'kind' => 'service', 'stats' => $stats];
+        }
+        \ksort($externals, \SORT_STRING);
+        foreach ($externals as $name => $stats) {
+            $name = (string) $name;
+            $nodes[] = ['id' => $name, 'label' => self::label($name, $externalTypes[$name]), 'kind' => 'external', 'stats' => $stats];
+        }
+
+        return [
+            'from' => $from,
+            'to' => $to,
+            'minutes' => ($to - $from) / 60.0,
+            'buckets' => $buckets,
+            'nodes' => $nodes,
+            'edges' => $mapEdges,
+        ];
+    }
+
+    /**
      * Unbounded sides become the data seen and now; an empty or reversed period is the last hour or a minute.
      *
      * @return array{float, float}
@@ -271,7 +407,8 @@ final class ServiceMap
             $entry->start === null or $seen[] = $entry->start;
         }
 
-        $to = $this->to ?? \max($now, ...$seen);
+        // `max()` of one value that is not an array throws
+        $to = $this->to ?? ($seen === [] ? $now : \max($now, ...$seen));
         $from = $this->from;
         if ($from === null) {
             $from = $seen === [] ? $to : \min($to, ...$seen);

@@ -143,6 +143,9 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 
 ## Server 2.23
 
+`service_map_get` lists its changes on its own page:
+[`service_map_get`](tools/service_map_get.md#for-the-clients-of-server-223).
+
 ### `events_facets`
 
 | Server 2.23                                                                                                              | Under the contract                                                                                                            |

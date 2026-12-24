@@ -56,6 +56,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `trace_get`       | One trace: text with its span tree under its findings, or `format: spans` as an object                |
 | `logs_list`       | Monolog records, Sentry logs and OTel logs added after `since`, one stream, see [Logs](#logs)         |
 | `logs_wait`       | Waits until `count` lines (1, at most 200) match the `logs_list` filter, up to `timeout` seconds      |
+| `service_map_get` | Which services call which, with request and error counts, durations and example traces                |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
 | `list_feedback`   | Sentry user feedback, newest first; by `project` or `event_id` of the error it is about               |
 | `list_crons`      | Cron jobs of Sentry Crons check-ins and ping URLs with their newest runs, see [Cron jobs](#cron-jobs) |

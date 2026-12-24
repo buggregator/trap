@@ -1,0 +1,210 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://buggregator.dev/spec/mcp/0/service_map_get.output.json",
+    "title": "service_map_get output",
+    "type": "object",
+    "properties": {
+        "from_timestamp": {
+            "description": "Unix seconds the period starts at.",
+            "type": [
+                "number",
+                "null"
+            ]
+        },
+        "to_timestamp": {
+            "description": "Unix seconds the period ends at.",
+            "type": [
+                "number",
+                "null"
+            ]
+        },
+        "nodes": {
+            "type": "array",
+            "description": "The services by name, then what they call by address.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "The service name, or the address called."
+                    },
+                    "label": {
+                        "type": "string",
+                        "description": "The `id`; for a database, a cache or a queue with its kind before it, as `DB: pg`."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "service",
+                            "external"
+                        ]
+                    },
+                    "request_count": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "error_count": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "error_rate": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                    },
+                    "rpm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Requests per minute of the period."
+                    },
+                    "avg_duration_ms": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Null without a known duration."
+                    },
+                    "p95_duration_ms": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Null without a known duration."
+                    }
+                },
+                "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "request_count",
+                    "error_count",
+                    "error_rate",
+                    "rpm",
+                    "avg_duration_ms",
+                    "p95_duration_ms"
+                ],
+                "additionalProperties": false
+            }
+        },
+        "edges": {
+            "type": "array",
+            "description": "The calls from one node to another, the most frequent first.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "description": "The `id` of the calling node."
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "The `id` of the called node."
+                    },
+                    "op_type": {
+                        "type": "string",
+                        "enum": [
+                            "http",
+                            "db",
+                            "cache",
+                            "queue"
+                        ],
+                        "description": "What was called."
+                    },
+                    "request_count": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "error_count": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "error_rate": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                    },
+                    "rpm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Requests per minute of the period."
+                    },
+                    "avg_duration_ms": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Null without a known duration."
+                    },
+                    "p95_duration_ms": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Null without a known duration."
+                    },
+                    "trace_count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "All the traces with such a call."
+                    },
+                    "traces": {
+                        "type": "array",
+                        "description": "Up to 3 of them, the failed ones first, then the newest.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "trace_id": {
+                                    "type": "string"
+                                },
+                                "timestamp": {
+                                    "description": "Unix seconds of the earliest call; null when unknown.",
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                },
+                                "duration_ms": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "description": "The longest call; 0 when unknown."
+                                },
+                                "is_error": {
+                                    "type": "boolean",
+                                    "description": "Whether a call failed."
+                                }
+                            },
+                            "required": [
+                                "trace_id",
+                                "timestamp",
+                                "duration_ms",
+                                "is_error"
+                            ],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": [
+                    "source",
+                    "target",
+                    "op_type",
+                    "request_count",
+                    "error_count",
+                    "error_rate",
+                    "rpm",
+                    "avg_duration_ms",
+                    "p95_duration_ms",
+                    "trace_count",
+                    "traces"
+                ],
+                "additionalProperties": false
+            }
+        }
+    },
+    "required": [
+        "from_timestamp",
+        "to_timestamp",
+        "nodes",
+        "edges"
+    ],
+    "additionalProperties": false
+}

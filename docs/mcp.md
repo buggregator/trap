@@ -21,7 +21,7 @@ for the mail it sent, reads the same tools with the [MCP client](mcp-client.md) 
 The tools read the events Trap has caught, [CSP reports](#csp-reports), [HTML pages](#html-pages) and
 [binary data](#binary-data) among them,
 the Sentry and OpenTelemetry
-[traces](#traces) it has received, the [queue jobs](#queue-jobs) in them, the Monolog, Sentry and OpenTelemetry [logs](#logs)
+[traces](#traces) it has received, the [service map](#service-map) and the [queue jobs](#queue-jobs) in them, the Monolog, Sentry and OpenTelemetry [logs](#logs)
 in one stream, Sentry [user feedback](#user-feedback),
 [cron jobs](#cron-jobs), and the call trees of
 [Xdebug traces](#xdebug-traces). The events are the ones the [web UI](web-ui.md) shows, kept with
@@ -684,6 +684,29 @@ lines added after the call starts count, and it fails in a JSON-RPC batch.
 logs_list  {"limit": 0}                                                         → cursor, before the code runs
 logs_wait  {"since": cursor, "trace_id": id, "level": ["error", "fatal"]}      → the errors of one request as they come
 ```
+
+### Service map
+
+`service_map_get` draws the [service map](web-ui.md#sentry-pages) of the stored traces: which services call which, and what they
+call, as on the service map of the web UI, without its time buckets.
+
+| Tool              | Arguments               | Result                                                                                                                                                              |
+| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `service_map_get` | `project`, `from`, `to` | `nodes`: `id`, `label`, `kind`, the counts each; `edges`: `source`, `target`, `op_type`, the counts, `trace_count`, `traces` each; `from_timestamp`, `to_timestamp` |
+
+- A call is a span with a peer address. Its `target` is the service that served it, else the address called, always
+  the address for a database, cache or queue. `kind` is `service` for a service, `external` for anything else
+  called; `label` is the `id`, for a database, cache or queue with its kind before it, as `DB: pg`.
+- The counts are `request_count`, `error_count`, `error_rate`, `rpm` (requests per minute of the period),
+  `avg_duration_ms` and `p95_duration_ms`, milliseconds with a fraction. A service counts the requests it served,
+  an edge or an external node the calls.
+- `traces` of an edge holds three traces at most, the failed ones first, then the newest: `trace_id` for
+  `trace_get`, `timestamp` of the earliest call, `duration_ms` of the longest, `is_error`.
+- Without `from` and `to` the map covers the last hour. `from` and `to` take the times of [the event filter](#filters)
+  and match the start of a call or of a request a service served; one of an unknown start is in no period.
+  `from: 0` has no start: without `to`, every stored call, of an unknown start too, with `rpm` over the time the
+  calls cover.
+  `project` takes a string or a list.
 
 ### User feedback
 

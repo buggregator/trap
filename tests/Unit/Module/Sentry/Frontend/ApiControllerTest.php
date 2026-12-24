@@ -822,6 +822,13 @@ final class ApiControllerTest
         Assert::count($this->api->serviceMap(window: 'all')['nodes'], 4);
         Assert::same(\array_column($this->api->serviceMap(project: 'other', window: 'all')['nodes'], 'id'), ['worker']);
         Assert::same($this->api->serviceMap(window: '30')['window_minutes'], 30);
+        // Past the microseconds an integer holds: compared as they are, not wrapped round
+        $edges = static fn(array $map): array => \array_map(
+            static fn(array $edge): array => [$edge['source'], $edge['target'], $edge['request_count']],
+            $map['edges'],
+        );
+        Assert::same($edges($this->api->serviceMap(from: '1', to: '1e20')), $edges($this->api->serviceMap(window: 'all')));
+        Assert::same($this->api->serviceMap(from: '1e20')['edges'], []);
     }
 
     public function testServiceMapEdgeListsTraces(): void

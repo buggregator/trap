@@ -20,17 +20,25 @@ final class Stats
     /** @var list<int> Milliseconds */
     private array $durations = [];
 
+    /** @var list<float> Milliseconds to a microsecond, for an agent */
+    private array $preciseDurations = [];
+
     /** @var array<int, int> Bucket index => requests */
     private array $bucketCounts = [];
 
     /** @var array<int, int> Bucket index => errors */
     private array $bucketErrors = [];
 
-    public function add(Buckets $buckets, ?float $time, ?int $durationMs, bool $isError): void
+    /**
+     * @param float|null $preciseMs The duration to a microsecond; `$durationMs` when null.
+     */
+    public function add(Buckets $buckets, ?float $time, ?int $durationMs, bool $isError, ?float $preciseMs = null): void
     {
         ++$this->count;
         $isError and ++$this->errors;
         $durationMs === null or $this->durations[] = $durationMs;
+        $preciseMs ??= $durationMs === null ? null : (float) $durationMs;
+        $preciseMs === null or $this->preciseDurations[] = $preciseMs;
 
         $index = $buckets->index($time);
         if ($index !== null) {
@@ -44,16 +52,30 @@ final class Stats
      */
     public function json(Buckets $buckets, float $minutes): array
     {
+        return $this->summary($minutes) + ['buckets' => $buckets->json($this->bucketCounts, $this->bucketErrors)];
+    }
+
+    /**
+     * The counts and durations without the time buckets.
+     *
+     * @param float $minutes Length of the period, for the requests per minute.
+     * @param bool $precise Durations to a microsecond, as the MCP contract has them, rather than whole milliseconds.
+     *
+     * @return array{request_count: int, error_count: int, error_rate: float, rpm: float, avg_duration_ms: int|float|null, p95_duration_ms: int|float|null}
+     */
+    public function summary(float $minutes, bool $precise = false): array
+    {
         $avg = $p95 = null;
-        if ($this->durations !== []) {
-            $durations = $this->durations;
+        $durations = $precise ? $this->preciseDurations : $this->durations;
+        if ($durations !== []) {
             \sort($durations);
             // As floats: the sum of many long durations may not fit an int.
             $sum = 0.0;
             foreach ($durations as $duration) {
                 $sum += (float) $duration;
             }
-            $avg = (int) \floor($sum / (float) \count($durations));
+            $mean = $sum / (float) \count($durations);
+            $avg = $precise ? \round($mean, 3) : (int) \floor($mean);
             // Nearest rank
             $p95 = $durations[\intdiv(95 * \count($durations) + 99, 100) - 1];
         }
@@ -65,7 +87,6 @@ final class Stats
             'rpm' => $minutes > 0 ? \round((float) $this->count / $minutes, 3) : 0.0,
             'avg_duration_ms' => $avg,
             'p95_duration_ms' => $p95,
-            'buckets' => $buckets->json($this->bucketCounts, $this->bucketErrors),
         ];
     }
 }
