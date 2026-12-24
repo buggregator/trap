@@ -57,6 +57,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | `logs_list`       | Monolog records, Sentry logs and OTel logs added after `since`, one stream, see [Logs](#logs)         |
 | `logs_wait`       | Waits until `count` lines (1, at most 200) match the `logs_list` filter, up to `timeout` seconds      |
 | `service_map_get` | Which services call which, with request and error counts, durations and example traces                |
+| `smtp_extract`    | The links and the one-time codes of one mail by `uuid`; `code_pattern` (PCRE) for other codes         |
 | `list_queue_jobs` | Queue jobs from `queue.process` attempts: retries, failures, errors, time in the queue                |
 | `list_feedback`   | Sentry user feedback, newest first; by `project` or `event_id` of the error it is about               |
 | `list_crons`      | Cron jobs of Sentry Crons check-ins and ping URLs with their newest runs, see [Cron jobs](#cron-jobs) |
@@ -149,7 +150,8 @@ finds it by its summary, see [integrations.md](integrations.md#mail).
 
 - Errors of the last 5 minutes, logs and Sentry: `{"from": "5m", "where": {"level": "error"}}`
 - POST requests to the orders API: `{"type": "http-dump", "where": {"method": "POST", "path": "/api/orders*"}}`
-- The latest mail to a customer: `{"type": "smtp", "where": {"to": "*@example.com"}, "order": "newest", "limit": 1}`
+- The latest mail to a customer: `{"type": "smtp", "where": {"to": "*@example.com"}, "order": "newest", "limit": 1}`;
+  its confirmation link or code: `smtp_extract` with its `uuid`
 
 ## Traces
 

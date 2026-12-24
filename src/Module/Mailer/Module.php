@@ -10,8 +10,10 @@ use Buggregator\Trap\Module\Mailer\Console\Renderer;
 use Buggregator\Trap\Module\Mailer\Frontend\ApiController;
 use Buggregator\Trap\Module\Mailer\Frontend\AssetsController;
 use Buggregator\Trap\Module\Mailer\Frontend\Mapper;
+use Buggregator\Trap\Module\Mailer\Mcp\ExtractFromMail;
 use Buggregator\Trap\Module\Mailer\Sender\MailToFileSender;
 use Buggregator\Trap\Module\Mailer\Traffic\Dispatcher;
+use Buggregator\Trap\Module\Mcp\ProvidesMcpTools;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 use Buggregator\Trap\Server\Sender\ProvidesSenders;
@@ -26,7 +28,8 @@ final class Module implements
     ProvidesRenderers,
     ProvidesSenders,
     ProvidesUi,
-    ProvidesEvents
+    ProvidesEvents,
+    ProvidesMcpTools
 {
     #[\Override]
     public function dispatchers(): array
@@ -74,5 +77,11 @@ final class Module implements
     public function eventTypes(): array
     {
         return ['smtp'];
+    }
+
+    #[\Override]
+    public function mcpTools(): array
+    {
+        return [ExtractFromMail::class];
     }
 }

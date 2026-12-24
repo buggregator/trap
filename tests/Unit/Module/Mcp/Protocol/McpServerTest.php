@@ -71,7 +71,7 @@ final class McpServerTest
 
         Assert::same($result['capabilities'], ['tools' => ['listChanged' => false]]);
         Assert::same($result['serverInfo'], ['name' => 'Buggregator Trap', 'version' => Info::version()]);
-        Assert::string($result['instructions'])->contains('Trap')->contains('`list_feedback`')->contains('`list_crons`')->contains('`logs_list`')->contains('`service_map_get`');
+        Assert::string($result['instructions'])->contains('Trap')->contains('`list_feedback`')->contains('`smtp_extract`')->contains('`list_crons`')->contains('`logs_list`')->contains('`service_map_get`');
     }
 
     public function testPingIsEmptyObject(): void
@@ -295,6 +295,7 @@ final class McpServerTest
     #[DataSet(['traces_wait', ['errors_only' => true]], 'traces_wait')]
     #[DataSet(['trace_get', ['trace_id' => 'abc', 'spans' => 10]], 'trace_get')]
     #[DataSet(['list_feedback', ['event' => 'abc']], 'list_feedback')]
+    #[DataSet(['smtp_extract', ['uuid' => 'abc', 'pattern' => '\d+']], 'smtp_extract')]
     #[DataSet(['list_queue_jobs', ['queues' => 'emails']], 'list_queue_jobs')]
     #[DataSet(['list_crons', ['slugs' => 'abc']], 'list_crons')]
     #[DataSet(['service_map_get', ['window' => '1h']], 'service_map_get')]

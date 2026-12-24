@@ -22,7 +22,7 @@ The tools read the events Trap has caught, [CSP reports](#csp-reports), [HTML pa
 [binary data](#binary-data) among them,
 the Sentry and OpenTelemetry
 [traces](#traces) it has received, the [service map](#service-map) and the [queue jobs](#queue-jobs) in them, the Monolog, Sentry and OpenTelemetry [logs](#logs)
-in one stream, Sentry [user feedback](#user-feedback),
+in one stream, the [links and codes](#links-and-codes-of-a-mail) of a mail, Sentry [user feedback](#user-feedback),
 [cron jobs](#cron-jobs), and the call trees of
 [Xdebug traces](#xdebug-traces). The events are the ones the [web UI](web-ui.md) shows, kept with
 `--mcp` alone too. An event deleted in the UI is gone for the agent. An event
@@ -707,6 +707,24 @@ call, as on the service map of the web UI, without its time buckets.
   `from: 0` has no start: without `to`, every stored call, of an unknown start too, with `rpm` over the time the
   calls cover.
   `project` takes a string or a list.
+
+### Links and codes of a mail
+
+A confirmation link or a one-time code in a caught mail: `smtp_extract` gives every link and every code of one
+`smtp` event.
+
+| Tool           | Arguments              | Result                                                                                                              |
+| -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `smtp_extract` | `uuid`, `code_pattern` | `uuid`, `subject`; `links`: `url`, `text` (of an HTML link that has one), `source` (`html` or `text`) each; `codes` |
+
+- The links are the `href` of the HTML links, entities decoded, then the URLs written in the plain text, each URL
+  once. A link in a comment, a style or a script is left out, and so is the punctuation that ends a sentence
+  after a URL of the text.
+- The codes are the matches of `code_pattern`, a PCRE pattern without delimiters, in the plain text, then in the
+  text the HTML shows, each once; URLs, the title, styles, scripts and comments are left out. The default, also for an empty
+  `code_pattern`, is `\b\d{4,8}\b`, 4 to 8 digits: it finds a year or a 4-digit price too, so narrow the pattern
+  for such a mail.
+- An unknown UUID, or an event that is not a mail, fails as `not_found`.
 
 ### User feedback
 

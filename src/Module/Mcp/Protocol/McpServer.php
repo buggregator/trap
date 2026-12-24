@@ -38,7 +38,8 @@ final class McpServer
         . 'and OpenTelemetry traces, Sentry and OpenTelemetry logs, Sentry user feedback and cron check-ins. Use its tools to read them: the '
         . '`events_*` and `event_*` tools for events, `traces_list`, `traces_wait` and `trace_get` for traces, `service_map_get` for which '
         . 'services call which, `logs_list` and `logs_wait` for the logs '
-        . 'of every source in one stream, `list_feedback` for user feedback, '
+        . 'of every source in one stream, `smtp_extract` for the links and one-time codes of a mail, '
+        . '`list_feedback` for user feedback, '
         . '`list_crons` for cron jobs and their runs. With the `--xdebug` option on, the `xdebug_*` tools step through '
         . 'PHP code with Xdebug: breakpoints, stack, variables, eval; start with `xdebug_sessions`.';
 

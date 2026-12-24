@@ -15,9 +15,6 @@ use Buggregator\Trap\Support\SearchWords;
  */
 final class TextSearch
 {
-    /** The delimiter of the pattern: a control character, so that `/` or `~` need no escaping. */
-    private const DELIMITER = "\x01";
-
     /**
      * @param list<non-empty-string> $words Words and phrases, for a search by words.
      * @param non-empty-string|null $regex The pattern with delimiters and flags; null for a search by words.
@@ -76,25 +73,7 @@ final class TextSearch
             return new self($words, null);
         }
 
-        $pattern = self::DELIMITER . self::escapeDelimiter($search) . self::DELIMITER . 'i'
-            . (\mb_check_encoding($search, 'UTF-8') ? 'u' : '');
-        $error = null;
-        \set_error_handler(static function (int $code, string $message) use (&$error): bool {
-            $error = (string) \preg_replace('/^preg_match\(\): /', '', $message);
-            return true;
-        });
-        try {
-            $valid = \preg_match($pattern, '') !== false;
-        } finally {
-            \restore_error_handler();
-        }
-
-        $valid or throw new \InvalidArgumentException(\sprintf(
-            '`search` is not a valid regular expression: %s.',
-            $error ?? \preg_last_error_msg(),
-        ));
-
-        return new self([], $pattern);
+        return new self([], Pattern::compile($search, 'search', 'i'));
     }
 
     /**
@@ -111,7 +90,7 @@ final class TextSearch
         foreach ($texts as $text) {
             \is_string($text) or $text = $text();
             if ($this->regex !== null) {
-                if ($this->matchesRegex($this->regex, $text)) {
+                if (Pattern::matches($this->regex, $text, 'search')) {
                     return true;
                 }
 
@@ -126,46 +105,5 @@ final class TextSearch
         }
 
         return false;
-    }
-
-    /**
-     * Escapes the delimiter where the pattern has it, and rejects a trailing backslash, which would escape the
-     * closing delimiter: PCRE would report either as an error of a delimiter the client has never written.
-     *
-     * @throws \InvalidArgumentException
-     */
-    private static function escapeDelimiter(string $search): string
-    {
-        $trailing = \strlen($search) - \strlen(\rtrim($search, '\\'));
-        $trailing % 2 === 0 or throw new \InvalidArgumentException(
-            '`search` is not a valid regular expression: \ at end of pattern.',
-        );
-
-        // An escape pair is kept as is: its second character is escaped already
-        return (string) \preg_replace_callback(
-            '/\\\\.|' . self::DELIMITER . '/s',
-            static fn(array $match): string => $match[0] === self::DELIMITER ? '\\' . self::DELIMITER : $match[0],
-            $search,
-        );
-    }
-
-    /**
-     * @param non-empty-string $regex
-     *
-     * @throws ToolError
-     */
-    private function matchesRegex(string $regex, string $text): bool
-    {
-        $result = \preg_match($regex, $text);
-        // A UTF-8 pattern fails on a text that is not UTF-8; its valid parts are searched, as for words
-        $result === false && \preg_last_error() === \PREG_BAD_UTF8_ERROR
-            and $result = \preg_match($regex, \mb_scrub($text, 'UTF-8'));
-
-        $result !== false or throw ToolError::limitExceeded(\sprintf(
-            'The regular expression in `search` failed: %s. Simplify it, as by avoiding nested quantifiers.',
-            \preg_last_error_msg(),
-        ));
-
-        return $result === 1;
     }
 }

@@ -45,4 +45,5 @@ output is no part of the contract and may change with any release; see
 Each server keeps tools of its own outside the contract, to be renamed by [the naming rule](../conventions.md#names)
 all the same: in Trap `profile_*` is to become `profiler_*`, `list_queue_jobs` `queue_jobs`, `list_feedback`
 `sentry_feedback`, `list_crons` `crons_list`, and the `profile_*` tools are to take `uuid` for `id`; the `xdebug_*`
-tools keep their names. Trap has not renamed them yet.
+tools keep their names. Trap has not renamed them yet. `smtp_extract` has Server's name, arguments and result,
+except that `code_pattern` is PCRE in Trap and RE2 in Server.
