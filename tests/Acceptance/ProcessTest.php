@@ -55,11 +55,14 @@ final class ProcessTest
 
     public function trapServeStartsAndStopsTrap(): void
     {
-        $this->trap = $trap = trap()::serve(token: 'secret');
+        $logger = new RecordingLogger();
+        $this->trap = $trap = trap()::serve(token: 'secret', logger: $logger, timeout: 7.0);
 
         Assert::instanceOf($trap, Process::class);
         Assert::true($trap->isRunning());
         Assert::true($trap->client()->isReady());
+        $caller = (new \ReflectionProperty(Mcp::class, 'caller'))->getValue($trap->client());
+        Assert::same($caller->timeout, 7.0);
         try {
             trap()::client($trap->url, token: '')->isReady();
             Assert::fail('The token was not passed on to Trap.');
@@ -70,6 +73,52 @@ final class ProcessTest
 
         Assert::false($trap->isRunning());
         Assert::false(TrapProcess::isListening($trap->port));
+        Assert::count($logger->records, 1);
+    }
+
+    /**
+     * `trap()::serve()` passes its arguments on to the start: a stand-in for Trap prints what it got, and the start
+     * fails once the start timeout runs out. The logger and the client's timeout are checked on a real Trap above.
+     */
+    public function trapServePassesItsArgumentsOn(): void
+    {
+        $port = TrapProcess::freePort();
+        $file = Info::TRAP_ROOT . '/runtime/tests/trap-serve-arguments.log';
+        \is_dir(\dirname($file)) or \mkdir(\dirname($file), 0777, true);
+
+        try {
+            trap()::serve(
+                port: $port,
+                host: 'localhost',
+                token: 'secret',
+                senders: ['console'],
+                ui: true,
+                options: ['--verbose'],
+                env: ['TRAP_ECHO' => 'passed'],
+                command: [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-echo.php'],
+                outputFile: $file,
+                startTimeout: 1.5,
+                timeout: 4.0,
+                stopWithParent: false,
+            );
+            Assert::fail('The stand-in for Trap started.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())->contains("at http://127.0.0.1:{$port}/mcp within 1.5 s");
+            $output = $e->output;
+        }
+
+        Assert::string((string) \file_get_contents($file))->contains('"argv"');
+        \unlink($file);
+        /** @var array{argv: list<string>, env: array<string, string|false>} $started */
+        $started = \json_decode(\trim($output), true, flags: \JSON_THROW_ON_ERROR);
+        Assert::same($started['argv'], ["--port={$port}", "--mcp={$port}", "--ui={$port}", '--sender=console', '--verbose']);
+        Assert::same($started['env'], [
+            'TRAP_TCP_PORTS' => (string) $port,
+            'TRAP_TCP_HOST' => 'localhost',
+            'TRAP_MCP_TOKEN' => 'secret',
+            'TRAP_UI_PORT' => (string) $port,
+            'TRAP_ECHO' => 'passed',
+        ]);
     }
 
     public function stopHandsTheOutputToTheLoggerOnce(): void

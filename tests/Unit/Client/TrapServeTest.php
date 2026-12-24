@@ -11,13 +11,14 @@ use Testo\Codecov\Covers;
 use Testo\Test;
 
 /**
- * `trap()::serve()` passes its arguments on to {@see Process::start()} by name, so the two must keep one signature.
+ * `trap()::serve()` declares the parameters of {@see Process::start()}: names, order, types and defaults. That it passes
+ * each on is checked by the acceptance `ProcessTest`.
  */
 #[Test]
 #[Covers(TrapHandle::class)]
 final class TrapServeTest
 {
-    public function takesTheArgumentsOfProcessStart(): void
+    public function declaresTheParametersOfProcessStart(): void
     {
         $serve = new \ReflectionMethod(TrapHandle::class, 'serve');
         $start = new \ReflectionMethod(Process::class, 'start');
