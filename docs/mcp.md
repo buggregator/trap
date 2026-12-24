@@ -86,7 +86,8 @@ work for now, see [Renamed tools](#renamed-tools).
   deleted. Take a fresh cursor, or leave `since` out to clear all the events. An argument sent as `null` fails
   the call too, rather than read as left out.
 - `event_pin` pins an event, or unpins it with `pinned: false`. A pinned event is kept by a clear and pushed out
-  last. The web UI shows a pin made here when it loads the event list again, as a pin made in another tab.
+  last. The web UI shows it in favorites, with a star, when it loads the event list again, as one added in another
+  tab.
 - An argument a tool doesn't declare, such as a misspelt `sinse`, fails the call with the list of the arguments
   the tool takes, and nothing runs. Ignored, it would widen the call: `events_clear` would delete every event.
 - A tool that returns JSON declares its `outputSchema` and sends the object as `structuredContent`, with no JSON

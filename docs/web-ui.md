@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.49.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.50.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -66,9 +66,10 @@ too, without their scripts. [Binary data](binary.md), the traffic no protocol ta
 hexdump on the feed card and a viewer of the bytes on the page of the event.
 
 The UI keeps the last 200 events; `/trap/events/@maxEvents` in [`trap.xml`](configuration.md#trapxml) changes it.
-A pinned event is pushed out last: only when all the kept events are pinned. A clear keeps the pinned events when
+An event in favorites, which the UI marks with a star and the API and the [MCP server](mcp.md) call pinned, is pushed
+out last: only when all the kept events are pinned. A clear keeps the pinned events when
 the UI asks so; [`events_clear`](mcp.md#tools) of the MCP server keeps them unless told otherwise. Another browser
-tab shows a pin made in this one when it loads the event list again, e.g. on a reload.
+tab shows an event added to favorites in this one when it loads the event list again, e.g. on a reload.
 The «Keep on top of the list» button of a card, or the `t` key, keeps the event in a block above the feed while new
 events arrive, and pins it; how many events stay there is set in Settings › Appearance. Which events the button
 keeps on top is kept in the browser, not in Trap. An event that Trap updates, such as a Ray dump sent in parts, keeps its place in
@@ -87,7 +88,11 @@ They show no data, and the menu of the mock server stays while HTTP dumps are on
 The Rules tab of the SMTP section, also opened by the «Make rule from this mail» button of an email, says the
 server has no SMTP rules.
 Other features of the server stay hidden, as Trap answers 404 to their endpoints: the Broadcast page, the «Send to
-inbox» button of an email (Settings › Email relay says the server can't send email), sign-in and the audit log.
+inbox» button of an email (Settings › Email relay says the server can't send email), sign-in, the audit log, and
+the proxy rules, replay and export of HTTP dumps; the Proxy rules tab of HTTP dumps opened by its address says the
+server has no proxy rules. The menu has no LLM calls page, as Trap has no such event type. Opened by its address,
+the page says the server answered 404, and a chat of it says its calls were deleted. The setup guides leave out OTLP
+over gRPC: Trap takes OTLP over HTTP only.
 
 ## Events updated in place
 

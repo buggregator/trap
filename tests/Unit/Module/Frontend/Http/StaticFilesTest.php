@@ -76,6 +76,9 @@ final class StaticFilesTest
     #[DataSet(['/traces'])]
     #[DataSet(['/smtp/rules'])]
     #[DataSet(['/sentry/crons'])]
+    #[DataSet(['/http-dump/rules'])]
+    #[DataSet(['/llm-calls'])]
+    #[DataSet(['/llm-calls/chat/0198c2d4'])]
     public function testUiPageOpenedInBrowserGetsIndex(string $path): void
     {
         $response = $this->runInFiber(
@@ -96,6 +99,7 @@ final class StaticFilesTest
     #[DataSet(['POST', '/', '*/*'], 'POST to the root')]
     #[DataSet(['GET', '/checkout/cart', self::HTML], 'not a UI page')]
     #[DataSet(['GET', '/smtp/a/b', self::HTML], 'too deep')]
+    #[DataSet(['GET', '/llm-calls/other/0198c2d4', self::HTML], 'not a page of LLM calls')]
     #[DataSet(['GET', '/api/events', self::HTML], 'API')]
     #[DataSet(['GET', '/connection/websocket', self::HTML], 'WebSocket')]
     #[DataSet(['GET', '/wp-login.php', self::HTML], 'not a UI file')]
