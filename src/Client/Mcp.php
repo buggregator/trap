@@ -147,6 +147,8 @@ final class Mcp
      * under another name, as `xdebug_continue` with `wait` or the old `wait_for_events`, gets no wait time: call
      * it through {@see withTimeout()}.
      *
+     * @internal Its result is to become a future; the queries call it.
+     *
      * @param array<non-empty-string, mixed> $arguments Sent as a JSON object, `{}` when empty.
      *
      * @throws CallFailed The server refused or failed the call; a subclass tells the kind.
