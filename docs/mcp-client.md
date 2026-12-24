@@ -120,9 +120,9 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
 - Trap inherits the environment of the tests. `start()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
   `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`, `TRAP_LIFELINE`; inherited ones are dropped, the UI ones too when
-  `$ui` is off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet`, `--silent` in
-  `$options`, `-p` and `-s` in a group of short options too, as `-vp1025`, and a group that starts with `-q`, as
-  `-qv`; and the `ui` and `xdebug` senders in `$senders`: each would listen on a port of its own. It sets
+  `$ui` is off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet`,
+  `--silent` in `$options`, `-p` and `-s` in a group of short options too, as `-vp1025`, and a group that starts with
+  `-q`, as `-qv`; and the `ui` and `xdebug` senders in `$senders`: each would listen on a port of its own. It sets
   `XDEBUG_MODE=off` unless `$env` names it, so a debug session or coverage of the suite does not hold Trap up; Trap
   then picks up [Xdebug profiles](profiles.md) and [traces](xdebug-traces.md) only from `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH`, which `$env` can set. It sets `XDEBUG_PROXY_ENABLED=false` unless `$env` names it, so an
@@ -140,25 +140,26 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   `Unable to bind <host>:<port>: <reason>.`, or `Unable to find a free port on <host>: <reason>.`. A free port it
   picks and loses to another process before Trap takes it, it replaces, twice at most, as it does when Trap prints
   `Can't listen on port <port>: <reason>`; a fixed `$port` taken so fails at once.
-- Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. It passes `TRAP_LIFELINE` on
-  too unless `stopWithParent` is false, as `-e TRAP_LIFELINE` does for `docker run`. Outside Windows `stop()` signals
-  the started process only: a wrapper script hands the signal on, as with `exec`.
+- Trap's output tells `start()` that Trap took the port, so a `$command` passes it on. The lifeline token goes as the
+  `--lifeline=<token>` option, so a wrapper passes it on with the others. Outside Windows `stop()` signals the started
+  process only: a wrapper script hands the signal on, as with `exec`.
 - `stop()` ends the process, on Windows with its child processes, and does nothing the second time, or in a child
   process the suite forked. A suite that dies of a fatal error stops it too. `output()` gives what Trap printed,
   without color codes; `isRunning()` tells whether it still runs, in a forked child by whether the process lives
   and its MCP server answers. One object owns the process: it can't be cloned.
 - With `$stopWithParent`, Trap stops by itself when the suite ends without `stop()`, as when it is killed by
   `SIGKILL`, the stop button of an IDE or a cancelled CI job, which runs no code of the suite. Trap runs with a random
-  `TRAP_LIFELINE` token; as soon as it listens, `start()` opens a connection to it, the lifeline, presents the token
+  token in `--lifeline`; as soon as it listens, `start()` opens a connection to it, the lifeline, presents the token
   and keeps the connection open. Trap exits with code 0 once it closes, printing
-  `The process that started Trap is gone: stopping.`; the OS closes the connection however the suite dies. What Trap
-  got just before still reaches its senders before it exits. A Trap that gets no lifeline within 60 seconds of its
-  start stops too, printing `No lifeline came within 60 s: stopping.`, so a suite killed before it opened the lifeline
-  leaves no Trap behind either. A child process the suite forked, or started after `start()`, as an application
-  server, inherits a copy of the connection, so Trap runs until the last of them ends. A Trap that does not take the
-  lifeline within `$timeout`, as an older one, or one that `$command` runs without passing `TRAP_LIFELINE` on, fails
-  the start. With `stopWithParent: false` a suite killed outright leaves its Trap running on the port: find it with
-  `lsof -i :<port>`, or `netstat -ano | findstr :<port>` on Windows, and end it.
+  `The process that started Trap is gone: stopping.`; the OS closes the connection however the suite dies. The senders
+  get up to a second for what Trap got just before: a remote server unreachable in that time misses it. A Trap that
+  gets no lifeline within 60 seconds of its start stops too, printing `No lifeline came within 60 s: stopping.`, so a
+  suite killed before it opened the lifeline leaves no Trap behind either. A child process the suite forked, or
+  started after `start()`, as an application server, inherits a copy of the connection, so Trap runs until the last of
+  them ends. An older Trap refuses `--lifeline` and exits, which fails the start with its output; so does a Trap that
+  does not take the lifeline within `$timeout`, as one a `$command` runs without passing `--lifeline` on. With
+  `stopWithParent: false` a suite killed outright leaves its Trap running on the port: find it with `lsof -i :<port>`,
+  or `netstat -ano | findstr :<port>` on Windows, and end it.
 - Trap inherits what the suite had open when it started, sockets included: a port the suite listened on then
   stays held until Trap stops.
 

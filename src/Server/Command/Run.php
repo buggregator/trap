@@ -97,6 +97,7 @@ final class Run extends Command implements SignalableCommandInterface
         $this->addOption('ui', null, InputOption::VALUE_OPTIONAL, 'Enable WEB UI (experimental)', false);
         $this->addOption('mcp', null, InputOption::VALUE_OPTIONAL, 'Enable MCP server at /mcp (experimental)', false);
         $this->addOption('xdebug', null, InputOption::VALUE_OPTIONAL, 'Enable the Xdebug debugger, port 9003 by default (experimental)', false);
+        $this->addOption('lifeline', null, InputOption::VALUE_REQUIRED, 'Stop once the last connection that presented this token closes, or with none in 60 s');
     }
 
     /**

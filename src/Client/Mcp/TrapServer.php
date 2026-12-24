@@ -23,7 +23,10 @@ use Psr\Log\LoggerInterface;
  */
 final class TrapServer
 {
-    /** Variables {@see start()} sets from its arguments: Trap prefers them to its options. */
+    /**
+     * Variables of the arguments of {@see start()}, which it sets or drops: Trap prefers them to its options, as
+     * `TRAP_LIFELINE` to `--lifeline`.
+     */
     private const OWN_ENV = [
         'TRAP_TCP_PORTS',
         'TRAP_TCP_HOST',
@@ -129,8 +132,8 @@ final class TrapServer
      * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
      * @param float $timeout The timeout of {@see client()}.
      * @param bool $stopWithParent Trap stops by itself when this process ends without {@see stop()}, as when it is
-     *        killed: it holds a connection open to Trap, with the token of `TRAP_LIFELINE`. A Trap that does not take
-     *        it, as an older one, or one that `$command` runs without passing `TRAP_LIFELINE` on, fails the start.
+     *        killed: it holds a connection open to Trap, with the token Trap gets as `--lifeline`. An older Trap
+     *        refuses the option and exits.
      *
      * @throws StartFailed The port is taken, Trap exited, did not answer in time, another server answered, or Trap
      *         did not take the lifeline.
@@ -170,6 +173,9 @@ final class TrapServer
             // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
             \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the port or ui there.",
+            );
+            \preg_match('/^--lifeline\b/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` is set from the arguments of start(): pass stopWithParent there.",
             );
             \preg_match('/^(?:-[^-ps]*s|--sender\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of start(): pass the senders there.",
@@ -343,14 +349,7 @@ final class TrapServer
         \file_put_contents($file, '') !== false or throw new \InvalidArgumentException("Unable to write to `{$file}`.");
 
         $lifeline = $stopWithParent ? \bin2hex(\random_bytes(16)) : null;
-        $argv = [
-            ...$command,
-            "--port={$port}",
-            "--mcp={$port}",
-            ...($ui ? ["--ui={$port}"] : []),
-            ...($senders === [] ? ['-s'] : \array_map(static fn(string $s): string => "--sender={$s}", $senders)),
-            ...$options,
-        ];
+        $argv = self::arguments($command, $port, $ui, $senders, $options, $lifeline);
 
         $process = @\proc_open(
             $argv,
@@ -358,7 +357,7 @@ final class TrapServer
             [0 => ['pipe', 'r'], 1 => ['file', $file, 'a'], 2 => ['redirect', 1]],
             $pipes,
             null,
-            self::environment(self::ownEnvironment($port, $host, $token, $ui, $lifeline), $env),
+            self::environment(self::ownEnvironment($port, $host, $token, $ui), $env),
             ['bypass_shell' => true],
         );
         if (!\is_resource($process)) {
@@ -550,11 +549,10 @@ final class TrapServer
      *
      * @param non-empty-string $host
      * @param non-empty-string|null $token
-     * @param non-empty-string|null $lifeline The token of the lifeline; null for none.
      *
      * @return array<non-empty-string, string>
      */
-    private static function ownEnvironment(int $port, string $host, ?string $token, bool $ui, ?string $lifeline): array
+    private static function ownEnvironment(int $port, string $host, ?string $token, bool $ui): array
     {
         $own = [
             'TRAP_TCP_PORTS' => (string) $port,
@@ -566,9 +564,38 @@ final class TrapServer
             'SHELL_VERBOSITY' => '0',
         ];
         $ui and $own += ['TRAP_UI_PORT' => (string) $port, 'TRAP_UI_HOST' => $host];
-        $lifeline === null or $own['TRAP_LIFELINE'] = $lifeline;
 
         return $own;
+    }
+
+    /**
+     * The command line of Trap. The lifeline token goes as an option, not a variable: a wrapper, as `docker run`,
+     * passes the options on, and not always the environment.
+     *
+     * @param list<string> $command
+     * @param list<non-empty-string> $senders
+     * @param list<string> $options
+     * @param non-empty-string|null $lifeline The token of the lifeline; null for none.
+     *
+     * @return list<string>
+     */
+    private static function arguments(
+        array $command,
+        int $port,
+        bool $ui,
+        array $senders,
+        array $options,
+        ?string $lifeline,
+    ): array {
+        return [
+            ...$command,
+            "--port={$port}",
+            "--mcp={$port}",
+            ...($ui ? ["--ui={$port}"] : []),
+            ...($lifeline === null ? [] : ["--lifeline={$lifeline}"]),
+            ...($senders === [] ? ['-s'] : \array_map(static fn(string $s): string => "--sender={$s}", $senders)),
+            ...$options,
+        ];
     }
 
     /**
@@ -746,9 +773,19 @@ final class TrapServer
         $left = \max(0.001, $this->lifelineDueBy - \microtime(true));
         \stream_set_timeout($this->lifeline, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
         $answer = @\fgets($this->lifeline, \strlen(self::LIFELINE_ANSWER) + 1);
-        $answer === self::LIFELINE_ANSWER or $this->fail(
-            "Trap did not take the lifeline within {$timeout} s: a Trap older than this client does not, nor one that"
-            . ' `$command` runs without passing `TRAP_LIFELINE` on. Pass `stopWithParent: false` to run it.',
+        if ($answer === self::LIFELINE_ANSWER) {
+            return;
+        }
+
+        \assert($this->process !== null);
+        $status = \proc_get_status($this->process);
+        $status['running'] or $this->fail("Trap exited with code {$status['exitcode']} before it took the lifeline.");
+        $answer === false && !(\stream_get_meta_data($this->lifeline)['timed_out'] ?? false) and $this->fail(
+            'Trap closed the lifeline without taking it.',
+        );
+        $this->fail(
+            "Trap did not take the lifeline within {$timeout} s, as when " . '`$command` does not pass `--lifeline` on:'
+            . ' pass `stopWithParent: false` to run it without one.',
         );
     }
 

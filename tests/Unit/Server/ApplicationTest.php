@@ -347,6 +347,103 @@ final class ApplicationTest
         Assert::float(\microtime(true) - $start)->lessThan(0.5);
     }
 
+    /**
+     * A sender that takes longer than the grace before the end, started before the stop, is run until it finishes.
+     */
+    public function testRunWaitsForASenderStillSending(): void
+    {
+        $sender = new class implements Sender {
+            public bool $done = false;
+
+            public function send(iterable $frames): void
+            {
+                $until = \microtime(true) + 0.3;
+                while (\microtime(true) < $until) {
+                    \Fiber::suspend();
+                }
+                $this->done = true;
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()));
+        (new \ReflectionMethod($app, 'sendBuffer'))->invoke($app, [$sender]);
+        self::cut($app);
+
+        $app->run();
+
+        Assert::true($sender->done);
+    }
+
+    /**
+     * A sender that writes to a remote server delivers in its own `process()`, as the loop runs it.
+     */
+    public function testRunLetsASenderDeliverWhatItQueued(): void
+    {
+        $sender = new class implements Sender, Sender\DeliversLater {
+            /** @var list<Frame> */
+            public array $queue = [];
+
+            /** @var list<Frame> */
+            public array $delivered = [];
+
+            public function send(iterable $frames): void
+            {
+                foreach ($frames as $frame) {
+                    $this->queue[] = $frame;
+                }
+            }
+
+            public function process(): void
+            {
+                $frame = \array_shift($this->queue);
+                $frame === null or $this->delivered[] = $frame;
+            }
+
+            public function isDelivering(): bool
+            {
+                return $this->queue !== [];
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $frames = [
+            new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()),
+            new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()),
+        ];
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame($frames[0]);
+        $buffer->addFrame($frames[1]);
+        self::cut($app);
+
+        $app->run();
+
+        Assert::same($sender->delivered, $frames);
+    }
+
+    public function testRunGivesTheSendersASecondAtMost(): void
+    {
+        $sender = new class implements Sender {
+            public function send(iterable $frames): void
+            {
+                while (true) {
+                    \Fiber::suspend();
+                }
+            }
+        };
+        $app = $this->application([], [$sender], ['TRAP_LIFELINE' => 'f00d']);
+        $buffer = self::read($app, 'buffer');
+        \assert($buffer instanceof Buffer);
+        $buffer->addFrame(new Frame\Binary(StreamHelper::createFileStream(), new \DateTimeImmutable()));
+        self::cut($app);
+        $start = \microtime(true);
+
+        $app->run();
+
+        Assert::float(\microtime(true) - $start)->lessThan(1.5);
+    }
+
     public function testCancelLeavesTheStopToItsOwnPath(): void
     {
         $app = $this->application([], [], ['TRAP_LIFELINE' => 'f00d']);
@@ -489,6 +586,17 @@ final class ApplicationTest
         }
 
         return $dispatchers;
+    }
+
+    /**
+     * Closes the one lifeline of the application: its next run stops at once.
+     */
+    private static function cut(Application $app): void
+    {
+        $lifelines = self::read($app, 'lifelines');
+        \assert($lifelines instanceof Lifelines);
+        $lifelines->hold();
+        $lifelines->release();
     }
 
     private static function lifelineDispatchers(Application $app): int

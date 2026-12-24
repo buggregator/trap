@@ -145,12 +145,23 @@ final class TrapServerTest
         });
     }
 
-    public function setsTheLifelineTokenOnlyWithTheLifeline(): void
+    /**
+     * An option, not a variable: a wrapper, as `docker run`, passes the options on.
+     */
+    public function passesTheLifelineTokenAsAnOptionOnlyWithTheLifeline(): void
     {
+        $arguments = new \ReflectionMethod(TrapServer::class, 'arguments');
         $own = new \ReflectionMethod(TrapServer::class, 'ownEnvironment');
 
-        Assert::same($own->invoke(null, 8000, '127.0.0.1', null, false, 'f00d')['TRAP_LIFELINE'] ?? null, 'f00d');
-        Assert::false(\array_key_exists('TRAP_LIFELINE', $own->invoke(null, 8000, '127.0.0.1', null, false, null)));
+        Assert::same(
+            $arguments->invoke(null, ['trap'], 8000, false, [], ['-v'], 'f00d'),
+            ['trap', '--port=8000', '--mcp=8000', '--lifeline=f00d', '-s', '-v'],
+        );
+        Assert::same(
+            $arguments->invoke(null, ['trap'], 8000, true, ['console'], [], null),
+            ['trap', '--port=8000', '--mcp=8000', '--ui=8000', '--sender=console'],
+        );
+        Assert::false(\array_key_exists('TRAP_LIFELINE', $own->invoke(null, 8000, '127.0.0.1', null, false)));
     }
 
     /**
@@ -279,6 +290,7 @@ final class TrapServerTest
     #[DataSet([['env' => ['TRAP_UI_HOST' => null]], '`TRAP_UI_HOST` is set by start()'], 'own variable removed')]
     #[DataSet([['env' => ['SHELL_VERBOSITY' => '-1']], '`SHELL_VERBOSITY` is set by start()'], 'verbosity variable')]
     #[DataSet([['env' => ['TRAP_LIFELINE' => 'token']], '`TRAP_LIFELINE` is set by start()'], 'lifeline variable')]
+    #[DataSet([['options' => ['--lifeline=f00d']], '`--lifeline=f00d` is set from the arguments of start(): pass stopWithParent there.'], 'lifeline option')]
     #[DataSet([['options' => ['--quiet']], '`--quiet` would hide the line'], 'quiet option')]
     #[DataSet([['options' => ['-q']], '`-q` would hide the line'], 'short quiet option')]
     #[DataSet([['options' => ['-qv']], '`-qv` would hide the line'], 'quiet option before another short one')]

@@ -321,6 +321,26 @@ final class TrapServerTest
         Assert::true($trap->isRunning());
     }
 
+    /**
+     * A wrapper that passes on only the options it knows runs a Trap with no lifeline: the start fails and ends it.
+     */
+    public function aTrapThatDoesNotTakeTheLifelineFailsTheStart(): void
+    {
+        $port = TrapProcess::freePort();
+        $command = [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-without-lifeline.php'];
+
+        try {
+            TrapServer::start(port: $port, command: $command, timeout: 1.0);
+            Assert::fail('Trap started without taking the lifeline.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())
+                ->contains('Trap did not take the lifeline within 1 s')
+                ->contains('`--lifeline`');
+        }
+
+        Assert::false(TrapProcess::isListening($port));
+    }
+
     public function aPortAnotherTrapListensOnIsRefused(): never
     {
         $this->trap = $other = TrapServer::start();

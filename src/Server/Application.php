@@ -42,6 +42,9 @@ final class Application implements Processable, Cancellable, Destroyable
     /** @var \Fiber[] Any tasks in fibers */
     private array $fibers = [];
 
+    /** @var array<int, \Fiber> The fibers of {@see self::$fibers} that run a {@see Sender::send()}, by object ID */
+    private array $sending = [];
+
     private readonly Buffer $buffer;
     private bool $cancelled = false;
     private readonly Logger $logger;
@@ -155,11 +158,11 @@ final class Application implements Processable, Cancellable, Destroyable
                 $fiber->isStarted() ? $fiber->resume() : $fiber->start();
 
                 if ($fiber->isTerminated()) {
-                    unset($this->fibers[$key]);
+                    unset($this->fibers[$key], $this->sending[\spl_object_id($fiber)]);
                 }
             } catch (\Throwable $e) {
                 $this->logger->exception($e);
-                unset($this->fibers[$key]);
+                unset($this->fibers[$key], $this->sending[\spl_object_id($fiber)]);
             }
         }
     }
@@ -176,6 +179,7 @@ final class Application implements Processable, Cancellable, Destroyable
         $this->servers = [];
         $this->processors = [];
         $this->fibers = [];
+        $this->sending = [];
     }
 
     #[\Override]
@@ -380,12 +384,11 @@ final class Application implements Processable, Cancellable, Destroyable
 
     /**
      * Lets what came just before the end reach the senders: the connections closed with the lifeline take a few
-     * passes of the loop to become frames. The senders then run for a second at most; the other fibers, as a server
-     * retrying a taken port, don't hold the end up.
+     * passes of the loop to become frames. Then the loop runs on while a sender still sends or delivers, a second at
+     * most: a remote server unreachable in that time misses the frames.
      */
     private function flush(): void
     {
-        $before = \array_keys($this->fibers);
         $grace = \microtime(true) + 0.1;
         while (\microtime(true) < $grace) {
             $this->process($this->senders);
@@ -393,21 +396,22 @@ final class Application implements Processable, Cancellable, Destroyable
         }
         $this->buffer->isEmpty() or $this->sendBuffer($this->senders);
 
-        $sending = \array_diff_key($this->fibers, \array_flip($before));
         $deadline = \microtime(true) + 1.0;
-        while ($sending !== [] && \microtime(true) < $deadline) {
-            foreach ($sending as $key => $fiber) {
-                try {
-                    $fiber->isStarted() ? $fiber->resume() : $fiber->start();
-                    $fiber->isTerminated() and $sending[$key] = null;
-                } catch (\Throwable $e) {
-                    $this->logger->exception($e);
-                    $sending[$key] = null;
-                }
-            }
-            $sending = \array_filter($sending);
-            $sending === [] or \usleep(1_000);
+        while (($this->sending !== [] || $this->delivering()) && \microtime(true) < $deadline) {
+            $this->process($this->senders);
+            \usleep(1_000);
         }
+    }
+
+    private function delivering(): bool
+    {
+        foreach ($this->senders as $sender) {
+            if ($sender instanceof Sender\DeliversLater && $sender->isDelivering()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -430,9 +434,8 @@ final class Application implements Processable, Cancellable, Destroyable
         }
         $data = $sent;
         foreach ($senders as $sender) {
-            $this->fibers[] = new \Fiber(
-                static fn() => $sender->send($data),
-            );
+            $fiber = new \Fiber(static fn() => $sender->send($data));
+            $this->fibers[] = $this->sending[\spl_object_id($fiber)] = $fiber;
         }
     }
 

@@ -8,13 +8,14 @@ Depending on how you [installed](installation.md) Trap, call it as `vendor/bin/t
 Starts the server. It listens on the TCP ports, detects the protocol of each connection and passes what it receives
 to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendor/bin/trap run`.
 
-| Option     | Short | Default                                | Meaning                                                                                      |
-| ---------- | ----- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `--port`   | `-p`  | `1025`, `4318`, `8000`, `9912`, `9913` | A port to listen on. Repeat the option for more ports: `-p9912 -p8000`.                      |
-| `--sender` | `-s`  | `console`                              | Where to send what Trap receives. Repeat the option for more [senders](senders.md).          |
-| `--ui`     |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.        |
-| `--mcp`    |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.      |
-| `--xdebug` |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`. |
+| Option       | Short | Default                                | Meaning                                                                                                                                                            |
+| ------------ | ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--port`     | `-p`  | `1025`, `4318`, `8000`, `9912`, `9913` | A port to listen on. Repeat the option for more ports: `-p9912 -p8000`.                                                                                            |
+| `--sender`   | `-s`  | `console`                              | Where to send what Trap receives. Repeat the option for more [senders](senders.md).                                                                                |
+| `--ui`       |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.                                                                              |
+| `--mcp`      |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.                                                                            |
+| `--xdebug`   |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`.                                                                       |
+| `--lifeline` |       | none                                   | A token: Trap stops once the last connection that presented it closes, or with none within 60 s. [`TrapServer`](mcp-client.md#starting-trap-from-tests) passes it. |
 
 A port Trap can't listen on, as one another process holds, it reports once with the reason, as
 `Can't listen on port 4318: Socket bind failed: Address already in use. Retrying every second.`, and keeps retrying
@@ -51,10 +52,10 @@ vendor/bin/trap --ui --xdebug
 `-s` without a value removes the default `console` sender. `--ui` adds the `ui` sender to the list, `--mcp` the `mcp` one,
 `--xdebug` the `xdebug` one; `XDEBUG_PROXY_ENABLED=true`, as in Buggregator Server, adds it too.
 
-Environment variables and [`trap.xml`](configuration.md#trapxml) configure the same settings and more;
-see [Configuration](configuration.md). An environment variable takes precedence over the option:
-`TRAP_TCP_PORTS` over `--port`, `TRAP_UI_PORT` over the port of `--ui`, `TRAP_MCP_PORT` over the port of `--mcp`,
-`TRAP_XDEBUG_PORT` over the port of `--xdebug`.
+Environment variables and [`trap.xml`](configuration.md#trapxml) configure the same settings and more; see
+[Configuration](configuration.md). An environment variable takes precedence over the option: `TRAP_TCP_PORTS` over
+`--port`, `TRAP_UI_PORT` over the port of `--ui`, `TRAP_MCP_PORT` over the port of `--mcp`, `TRAP_XDEBUG_PORT` over
+the port of `--xdebug`, `TRAP_LIFELINE` over `--lifeline`.
 
 Stop the server with `Ctrl+C`. A second `Ctrl+C` exits at once.
 

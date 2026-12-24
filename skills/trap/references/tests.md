@@ -124,9 +124,9 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
   (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments:
   `env` refuses their `TRAP_*` variables, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and inherited ones are dropped;
-  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`, and `-p`, `-s`
-  grouped (`-vp1025`) and a group starting with `-q` (`-qv`) too: Trap's start line tells it took the port. Trap gets
-  `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and
+  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
+  and `-p`, `-s` grouped (`-vp1025`) and a group starting with `-q` (`-qv`) too: Trap's start line tells it took the
+  port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a
   port of its own only with `--xdebug=<port>` in `options` or `XDEBUG_PROXY_ENABLED=true` in `env`. A taken port, a
   Trap that exits or stays silent past `startTimeout` (per port tried), or another server on the port throws
@@ -147,13 +147,14 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
   Then `$trap = $running ? null : TrapServer::start(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
 - A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: as soon as Trap
-  listens, `start()` opens a connection to it, the lifeline, presenting the random `TRAP_LIFELINE` Trap runs with, and
-  Trap exits with code 0 once it closes (`The process that started Trap is gone: stopping.`); what it got just before
-  still reaches its senders. With no lifeline within 60 s of its start Trap stops too
+  listens, `start()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
+  `--lifeline=<token>` (an option, so a wrapper passes it on), and Trap exits with code 0 once it closes
+  (`The process that started Trap is gone: stopping.`); the senders get up to a second for what it got just before (a
+  remote server unreachable by then misses it). With no lifeline within 60 s of its start Trap stops too
   (`No lifeline came within 60 s: stopping.`), so a suite killed before it opened one leaves no Trap. A child forked
-  or started after `start()` (an application server) inherits a copy, so Trap runs until the last one ends. A Trap
-  that does not take it within `timeout`, as an older one, or one that `command` runs without passing `TRAP_LIFELINE`
-  on, throws `StartFailed`; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
+  or started after `start()` (an application server) inherits a copy, so Trap runs until the last one ends. An older
+  Trap refuses `--lifeline` and exits, and a Trap that does not take it within `timeout` (a `command` that drops
+  `--lifeline`) throws `StartFailed` too; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
   (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a port
   the suite listened on at `start()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with

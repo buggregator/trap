@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Server\Config;
 
 use Buggregator\Trap\Server\Application\Config\Internal\Attribute\Env;
 use Buggregator\Trap\Server\Application\Config\Internal\Attribute\InflectableConfig;
+use Buggregator\Trap\Server\Application\Config\Internal\Attribute\InputOption;
 
 /**
  * The lifeline of the process that started Trap, see {@see \Buggregator\Trap\Server\Lifelines}.
@@ -20,6 +21,7 @@ final class Lifeline
      * The token a connection presents to become a lifeline; empty turns lifelines off.
      */
     #[Env('TRAP_LIFELINE')]
+    #[InputOption('lifeline')]
     public string $token = '';
 
     /**
