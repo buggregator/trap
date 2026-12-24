@@ -210,7 +210,7 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
 | `monolog`   | `level`, `channel`, `trace_id`                                                                                                                |
 | `sentry`    | `level`, `exception` (the types of the chain), `environment`, `release`, `transaction`, `server_name`, `status` (of the response), `trace_id` |
 | `smtp`      | `subject`, `from`, `to`, `cc`, `bcc` (the addresses, or the names without one), `trace_id`                                                    |
-| `http-dump` | `method`, `path`, `host`, `trace_id`                                                                                                          |
+| `http-dump` | `method`, `path` (decoded: `a b`, not `a%20b`), `host`, `trace_id`                                                                            |
 | `ray`       | `payload_type`, `exception`, `label`, `color`                                                                                                 |
 | `profiler`  | `name` (the application or the file), `format`, `trace_id`                                                                                    |
 | `csp`       | `report_type`, `directive`, `blocked`, `disposition`, `page`, `source_file` (of each report of the request)                                   |

@@ -162,7 +162,7 @@ final class PayloadSummary implements EventView, EventFields
 
         return [
             'method' => self::plain($request['method'] ?? null),
-            'path' => '/' . self::plain($request['uri'] ?? null),
+            'path' => self::path($request['uri'] ?? null),
             'host' => self::plain($payload['host'] ?? null),
         ];
     }
@@ -327,7 +327,17 @@ final class PayloadSummary implements EventView, EventFields
             return '';
         }
 
-        return \trim(self::plain($request['method'] ?? null) . ' /' . self::plain($request['uri'] ?? null));
+        return \trim(self::plain($request['method'] ?? null) . ' ' . self::path($request['uri'] ?? null));
+    }
+
+    /**
+     * The decoded path as received: no markup to strip; a byte that is not UTF-8 becomes `?`, a control character a space.
+     */
+    private static function path(mixed $uri): string
+    {
+        $path = \is_string($uri) ? \mb_scrub($uri, 'UTF-8') : '';
+
+        return '/' . (string) \preg_replace('/[\x00-\x1F\x7F]/', ' ', $path);
     }
 
     private static function ray(array $payload): string

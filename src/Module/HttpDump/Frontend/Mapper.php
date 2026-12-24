@@ -47,7 +47,8 @@ final class Mapper implements EventMapper
             ? ['', \max(0, (int) $request->getBody()->getSize())]
             : self::preview($request->getBody());
 
-        $uri = \ltrim($request->getUri()->getPath(), '/');
+        // The UI shows the path as it is and encodes it itself for the cURL command
+        $uri = \rawurldecode(\ltrim($request->getUri()->getPath(), '/'));
         $uuid = Uuid::generate();
         /** @var \ArrayObject<non-empty-string, Asset> $assets */
         $assets = new \ArrayObject();
