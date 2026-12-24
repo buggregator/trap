@@ -823,11 +823,16 @@ final class TrapServer
             if (!\in_array($error, [\SOCKET_EINPROGRESS, \SOCKET_EALREADY, \SOCKET_EWOULDBLOCK], true)) {
                 return false;
             }
-            $left = \max(0.0, $this->lifelineDueBy - \microtime(true));
-            $read = null;
-            $except = null;
-            $write = [$socket];
-            $ready = @\socket_select($read, $write, $except, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+            // A signal of the suite, as SIGCHLD or SIGALRM of a test runner, cuts the wait short
+            do {
+                $left = \max(0.0, $this->lifelineDueBy - \microtime(true));
+                $read = null;
+                $except = null;
+                $write = [$socket];
+                $ready = @\socket_select($read, $write, $except, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+                $interrupted = $ready === false && \socket_last_error() === \SOCKET_EINTR;
+                \socket_clear_error();
+            } while ($interrupted);
             if ($ready !== 1 || \socket_get_option($socket, \SOL_SOCKET, \SO_ERROR) !== 0) {
                 return false;
             }

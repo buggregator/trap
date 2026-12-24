@@ -305,6 +305,27 @@ final class TrapServerTest
         }
     }
 
+    /**
+     * Each host takes the socket the processes started later don't inherit: an IPv6 one, and a name resolved as Trap
+     * binds it.
+     */
+    #[DataSet(['::'], 'IPv6')]
+    #[DataSet(['hostname'], 'name of this machine')]
+    public function theLifelineStaysUninheritedForAnyHost(string $host): void
+    {
+        \PHP_OS_FAMILY === 'Linux' && \defined('SOCK_CLOEXEC')
+            or throw new SkipTest('Needs Linux and the SOCK_CLOEXEC of PHP 8.4.');
+        if ($host === 'hostname') {
+            $host = (string) \gethostname();
+            $address = \gethostbyname($host);
+            self::bindable($address) or throw new SkipTest("`{$host}` resolves to no address of this machine.");
+        }
+
+        $this->trap = $trap = TrapServer::start(host: $host);
+
+        Assert::notNull((new \ReflectionProperty(TrapServer::class, 'lifelineSocket'))->getValue($trap));
+    }
+
     public function trapOutlivesTheSuiteWithoutTheLifeline(): void
     {
         [$holder, $port, $pid] = self::startHolder(stopWithParent: false);
@@ -460,6 +481,19 @@ final class TrapServerTest
         \is_resource($holder) and \proc_close($holder);
         if ($pid !== null && self::isAlive($pid)) {
             \PHP_OS_FAMILY === 'Windows' ? \exec("taskkill /F /T /PID {$pid} 2>NUL") : \exec("kill -9 {$pid}");
+        }
+    }
+
+    private static function bindable(string $address): bool
+    {
+        if (\filter_var($address, \FILTER_VALIDATE_IP, \FILTER_FLAG_IPV4) === false) {
+            return false;
+        }
+        $socket = \socket_create(\AF_INET, \SOCK_STREAM, \SOL_TCP) ?: throw new \RuntimeException('No socket.');
+        try {
+            return @\socket_bind($socket, $address, 0);
+        } finally {
+            \socket_close($socket);
         }
     }
 
