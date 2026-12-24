@@ -341,6 +341,24 @@ final class TrapServerTest
         Assert::false(TrapProcess::isListening($port));
     }
 
+    /**
+     * Trap closes a lifeline of another token unanswered: the start tells that from a Trap that stays silent.
+     */
+    public function aTrapThatRefusesTheLifelineFailsTheStart(): void
+    {
+        $port = TrapProcess::freePort();
+        $command = [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-other-lifeline.php'];
+
+        try {
+            TrapServer::start(port: $port, command: $command);
+            Assert::fail('Trap started with a lifeline it refused.');
+        } catch (StartFailed $e) {
+            Assert::string($e->getMessage())->contains('Trap closed the lifeline without taking it.');
+        }
+
+        Assert::false(TrapProcess::isListening($port));
+    }
+
     public function aPortAnotherTrapListensOnIsRefused(): never
     {
         $this->trap = $other = TrapServer::start();

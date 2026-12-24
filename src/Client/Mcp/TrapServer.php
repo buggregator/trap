@@ -63,11 +63,15 @@ final class TrapServer
 
     /**
      * The connection Trap stops on once it closes, as the OS closes it when this process dies in any way; a child
-     * forked or started after it inherits a copy, and Trap runs while one is open.
+     * forked after it holds a copy, as does one started after it on Windows, macOS, or before PHP 8.4, and Trap runs
+     * while one is open.
      *
      * @var resource|null
      */
     private $lifeline = null;
+
+    /** The socket under {@see $lifeline} when it is opened with `SOCK_CLOEXEC`: the stream shares its descriptor */
+    private ?\Socket $lifelineSocket = null;
 
     /** Seconds of {@see \microtime()} Trap is to answer the lifeline by */
     private float $lifelineDueBy = 0.0;
@@ -753,10 +757,46 @@ final class TrapServer
     {
         $this->lifelineDueBy = \microtime(true) + $timeout;
         $host = \str_contains($this->host, ':') ? "[{$this->host}]" : $this->host;
-        $stream = @\stream_socket_client("tcp://{$host}:{$this->port}", $errorCode, $error, $timeout);
+        $error = '';
+        $stream = $this->connectUninherited()
+            ?? @\stream_socket_client("tcp://{$host}:{$this->port}", $errorCode, $error, $timeout);
         \is_resource($stream) or $this->fail("Unable to open the lifeline to Trap at {$host}:{$this->port}: {$error}.");
         $this->lifeline = $stream;
         @\fwrite($stream, self::LIFELINE_MARKER . $token . "\n");
+    }
+
+    /**
+     * Connects to Trap with a socket the processes started later don't inherit, as an application server that would
+     * hold the lifeline open past this process: `SOCK_CLOEXEC` of PHP 8.4 on Linux and BSD.
+     *
+     * @return resource|null Null where the flag is missing or the connect fails: a plain stream is opened then.
+     */
+    private function connectUninherited()
+    {
+        if (\PHP_OS_FAMILY === 'Windows' || !\defined('SOCK_CLOEXEC')) {
+            return null;
+        }
+
+        $ipv6 = \str_contains($this->host, ':');
+        /** @var int $cloexec */
+        $cloexec = \constant('SOCK_CLOEXEC');
+        $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM | $cloexec, \SOL_TCP);
+        if ($socket === false) {
+            return null;
+        }
+        // Trap listens on the port already: a local connect is done at once
+        if (!@\socket_connect($socket, $this->host, $this->port)) {
+            \socket_close($socket);
+            return null;
+        }
+        $stream = \socket_export_stream($socket);
+        if ($stream === false) {
+            \socket_close($socket);
+            return null;
+        }
+        $this->lifelineSocket = $socket;
+
+        return $stream;
     }
 
     /**
@@ -836,6 +876,7 @@ final class TrapServer
         $lifeline = $this->lifeline;
         $this->lifeline = null;
         \is_resource($lifeline) and \fclose($lifeline);
+        $this->lifelineSocket = null;
 
         $this->output = $this->readOutput($this->outputFile);
         $this->removeOutput and $this->remove($this->outputFile);

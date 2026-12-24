@@ -384,8 +384,8 @@ final class Application implements Processable, Cancellable, Destroyable
 
     /**
      * Lets what came just before the end reach the senders: the connections closed with the lifeline take a few
-     * passes of the loop to become frames. Then the loop runs on while a sender still sends or delivers, a second at
-     * most: a remote server unreachable in that time misses the frames.
+     * passes of the loop to become frames. Then the loop runs on while a sender still sends or delivers, about a
+     * second: a sender may block it longer, as the remote one connecting to a host that does not answer.
      */
     private function flush(): void
     {

@@ -152,14 +152,16 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   token in `--lifeline`; as soon as it listens, `start()` opens a connection to it, the lifeline, presents the token
   and keeps the connection open. Trap exits with code 0 once it closes, printing
   `The process that started Trap is gone: stopping.`; the OS closes the connection however the suite dies. The senders
-  get up to a second for what Trap got just before: a remote server unreachable in that time misses it. A Trap that
-  gets no lifeline within 60 seconds of its start stops too, printing `No lifeline came within 60 s: stopping.`, so a
-  suite killed before it opened the lifeline leaves no Trap behind either. A child process the suite forked, or
-  started after `start()`, as an application server, inherits a copy of the connection, so Trap runs until the last of
-  them ends. An older Trap refuses `--lifeline` and exits, which fails the start with its output; so does a Trap that
-  does not take the lifeline within `$timeout`, as one a `$command` runs without passing `--lifeline` on. With
-  `stopWithParent: false` a suite killed outright leaves its Trap running on the port: find it with `lsof -i :<port>`,
-  or `netstat -ano | findstr :<port>` on Windows, and end it.
+  get about a second for what Trap got just before: a remote server that does not answer can delay the exit, and one
+  unreachable misses the last frames. A Trap that gets no lifeline within 60 seconds of its start stops too, printing
+  `No lifeline came within 60 s: stopping.`, so a suite killed before it opened the lifeline leaves no Trap behind
+  either. A child process the suite forked holds a copy of the connection, so Trap runs until the last of them ends;
+  so does a process the suite starts after `start()`, as an application server, on Windows and macOS, and on Linux
+  before PHP 8.4, where the lifeline socket can't be kept from it with `SOCK_CLOEXEC`. An older Trap refuses
+  `--lifeline` and exits, which fails the start with its output; so does a Trap that does not take the lifeline within
+  `$timeout`, as one a `$command` runs without passing `--lifeline` on. With `stopWithParent: false` a suite killed
+  outright leaves its Trap running on the port: find it with `lsof -i :<port>`, or `netstat -ano | findstr :<port>` on
+  Windows, and end it.
 - Trap inherits what the suite had open when it started, sockets included: a port the suite listened on then
   stays held until Trap stops.
 

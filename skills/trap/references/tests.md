@@ -149,14 +149,15 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
 - A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: as soon as Trap
   listens, `start()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
   `--lifeline=<token>` (an option, so a wrapper passes it on), and Trap exits with code 0 once it closes
-  (`The process that started Trap is gone: stopping.`); the senders get up to a second for what it got just before (a
-  remote server unreachable by then misses it). With no lifeline within 60 s of its start Trap stops too
-  (`No lifeline came within 60 s: stopping.`), so a suite killed before it opened one leaves no Trap. A child forked
-  or started after `start()` (an application server) inherits a copy, so Trap runs until the last one ends. An older
-  Trap refuses `--lifeline` and exits, and a Trap that does not take it within `timeout` (a `command` that drops
-  `--lifeline`) throws `StartFailed` too; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
-  (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a port
-  the suite listened on at `start()` stays held while Trap runs.
+  (`The process that started Trap is gone: stopping.`); the senders get about a second for what it got just before (a
+  remote server that does not answer can delay the exit; one unreachable misses the last frames). With no lifeline
+  within 60 s of its start Trap stops too (`No lifeline came within 60 s: stopping.`), so a suite killed before it
+  opened one leaves no Trap. A forked child holds a copy, so Trap runs until the last one ends; so does a process
+  started after `start()` (an application server) on Windows, macOS and Linux before PHP 8.4, where `SOCK_CLOEXEC`
+  can't keep the lifeline from it. An older Trap refuses `--lifeline` and exits, and a Trap that does not take it
+  within `timeout` (a `command` that drops `--lifeline`) throws `StartFailed` too; with `stopWithParent: false` a
+  killed suite leaves Trap on its port: find it (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap
+  inherits the suite's open sockets, so a port the suite listened on at `start()` stays held while Trap runs.
 - Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
   `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
   or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages

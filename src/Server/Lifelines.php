@@ -10,7 +10,8 @@ use Buggregator\Trap\Server\Config\Lifeline;
  * Connections that keep Trap alive: the process that started Trap holds one open, and the OS closes it however that
  * process dies. Trap stops once the last of them closes, or when none comes within {@see Lifeline::$wait}.
  *
- * A child that process forks or starts inherits a copy of the socket: the connection closes only with the last copy.
+ * A child that process forks holds a copy of the socket, as may one it starts: the connection closes only with the
+ * last copy.
  *
  * @internal
  * @psalm-internal Buggregator\Trap
