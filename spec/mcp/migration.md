@@ -140,3 +140,15 @@ durations may have a fraction now, as in [Every tool](#every-tool).
 | An empty string in a filter argument: no condition                                       | The call fails; leave the argument out                           |
 | `limit` 0 or below: the default; above 200: 200                                          | `0`: only the cursor; below 0 or above 200: the call fails       |
 | Added                                                                                    | `since`, `order`, `regex`, lists in `source`, `level`, `project` |
+
+## Server 2.23
+
+### `events_facets`
+
+| Server 2.23                                                                                                              | Under the contract                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| A bare object: facet key → list of `{value, count}`, 20 at most                                                          | `{"total", "facets": {name: {"values", "distinct"}}, "complete"}`; `limit` sets the values of each facet, 20 by default       |
+| Facets `host`, `env`, `user`, `channel`, `level`, `release`, `tag:<name>`                                                | `type`, `project` and the [event fields](tools/event_filter.md#fields); a server MAY count more fields                        |
+| Values as strings                                                                                                        | As the field holds them: a string, a number                                                                                   |
+| Filters `type`, `project`, `host`, `env`, `user`, `channel`, `level`, `release`, `tag`, `trace`, `exclude_host`, `query` | [The event filter](tools/event_filter.md), as of `events_list`; the others kept as arguments of its own, as for `events_list` |
+| Added                                                                                                                    | `fields`, `limit`, `from`, `to`, `where`, `search`, `regex`                                                                   |

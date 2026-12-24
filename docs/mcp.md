@@ -28,14 +28,15 @@ in one stream, Sentry [user feedback](#user-feedback),
 `--mcp` alone too. An event deleted in the UI is gone for the agent. An event
 the agent deletes is gone from the UI on its next load; a page already open keeps showing it.
 
-| Tool           | Arguments                                                                          | Result                                                                                                                             |
-| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `events_list`  | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more` |
-| `events_wait`  | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                   |
-| `event_get`    | `uuid`, `format`, `max_length`                                                     | The event as plain text; with `format: payload` as an object with the web UI payload and its [assets](#assets)                     |
-| `event_delete` | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                  |
-| `events_clear` | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                     |
-| `event_pin`    | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                  |
+| Tool            | Arguments                                                                          | Result                                                                                                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events_list`   | `since` (cursor), [filters](#filters), `order`, `include`, `max_length`, `limit`   | `events`: `uuid`, `type`, `project`, `timestamp`, `is_pinned`, `summary`, `fields`, `text` each; `cursor` to pass next; `has_more`                                                                |
+| `events_wait`   | `since` (cursor), [filters](#filters), `count`, `timeout`, `include`, `max_length` | As `events_list`, and `timed_out`; see [Waiting for events](#waiting-for-events)                                                                                                                  |
+| `events_facets` | [filters](#filters), `fields`, `limit`                                             | `total` of the matching events; `facets`: by `type`, `project` and each field, the most frequent `values` with their `count`, and `distinct`; `complete`; see [Counting values](#counting-values) |
+| `event_get`     | `uuid`, `format`, `max_length`                                                     | The event as plain text; with `format: payload` as an object with the web UI payload and its [assets](#assets)                                                                                    |
+| `event_delete`  | `uuid`, or `uuids` (200 at most)                                                   | `deleted`: the number of deleted events; `not_found`: the UUIDs of no stored event, when some are                                                                                                 |
+| `events_clear`  | `since` (cursor), [filters](#filters), `include_pinned`                            | `removed`: the number of deleted events; `kept_pinned`; `incomplete`, `cursor` when [out of time](#time-limit)                                                                                    |
+| `event_pin`     | `uuid`, `pinned` (`true` by default)                                               | `uuid`: the UUID the event is stored under; `is_pinned`: whether it is pinned now                                                                                                                 |
 
 These names follow the [MCP contract](../spec/mcp/README.md) Trap shares with Buggregator Server; the old ones still
 work for now, see [Renamed tools](#renamed-tools).
@@ -146,7 +147,8 @@ dumped request, the raw [binary data](#binary-data). `event_get` with `format: p
 
 ### Filters
 
-`events_list`, `events_wait` and `events_clear` take the same filter. An event must match all the arguments given.
+`events_list`, `events_wait`, `events_clear` and `events_facets` take the same filter. An event must match all the
+arguments given.
 
 | Argument  | Matches                                                                                                                                       |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -200,6 +202,7 @@ seconds. Trap catches events and answers other requests meanwhile, and a call st
   again with the same filter and that cursor as `since` to delete the rest.
 - An event deleted or changed while the call runs is left out: the changed one comes with the next call that
   passes the cursor, and `events_clear` deletes only the events that have not changed since they matched.
+  `events_facets` has no cursor: it counts a changed event as it is now.
 - A call goes on until it is done or out of time even when the client disconnects or cancels it;
   only [a wait](#waiting-for-events) stops then, in the middle of a check too.
 - Rendering the summaries counts too: a plain `events_list` over many very large events not rendered
@@ -295,6 +298,29 @@ The agent runs the tests and waits for the error they log:
    ```
 
 4. To catch what the tests send next, the agent waits again with `{"since": "e.5f3a9c1e:14", ...}`.
+
+### Counting values
+
+`events_facets` counts the values of the events that match a [filter](#filters): of `type`, `project` and each
+field, the most frequent first. It shows what there is before listing: which levels, channels, exception types or
+mail recipients occur, and how often. `fields` names the facets to count, all of them without it; `limit` is the
+most values of each, 20 by default and 100 at most, and `distinct` tells how many there are.
+
+```json
+{
+    "total": 3,
+    "facets": {
+        "type": {"values": [{"value": "monolog", "count": 3}], "distinct": 1},
+        "level": {"values": [{"value": "ERROR", "count": 2}, {"value": "INFO", "count": 1}], "distinct": 2}
+    },
+    "complete": true
+}
+```
+
+A value of a field is counted as `where` matches it, in any case, so `events_list` with
+`{"where": {"level": "ERROR"}}` lists the 2 events counted; a value with `*` is a pattern in `where` and may match
+more. `type` and `project` are counted as written and go to the arguments of those names. A call stops counting at
+the [time limit](#time-limit) of `events_list`, with `complete: false` and the counts of the events checked so far.
 
 ### Sentry events
 

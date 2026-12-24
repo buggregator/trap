@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Mcp\Http\TokenGuard;
 use Buggregator\Trap\Module\Mcp\Sender\McpSender;
 use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
 use Buggregator\Trap\Module\Mcp\Tool\DeleteEvent;
+use Buggregator\Trap\Module\Mcp\Tool\EventFacets;
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
 use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
 use Buggregator\Trap\Module\Mcp\Tool\PinEvent;
@@ -35,6 +36,7 @@ final class Module implements ProvidesSenders, ProvidesMcpTools, ProvidesHttpMid
         return [
             ListEvents::class,
             WaitForEvents::class,
+            EventFacets::class,
             GetEvent::class,
             DeleteEvent::class,
             ClearEvents::class,

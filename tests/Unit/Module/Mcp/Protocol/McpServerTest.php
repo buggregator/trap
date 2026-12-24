@@ -282,6 +282,7 @@ final class McpServerTest
 
     #[DataSet(['events_list', ['tpye' => 'monolog']], 'events_list')]
     #[DataSet(['events_wait', ['timeout' => 0, 'cout' => 1]], 'events_wait')]
+    #[DataSet(['events_facets', ['feilds' => ['level']]], 'events_facets')]
     #[DataSet(['event_get', ['uuid' => 'abc', 'max_lenght' => 100]], 'event_get')]
     #[DataSet(['event_delete', ['uuidz' => ['abc']]], 'event_delete')]
     #[DataSet(['events_clear', ['sinse' => 'abc:1']], 'events_clear')]

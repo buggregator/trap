@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool\ClearEvents;
+use Buggregator\Trap\Module\Mcp\Tool\EventFacets;
 use Buggregator\Trap\Module\Mcp\Tool\ListEvents;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
 use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Mcp\View\TextCache;
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ScriptedView;
@@ -21,6 +23,7 @@ use Testo\Test;
 #[Covers(Scan::class)]
 #[Covers(ListEvents::class)]
 #[Covers(ClearEvents::class)]
+#[Covers(EventFacets::class)]
 final class ScanTest
 {
     /** Microseconds to render each text: longer than the slice of the scan. */
@@ -39,6 +42,42 @@ final class ScanTest
         Assert::true($suspended);
         Assert::int($suspensions)->greaterThanOrEqual(3);
         Assert::same(self::ids($fiber->getReturn()), self::uuids($records));
+    }
+
+    public function testLatestGivesARecordChangedSinceTheSnapshotAsItIsNow(): void
+    {
+        $trap = new Trap();
+        $first = $trap->add(Trap::dump('a'));
+        $trap->add(Trap::dump('b'));
+        $snapshot = $trap->store->changedSince(0);
+        $trap->store->add($first->event);
+        $scan = new Scan();
+        $seqs = static fn(\Generator $walk): array => \array_map(
+            static fn(Record $record): int => $record->seq,
+            \iterator_to_array($walk, false),
+        );
+
+        Assert::same($seqs($scan->walk($trap->store, $snapshot)), [2]);
+        Assert::same($seqs($scan->walk($trap->store, $snapshot, latest: true)), [3, 2]);
+    }
+
+    public function testLatestLeavesOutAUuidThatBecameAnAliasOfAnotherEvent(): void
+    {
+        $trap = new Trap();
+        $kept = $trap->store->add(new Event('aaaa', 'ray', ['n' => 1], 1.0, replaceKey: 'k1'));
+        $trap->store->add(new Event('bbbb', 'ray', ['n' => 2], 2.0));
+        $snapshot = $trap->store->changedSince(0);
+        $trap->store->delete('bbbb');
+        // Updates `aaaa` in place: `bbbb` resolves to it from now on
+        $trap->store->add(new Event('bbbb', 'ray', ['n' => 3], 3.0, replaceKey: 'k1'));
+
+        $uuids = \array_map(
+            static fn(Record $record): string => $record->event->uuid,
+            \iterator_to_array((new Scan())->walk($trap->store, $snapshot, latest: true), false),
+        );
+
+        Assert::same($trap->store->record('bbbb')?->event->uuid, $kept->event->uuid);
+        Assert::same($uuids, ['aaaa']);
     }
 
     public function testSearchOutsideFiberRunsThrough(): void
@@ -66,6 +105,21 @@ final class ScanTest
         Assert::same(self::ids($result), [$first->event->uuid]);
         Assert::false($result['has_more']);
         Assert::same(self::ids($tool->call(['since' => $result['cursor']])), [$second->event->uuid]);
+    }
+
+    public function testFacetsCountAnEventChangedDuringTheScanAsItIsNow(): void
+    {
+        [$trap, [, $second, $third]] = self::slowTrap(3);
+        $tool = $trap->get(EventFacets::class);
+        $fiber = new \Fiber(static fn(): array => $tool->call(['search' => 'needle']));
+
+        $fiber->start();
+        $trap->store->delete($third->event->uuid);
+        $trap->store->add($second->event);
+        self::finish($fiber);
+
+        // No cursor brings the changed one later: it counts now; the deleted one does not
+        Assert::same($fiber->getReturn()['total'], 2);
     }
 
     public function testConcurrentSearchesShareTheStore(): void
