@@ -18,6 +18,9 @@ final class Metric
      * @param string $type `counter`, `gauge` or `distribution`.
      * @param float|null $time Unix seconds of the value.
      * @param array<array-key, mixed> $attributes As sent: Sentry ones are typed, `{"type": ..., "value": ...}`.
+     * @param float|null $start Unix seconds the running total of an OTLP counter or histogram counts from.
+     * @param list<array{time: float, value: float, trace_id: non-empty-string, span_id: non-empty-string}> $exemplars
+     *        Single measurements of an OTLP point with their trace.
      */
     public function __construct(
         public readonly string $id,
@@ -32,5 +35,7 @@ final class Metric
         public readonly ?string $spanId = null,
         public readonly ?string $service = null,
         public readonly array $attributes = [],
+        public readonly ?float $start = null,
+        public readonly array $exemplars = [],
     ) {}
 }

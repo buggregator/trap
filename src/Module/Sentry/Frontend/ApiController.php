@@ -8,6 +8,9 @@ use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\Metrics\Charts;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\Metrics\Query as ChartQuery;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\Metrics\Request as MetricsRequest;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Sequence;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ServiceMap;
@@ -30,6 +33,7 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Trace;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * The `/api/sentry/*` and `/api/traces*` endpoints of the Sentry pages of the UI, as buggregator/server answers them.
@@ -502,9 +506,10 @@ final class ApiController
     /**
      * @param string|null $search A part of the name, case-insensitive.
      * @param string|null $type `counter`, `gauge` or `distribution`.
+     * @param string|null $source `sentry` or `otel`.
      */
     #[StaticRoute(Method::Get, 'api/sentry/metrics')]
-    #[AssertSuccess(Method::Get, 'api/sentry/metrics?type=counter&search=http')]
+    #[AssertSuccess(Method::Get, 'api/sentry/metrics?type=counter&search=http&source=otel&unit=ms&service=shop')]
     public function metrics(
         #[QueryParam] ?string $project = null,
         #[QueryParam] ?string $window = null,
@@ -514,15 +519,25 @@ final class ApiController
         #[QueryParam] ?string $search = null,
         #[QueryParam] ?string $type = null,
         #[QueryParam('trace_id')] ?string $traceId = null,
+        #[QueryParam] ?string $unit = null,
+        #[QueryParam] ?string $source = null,
+        #[QueryParam] ?string $service = null,
         #[QueryParam] int $page = 1,
         #[QueryParam] int $limit = 100,
-    ): array {
+    ): array|Error {
+        if ($source !== null && !\in_array($source, ['', Source::Sentry->value, Source::Otel->value], true)) {
+            return new Error('source must be sentry or otel', 400);
+        }
+
         $metrics = \array_filter(
             $this->scopedMetrics(Scope::fromQuery($project, $window, $from, $to)),
             static fn(Metric $metric): bool => ($name === null || $name === '' || $metric->name === $name)
                 && ($type === null || $type === '' || $metric->type === $type)
                 && ($traceId === null || $traceId === '' || \strcasecmp((string) $metric->traceId, $traceId) === 0)
-                && ($search === null || $search === '' || \stripos($metric->name, $search) !== false),
+                && ($search === null || $search === '' || \stripos($metric->name, $search) !== false)
+                && ($unit === null || $unit === '' || $metric->unit === $unit)
+                && ($source === null || $source === '' || $metric->source->value === $source)
+                && ($service === null || $service === '' || $metric->service === $service),
         );
         $metrics = self::newestFirst($metrics);
 
@@ -542,6 +557,97 @@ final class ApiController
         ], $result['data']);
 
         return $result;
+    }
+
+    /**
+     * The metrics of the period, the last 60 minutes by default: one entry per name, type, unit and source,
+     * with what a chart of it can be split by. Filters: `name` (may repeat), `search`, `type`, `unit`, `source`,
+     * `service`, `project`, `from`/`to` or `window`.
+     */
+    #[StaticRoute(Method::Get, 'api/sentry/metrics/names')]
+    #[AssertSuccess(Method::Get, 'api/sentry/metrics/names?window=all&source=otel')]
+    public function metricNames(?ServerRequestInterface $__request = null): array|Error
+    {
+        try {
+            $request = MetricsRequest::fromQueryString((string) $__request?->getUri()->getQuery());
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        [$from, $to] = $request->period(\microtime(true));
+        $upper = $to === null ? null : \floor($to) + 1.0;
+
+        return ['data' => Charts::names(\array_filter(
+            $this->telemetry->metrics(),
+            static fn(Metric $metric): bool => $metric->time !== null
+                && ($from === null || $metric->time >= \floor($from))
+                && ($upper === null || $metric->time < $upper)
+                && $request->matches($metric),
+        ))];
+    }
+
+    /**
+     * The chart lines of the named metrics, a metric without points left out. Takes the filters of
+     * {@see self::metricNames()}, `attr.<key>=<value>`, `by` (an attribute or `service`), `step` (seconds),
+     * `limit` (lines per metric, 1 to 50, 8 by default) and `buckets`.
+     */
+    #[StaticRoute(Method::Get, 'api/sentry/metrics/series')]
+    #[AssertSuccess(Method::Get, 'api/sentry/metrics/series?name=http.requests&window=all&by=service&limit=3')]
+    public function metricSeries(?ServerRequestInterface $__request = null): array|Error
+    {
+        try {
+            $request = MetricsRequest::fromQueryString((string) $__request?->getUri()->getQuery());
+            $attributes = $request->attributes();
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+        if ($request->names === []) {
+            return new Error('name is required', 400);
+        }
+
+        $step = $request->get('step');
+        if ($step !== '' && (\preg_match('/^\d{1,9}$/', $step) !== 1 || (int) $step < 1 || (int) $step > 31_622_400)) {
+            return new Error('step: seconds, a positive integer up to 31622400 (366 days)', 400);
+        }
+        $limit = $request->get('limit');
+        if ($limit !== '' && (\preg_match('/^\d{1,2}$/', $limit) !== 1 || (int) $limit < 1 || (int) $limit > 50)) {
+            return new Error('limit: 1 to 50', 400);
+        }
+        $buckets = match ($request->get('buckets')) {
+            '', '0', 'f', 'F', 'false', 'FALSE', 'False' => false,
+            '1', 't', 'T', 'true', 'TRUE', 'True' => true,
+            default => null,
+        };
+        if ($buckets === null) {
+            return new Error('buckets must be true or false', 400);
+        }
+
+        $metrics = \array_values(\array_filter(
+            $this->telemetry->metrics(),
+            static fn(Metric $metric): bool => $metric->time !== null && $request->matches($metric),
+        ));
+
+        $now = \microtime(true);
+        [$from, $to] = $request->period($now);
+        if ($from === null || $to === null) {
+            [$from, $to] = self::chartBounds($from, $to, $metrics, $now);
+        } elseif ($from >= $to) {
+            $to = $from + 60.0;
+        }
+
+        /** @var int<1, 50> $lines */
+        $lines = $limit === '' ? 8 : (int) $limit;
+        $query = new ChartQuery(
+            from: $from,
+            to: $to,
+            step: $step === '' ? null : \max(1, (int) $step),
+            by: $request->get('by'),
+            limit: $lines,
+            attributes: $attributes,
+            buckets: $buckets,
+        );
+
+        return ['metrics' => Charts::series($metrics, $query)];
     }
 
     /**
@@ -677,6 +783,31 @@ final class ApiController
         }
 
         return \array_values($sources);
+    }
+
+    /**
+     * The open ends of a chart's period from its points: the earliest, and the latest or now, whichever is later.
+     * A container's clock may run ahead a little; a point from the far future does not stretch the chart.
+     *
+     * @param list<Metric> $metrics
+     * @return array{float, float}
+     */
+    private static function chartBounds(?float $from, ?float $to, array $metrics, float $now): array
+    {
+        $times = \array_map(static fn(Metric $metric): float => (float) $metric->time, $metrics);
+        $lowest = $times === [] ? null : \min($times);
+        $highest = $times === [] ? null : \max($times);
+        if ($to === null) {
+            $to = $now;
+            $highest !== null && $highest < $now + 300.0 and $to = \max($to, $highest);
+        }
+        if ($from === null) {
+            $from = $lowest !== null && $lowest < $to ? $lowest : $to - 3600.0;
+        }
+        // A reversed or empty period is one minute from its start
+        $from < $to or $to = $from + 60.0;
+
+        return [$from, $to];
     }
 
     /**

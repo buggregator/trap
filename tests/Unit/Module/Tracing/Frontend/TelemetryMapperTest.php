@@ -149,6 +149,49 @@ final class TelemetryMapperTest
         );
         Assert::same($store->metrics()[0]->time, 1.0);
         Assert::null($store->metrics()[1]->time);
-        Assert::same($store->metrics()[3]->attributes, ['otel.count' => 2, 'otel.sum' => 30.0]);
+        Assert::same($store->metrics()[3]->attributes, ['otel.temporality' => 'cumulative', 'otel.count' => 2, 'otel.sum' => 30.0]);
+    }
+
+    public function testMetricKeepsTemporalityBucketsAndTheStartOfItsTotal(): void
+    {
+        $store = new TelemetryStore();
+        $frame = (new JsonMetricsDecoder())->decode(<<<'JSON'
+            {"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+            {"name":"total","sum":{"isMonotonic":true,"aggregationTemporality":2,
+             "dataPoints":[{"asInt":"3","startTimeUnixNano":"1500000000","timeUnixNano":"9000000000","exemplars":[
+              {"asInt":"1","traceId":"5b8efff798038103d269b633813fc60c","spanId":"4444444444444444"}]}]}},
+            {"name":"pool","sum":{"aggregationTemporality":2,"dataPoints":[{"asInt":"2","startTimeUnixNano":"1500000000"}]}},
+            {"name":"latency","histogram":{"aggregationTemporality":1,"dataPoints":[
+             {"count":"3","sum":45,"startTimeUnixNano":"1500000000","explicitBounds":[10,20],"bucketCounts":["1","2","0"]}]}},
+            {"name":"size","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[
+             {"count":"1","scale":0,"negative":{"offset":-1,"bucketCounts":["1"]}}]}},
+            {"name":"duration","summary":{"dataPoints":[{"count":"2","sum":30,"quantileValues":[{"quantile":0.5,"value":12}]}]}}
+            ]}]}]}
+            JSON, new \DateTimeImmutable());
+
+        (new TelemetryMapper($store))->map($frame);
+
+        [$total, $pool, $latency, $size, $duration] = $store->metrics();
+        Assert::same([$total->attributes, $total->start], [['otel.temporality' => 'cumulative'], 1.5]);
+        Assert::same($total->exemplars, [
+            ['time' => 9.0, 'value' => 1.0, 'trace_id' => '5b8efff798038103d269b633813fc60c', 'span_id' => '4444444444444444'],
+        ], 'An exemplar without a time is of its point.');
+        Assert::null($pool->start, 'A level has no running total.');
+        Assert::null($latency->start, 'Changes have no running total.');
+        Assert::same($latency->attributes, [
+            'otel.temporality' => 'delta',
+            'otel.count' => 3,
+            'otel.sum' => 45.0,
+            'otel.bucket_bounds' => [10.0, 20.0],
+            'otel.bucket_counts' => [1.0, 2.0, 0.0],
+        ]);
+        Assert::same($size->attributes, [
+            'otel.temporality' => 'delta',
+            'otel.count' => 1,
+            'otel.scale' => 0,
+            'otel.zero_count' => 0.0,
+            'otel.negative' => ['offset' => -1, 'bucket_counts' => [1.0]],
+        ]);
+        Assert::same($duration->attributes['otel.quantiles'] ?? null, ['0.5' => 12.0]);
     }
 }

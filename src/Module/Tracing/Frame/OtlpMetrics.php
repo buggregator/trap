@@ -12,14 +12,24 @@ use Buggregator\Trap\Support\Json;
  * One OTLP metrics export request, `ExportMetricsServiceRequest`, with each data point reduced to one value.
  *
  * A gauge and a sum keep their value. A histogram, an exponential histogram and a summary keep
- * `count`, `sum`, `min` and `max`, and their value is the mean.
+ * `count`, `sum`, `min` and `max`, and their value is the mean; a histogram also its buckets, a summary its
+ * quantiles. A sum and the histograms keep their aggregation temporality, and their points the start of
+ * the running total. A point keeps up to 20 exemplars with a trace and a span.
  *
- * Serialized as a single JSON line: `{"type": "otlp.metrics", "resourceMetrics": [...]}`.
+ * Serialized as a single JSON line: `{"type": "otlp.metrics", "resourceMetrics": [...]}`. The keys marked
+ * optional are absent in the lines of older versions.
  *
  * @internal
  * @psalm-internal Buggregator
  *
  * @psalm-import-type AttributeMap from Attributes
+ * @psalm-type ExponentialBuckets = array{offset: int, counts: list<float>}
+ * @psalm-type ExemplarData = array{
+ *     timeUnixNano: int<0, max>,
+ *     value: float,
+ *     traceId: non-empty-string,
+ *     spanId: non-empty-string
+ * }
  * @psalm-type DataPointData = array{
  *     timeUnixNano: int<0, max>,
  *     attributes: AttributeMap,
@@ -29,7 +39,16 @@ use Buggregator\Trap\Support\Json;
  *     min: float|null,
  *     max: float|null,
  *     traceId: non-empty-string|null,
- *     spanId: non-empty-string|null
+ *     spanId: non-empty-string|null,
+ *     startTimeUnixNano?: int<0, max>,
+ *     bounds?: list<float>,
+ *     bucketCounts?: list<float>,
+ *     scale?: int,
+ *     zeroCount?: float,
+ *     positive?: ExponentialBuckets,
+ *     negative?: ExponentialBuckets,
+ *     quantiles?: array<string, float>,
+ *     exemplars?: list<ExemplarData>
  * }
  * @psalm-type MetricData = array{
  *     name: string,
@@ -37,6 +56,7 @@ use Buggregator\Trap\Support\Json;
  *     unit: string,
  *     type: 'gauge'|'sum'|'histogram'|'exponentialHistogram'|'summary',
  *     monotonic: bool,
+ *     temporality?: ''|'delta'|'cumulative',
  *     dataPoints: list<DataPointData>
  * }
  * @psalm-type ResourceMetricsData = array{

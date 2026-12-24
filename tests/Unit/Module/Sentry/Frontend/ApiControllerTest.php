@@ -30,6 +30,7 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Nyholm\Psr7\ServerRequest;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -580,6 +581,190 @@ final class ApiControllerTest
         Assert::same($this->api->metrics()['data'][0]['value'], 3.0);
     }
 
+    public function testFiltersMetricsBySourceUnitAndService(): void
+    {
+        $this->fill();
+        $this->telemetry->add(self::otelMetrics('shop', new Metric('m3', 'shop', 'http.requests', 'counter', 4, $this->now - 4, Source::Otel, 'ms', service: 'api')));
+
+        Assert::same(\array_column($this->api->metrics(source: 'otel')['data'], 'id'), ['m3']);
+        Assert::same(\array_column($this->api->metrics(unit: 'ms')['data'], 'id'), ['m3']);
+        Assert::same(\array_column($this->api->metrics(service: 'api')['data'], 'id'), ['m3']);
+        $refused = $this->api->metrics(source: 'statsd');
+        Assert::instanceOf($refused, Error::class);
+        Assert::same($refused->httpCode(), 400);
+    }
+
+    public function testMetricNamesOfThePeriod(): void
+    {
+        $this->fill();
+
+        $lastHour = $this->api->metricNames(self::request('names', ''));
+        $all = $this->api->metricNames(self::request('names', 'window=all'));
+        $other = $this->api->metricNames(self::request('names', 'window=all&project=other'));
+
+        Assert::same(\array_column($lastHour['data'], 'name'), ['http.requests'], 'The last 60 minutes by default.');
+        Assert::same(\array_column($all['data'], 'name'), ['http.requests', 'queue.depth']);
+        Assert::same(\array_column($other['data'], 'name'), ['queue.depth']);
+        Assert::same([$all['data'][0]['points'], $all['data'][0]['has_traces'], $all['data'][0]['source']], [1, true, 'sentry']);
+    }
+
+    public function testMetricSeriesOfNamedMetrics(): void
+    {
+        $this->fill();
+        // Whole steps of 60 s: the grid starts at a multiple of its step
+        $to = \intdiv((int) \floor($this->now), 60) * 60 + 60;
+        $from = $to - 600;
+
+        $result = $this->api->metricSeries(self::request('series', "name=http.requests&name=absent&from=$from&to=$to&step=60&by=service"));
+        $all = $this->api->metricSeries(self::request('series', 'name=http.requests&name=queue.depth&window=all'));
+
+        Assert::count($result['metrics'], 1, 'A metric without points is left out.');
+        $chart = $result['metrics'][0];
+        Assert::same([$chart['name'], $chart['type'], $chart['step'], $chart['steps'], $chart['by']], ['http.requests', 'counter', 60, 10, 'service']);
+        Assert::same(\array_sum(\array_filter($chart['series'][0]['increase'])), 3.0);
+        Assert::same($chart['exemplars'][0]['trace_id'], self::T1);
+        Assert::same(\array_column($all['metrics'], 'name'), ['http.requests', 'queue.depth'], 'window=all reaches the oldest point.');
+    }
+
+    #[DataSet([''], 'no name')]
+    #[DataSet(['name='], 'an empty name')]
+    #[DataSet(['name=m&step=0'], 'a zero step')]
+    #[DataSet(['name=m&limit=51'], 'too many lines')]
+    #[DataSet(['name=m&buckets=x'], 'buckets not a boolean')]
+    #[DataSet(['name=m&source=x'], 'an unknown source')]
+    #[DataSet(['name=m&attr.=1'], 'an attribute without a key')]
+    #[DataSet(['name=m&attr.a%22b=1'], 'a quote in an attribute key')]
+    public function testMetricSeriesRefusesABadQuery(string $query): void
+    {
+        $result = $this->api->metricSeries(self::request('series', $query));
+
+        Assert::instanceOf($result, Error::class);
+        Assert::same($result->httpCode(), 400);
+    }
+
+    public function testMetricNamesTakeWholeSecondsOfThePeriod(): void
+    {
+        $t = 1_800_000_000;
+        $this->telemetry->add(self::otelMetrics(
+            'shop',
+            self::counter('before', $t - 0.5),
+            self::counter('first', (float) $t),
+            self::counter('last', $t + 10.9),
+            self::counter('after', $t + 11.0),
+            new Metric('untimed', 'shop', 'untimed', 'counter', 1, null, Source::Sentry),
+        ));
+
+        $names = $this->api->metricNames(self::request('names', \sprintf('from=%s&to=%s', $t + 0.4, $t + 10.2)));
+        $all = $this->api->metricNames(self::request('names', 'window=all'));
+
+        Assert::same(\array_column($names['data'], 'name'), ['first', 'last']);
+        Assert::same(\array_column($all['data'], 'name'), ['after', 'before', 'first', 'last'], 'A point without a time is in no period.');
+    }
+
+    public function testMetricSeriesTakesTheStepAndLimitAsked(): void
+    {
+        $t = 1_800_000_000;
+        $this->telemetry->add(self::otelMetrics(
+            'shop',
+            self::counter('c', $t + 1.0, 'a'),
+            self::counter('c', $t + 2.0, 'b'),
+            self::counter('c', $t + 3.0, 'b'),
+        ));
+        $period = \sprintf('name=c&from=%d&to=%d', $t, $t + 60);
+
+        $stepped = $this->api->metricSeries(self::request('series', "$period&step=7"))['metrics'][0];
+        $limited = $this->api->metricSeries(self::request('series', "$period&by=service&limit=1"))['metrics'][0];
+        $default = $this->api->metricSeries(self::request('series', "$period&by=service"))['metrics'][0];
+
+        Assert::same($stepped['step'], 7);
+        Assert::same(\array_column($limited['series'], 'label'), ['b', ''], 'The biggest line, then the rest summed up.');
+        Assert::same(\array_column($default['series'], 'label'), ['b', 'a']);
+    }
+
+    #[DataSet(['step=1', true])]
+    #[DataSet(['step=31622400', true])]
+    #[DataSet(['step=31622401', false])]
+    #[DataSet(['step=a5', false])]
+    #[DataSet(['step=5a', false])]
+    #[DataSet(['limit=1', true])]
+    #[DataSet(['limit=50', true])]
+    #[DataSet(['limit=a5', false])]
+    #[DataSet(['limit=5a', false])]
+    public function testMetricSeriesStepAndLimitBounds(string $query, bool $accepted): void
+    {
+        $result = $this->api->metricSeries(self::request('series', "name=c&window=all&$query"));
+
+        Assert::same(\is_array($result), $accepted);
+    }
+
+    #[DataSet(['1', true])]
+    #[DataSet(['t', true])]
+    #[DataSet(['T', true])]
+    #[DataSet(['true', true])]
+    #[DataSet(['TRUE', true])]
+    #[DataSet(['True', true])]
+    #[DataSet(['', false])]
+    #[DataSet(['0', false])]
+    #[DataSet(['f', false])]
+    #[DataSet(['F', false])]
+    #[DataSet(['false', false])]
+    #[DataSet(['FALSE', false])]
+    #[DataSet(['False', false])]
+    public function testMetricSeriesBucketsTakeTheBooleansOfGo(string $value, bool $buckets): void
+    {
+        $t = 1_800_000_000;
+        $this->telemetry->add(self::otelMetrics('shop', new Metric('d', 'shop', 'd', 'distribution', 5, $t + 1.0, Source::Sentry)));
+
+        $chart = $this->api->metricSeries(self::request('series', \sprintf('name=d&from=%d&to=%d&buckets=%s', $t, $t + 60, $value)))['metrics'][0];
+
+        Assert::same(isset($chart['series'][0]['buckets']), $buckets);
+    }
+
+    public function testMetricSeriesOfAnEmptyPeriodIsOneMinute(): void
+    {
+        $t = 1_800_000_000;
+        $this->telemetry->add(self::otelMetrics('shop', self::counter('c', $t + 30.0)));
+
+        $chart = $this->api->metricSeries(self::request('series', \sprintf('name=c&from=%d&to=%d', $t + 30, $t + 30)))['metrics'][0];
+
+        Assert::same([$chart['from'], $chart['step'], $chart['steps']], [$t + 30, 1, 60]);
+    }
+
+    public function testMetricSeriesWithoutAStartBeginsAtTheEarliestPointOrAnHourBeforeItsEnd(): void
+    {
+        $t = 1_800_000_000;
+        $this->telemetry->add(self::otelMetrics('shop', self::counter('c', $t + 90.0)));
+
+        $fromPoint = $this->api->metricSeries(self::request('series', \sprintf('name=c&to=%d', $t + 220)))['metrics'][0];
+        $hourBack = $this->api->metricSeries(self::request('series', \sprintf('name=c&to=%d', $t + 90)))['metrics'][0];
+
+        Assert::same([$fromPoint['from'], $fromPoint['step']], [$t + 90, 2]);
+        Assert::same([$hourBack['from'], $hourBack['step']], [$t + 90 - 3600, 30], 'A point at the end leaves no period before it.');
+    }
+
+    #[DataSet([200, 2.0], 'a clock up to 5 minutes ahead stretches the chart')]
+    #[DataSet([400, 1.0], 'a point beyond that stretches nothing and is left out')]
+    public function testMetricSeriesReachesAPointOfTheNearFutureOnly(int $ahead, float $increase): void
+    {
+        $now = \microtime(true);
+        $this->telemetry->add(self::otelMetrics('shop', self::counter('c', $now - 100), self::counter('c', $now + $ahead)));
+
+        $chart = $this->api->metricSeries(self::request('series', 'name=c&window=all'))['metrics'][0];
+
+        Assert::same(\array_sum(\array_filter($chart['series'][0]['increase'], static fn(?float $v): bool => $v !== null)), $increase);
+    }
+
+    public function testMetricRequestsNameAtMost100Metrics(): void
+    {
+        $query = \implode('&', \array_map(static fn(int $i): string => "name=m$i", \range(0, 100)));
+
+        $names = $this->api->metricNames(self::request('names', $query));
+        $series = $this->api->metricSeries(self::request('series', $query));
+
+        Assert::instanceOf($names, Error::class);
+        Assert::instanceOf($series, Error::class);
+    }
+
     public function testMatchesTraceIdsInAnyCase(): void
     {
         $this->fill();
@@ -852,6 +1037,26 @@ final class ApiControllerTest
             'context' => ['trace_id' => $trace],
             'extra' => [],
         ], $time, $project, facets: [Facets::TRACE => [$trace], Facets::LEVEL => [\strtolower($level)]]);
+    }
+
+    private static function request(string $endpoint, string $query): ServerRequest
+    {
+        return new ServerRequest('GET', "http://127.0.0.1/api/sentry/metrics/$endpoint" . ($query === '' ? '' : "?$query"));
+    }
+
+    private static function counter(string $name, float $time, string $service = 'api'): Metric
+    {
+        static $id = 0;
+
+        return new Metric('c' . ++$id, 'shop', $name, 'counter', 1, $time, Source::Sentry, service: $service);
+    }
+
+    private static function otelMetrics(string $project, Metric ...$metrics): Batch
+    {
+        $batch = new Batch($project);
+        $batch->metrics = $metrics;
+
+        return $batch;
     }
 
     private function fillFeedback(): void

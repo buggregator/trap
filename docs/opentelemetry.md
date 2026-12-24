@@ -44,8 +44,18 @@ The Phar, the standalone binary and the Docker image do not include them, so the
 - Log levels come from the severity number, else from the severity text.
 - Each metric data point is one value: a monotonic sum is a `counter`, a gauge or a non-monotonic sum is a `gauge`,
   and a histogram, exponential histogram or summary is a `distribution` whose value is the mean (`sum / count`),
-  with `otel.count`, `otel.sum`, `otel.min`, `otel.max` attributes. Buckets and quantiles are dropped. The first
-  exemplar gives the trace of the value.
+  with `otel.count`, `otel.sum`, `otel.min`, `otel.max` attributes. A histogram keeps its buckets
+  (`otel.bucket_bounds` and `otel.bucket_counts`, or `otel.scale`, `otel.zero_count`, `otel.positive` and
+  `otel.negative`), a summary its quantiles (`otel.quantiles`), and a sum or a histogram its aggregation temporality
+  (`otel.temporality`, `cumulative` or `delta`; a summary is `cumulative`). The first exemplar with a trace gives
+  the trace of the value; up to 20 exemplars with a trace and a span are kept, and a chart marks each at its own
+  time and value.
+- The chart lines of the metrics the web UI asks for (`/api/sentry/metrics/names` and `/api/sentry/metrics/series`,
+  as Buggregator Server answers them) show what each step added: a running total, as OpenTelemetry sends a counter or a
+  histogram by default, is compared with the total before it in the same series. A total that went down, or a later
+  start time of the total, is a restart of the process and counts from zero. The first total of a series whose
+  past is unknown adds nothing. Percentiles of a histogram are estimated from its buckets; a summary has those its
+  SDK sent.
 
 ## Memory limits
 

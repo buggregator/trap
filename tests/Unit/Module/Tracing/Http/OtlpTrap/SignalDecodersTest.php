@@ -84,6 +84,45 @@ final class SignalDecodersTest
         Assert::same([$point['traceId'], $point['spanId']], ['5b8efff798038103d269b633813fc60c', '4444444444444444']);
     }
 
+    public function testKeepsTemporalityStartBucketsAndQuantiles(): void
+    {
+        $frame = (new JsonMetricsDecoder())->decode(<<<'JSON'
+            {"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+            {"name":"requests","sum":{"isMonotonic":true,"aggregationTemporality":2,
+             "dataPoints":[{"startTimeUnixNano":"1000000000","timeUnixNano":"5000000000","asInt":"7"}]}},
+            {"name":"changes","sum":{"aggregationTemporality":"AGGREGATION_TEMPORALITY_DELTA","dataPoints":[{"asInt":"1"}]}},
+            {"name":"latency","histogram":{"aggregationTemporality":2,"dataPoints":[
+             {"count":"3","sum":45,"explicitBounds":[10,20],"bucketCounts":["1","2","0"],"exemplars":[
+              {"timeUnixNano":"4000000000","asInt":"7","traceId":"5b8efff798038103d269b633813fc60c","spanId":"4444444444444444"},
+              {"asDouble":2},{"asDouble":3,"traceId":"5b8efff798038103d269b633813fc60c"}]},
+             {"count":"3","sum":45,"explicitBounds":[10,20],"bucketCounts":["1","2"]}]}},
+            {"name":"size","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[
+             {"count":"4","sum":40,"scale":1,"zeroCount":"1","positive":{"offset":2,"bucketCounts":["2","1"]}}]}},
+            {"name":"duration","summary":{"dataPoints":[
+             {"count":"2","sum":30,"quantileValues":[{"quantile":0.5,"value":12},{"quantile":0.99,"value":"NaN"}]}]}}
+            ]}]}]}
+            JSON, new \DateTimeImmutable());
+
+        [$requests, $changes, $latency, $size, $duration] = $frame->resourceMetrics[0]['metrics'];
+        Assert::same([$requests['temporality'] ?? null, $changes['temporality'] ?? null], ['cumulative', 'delta']);
+        Assert::same($requests['dataPoints'][0]['startTimeUnixNano'] ?? null, 1_000_000_000);
+        Assert::same([$latency['temporality'] ?? null, $size['temporality'] ?? null, $duration['temporality'] ?? null], ['cumulative', 'delta', 'cumulative']);
+        [$fits, $cut] = $latency['dataPoints'];
+        Assert::same([$fits['bounds'] ?? null, $fits['bucketCounts'] ?? null], [[10.0, 20.0], [1.0, 2.0, 0.0]]);
+        Assert::false(isset($cut['bounds']), 'Counts that do not fit the bounds are dropped.');
+        Assert::same($fits['exemplars'] ?? null, [[
+            'timeUnixNano' => 4_000_000_000,
+            'value' => 7.0,
+            'traceId' => '5b8efff798038103d269b633813fc60c',
+            'spanId' => '4444444444444444',
+        ]], 'An exemplar without a trace and a span is left out.');
+        Assert::same($fits['traceId'], '5b8efff798038103d269b633813fc60c');
+        $point = $size['dataPoints'][0];
+        Assert::same([$point['scale'] ?? null, $point['zeroCount'] ?? null, $point['positive'] ?? null], [1, 1.0, ['offset' => 2, 'counts' => [2.0, 1.0]]]);
+        Assert::same($duration['dataPoints'][0]['quantiles'] ?? null, ['0.5' => 12.0], 'A non-finite quantile is dropped.');
+        Assert::same((string) OtlpMetrics::fromArray(\json_decode((string) $frame, true), $frame->time), (string) $frame);
+    }
+
     public function testRejectsTooManyLogRecords(): never
     {
         Expect::exception(LimitExceededException::class)->withMessage('Too many log records in one request, the limit is 1.');
@@ -164,7 +203,7 @@ final class SignalDecodersTest
         $metrics = ProtobufDecoder::metrics()->decode(self::toProtobuf(
             \Opentelemetry\Proto\Collector\Metrics\V1\ExportMetricsServiceRequest::class,
             '{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"m","sum":{"isMonotonic":true,'
-            . '"dataPoints":[{"asInt":"7"}]}}]}]}]}',
+            . '"aggregationTemporality":2,"dataPoints":[{"asInt":"7"}]}}]}]}]}',
         ), $time);
 
         Assert::instanceOf($logs, OtlpLogs::class);
@@ -172,6 +211,7 @@ final class SignalDecodersTest
         Assert::same([$record['severityNumber'], $record['body'], $record['traceId']], [9, 'hi', '5b8efff798038103d269b633813fc60c']);
         Assert::instanceOf($metrics, OtlpMetrics::class);
         Assert::same($metrics->resourceMetrics[0]['metrics'][0]['dataPoints'][0]['value'], 7.0);
+        Assert::same($metrics->resourceMetrics[0]['metrics'][0]['temporality'] ?? null, 'cumulative');
         Assert::same(ProtobufDecoder::logs()->createSuccessResponse()->getHeaderLine('Content-Type'), 'application/x-protobuf');
     }
 

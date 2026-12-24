@@ -288,13 +288,36 @@ final class TelemetryMapper implements EventMapper
                     'gauge' => 'gauge',
                     default => 'distribution',
                 };
+                $temporality = $metric['temporality'] ?? '';
                 foreach ($metric['dataPoints'] as $point) {
                     $attributes = $point['attributes'];
+                    $temporality === '' or $attributes['otel.temporality'] = $temporality;
                     foreach (['count', 'sum', 'min', 'max'] as $key) {
                         $point[$key] === null or $attributes["otel.$key"] = $point[$key];
                     }
+                    if (isset($point['bounds'], $point['bucketCounts'])) {
+                        $attributes['otel.bucket_bounds'] = $point['bounds'];
+                        $attributes['otel.bucket_counts'] = $point['bucketCounts'];
+                    }
+                    if (isset($point['scale'])) {
+                        $attributes['otel.scale'] = $point['scale'];
+                        $attributes['otel.zero_count'] = $point['zeroCount'] ?? 0.0;
+                        isset($point['positive']) and $attributes['otel.positive'] = [
+                            'offset' => $point['positive']['offset'],
+                            'bucket_counts' => $point['positive']['counts'],
+                        ];
+                        isset($point['negative']) and $attributes['otel.negative'] = [
+                            'offset' => $point['negative']['offset'],
+                            'bucket_counts' => $point['negative']['counts'],
+                        ];
+                    }
+                    isset($point['quantiles']) and $attributes['otel.quantiles'] = $point['quantiles'];
                     $resource === [] or $attributes['otel.resource'] = $resource;
                     $scope === null or $attributes['otel.scope'] = $scope;
+                    // A running total tells where it counts from; a gauge has no total
+                    $start = $temporality === 'cumulative' && $type !== 'gauge' && isset($point['startTimeUnixNano'])
+                        ? self::seconds($point['startTimeUnixNano'])
+                        : null;
 
                     $batch->metrics[] = new Metric(
                         id: Uuid::generate(),
@@ -309,6 +332,14 @@ final class TelemetryMapper implements EventMapper
                         spanId: $point['spanId'],
                         service: \is_string($service) ? $service : null,
                         attributes: $attributes,
+                        start: $start,
+                        exemplars: \array_map(static fn(array $exemplar): array => [
+                            // An exemplar without a time is of its point
+                            'time' => self::seconds($exemplar['timeUnixNano']) ?? self::seconds($point['timeUnixNano']) ?? 0.0,
+                            'value' => $exemplar['value'],
+                            'trace_id' => $exemplar['traceId'],
+                            'span_id' => $exemplar['spanId'],
+                        ], $point['exemplars'] ?? []),
                     );
                 }
             }
