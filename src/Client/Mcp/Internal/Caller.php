@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client\Mcp\Internal;
 
-use Buggregator\Trap\Client\Mcp\CallResult;
 use Buggregator\Trap\Client\Mcp\Exception\CallFailed;
 use Buggregator\Trap\Client\Mcp\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Mcp\Exception\McpException;
