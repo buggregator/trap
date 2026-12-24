@@ -289,6 +289,7 @@ final class TrapServerTest
         [$holder, $port, $pid, $child, $uninherited] = self::startHolder(true, $file, child: true);
         try {
             Assert::true($uninherited);
+            Assert::int($child)->greaterThan(0);
             self::kill($holder);
 
             TrapProcess::waitFor(
@@ -462,8 +463,14 @@ final class TrapServerTest
         }
     }
 
+    /**
+     * @param int $pid Not a process at or below 0: `kill -0 0` asks about the whole process group.
+     */
     private static function isAlive(int $pid): bool
     {
+        if ($pid <= 0) {
+            return false;
+        }
         if (\PHP_OS_FAMILY !== 'Windows') {
             \exec("kill -0 {$pid} 2>/dev/null", result_code: $code);
 

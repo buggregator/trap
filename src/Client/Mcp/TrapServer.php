@@ -774,8 +774,8 @@ final class TrapServer
      * hold the lifeline open past this process: `SOCK_CLOEXEC` of PHP 8.4 on Linux and BSD. The connect takes the
      * time left of the lifeline's `$timeout`.
      *
-     * @return resource|null Null where the flag is missing, the name resolves to no IPv4 address, or the connect
-     *         fails: a plain stream is opened then, in the time left, and tells the reason.
+     * @return resource|null Null where the flag is missing, a name resolves to no IPv4 address, or the connect fails
+     *         or runs out of time: a plain stream is opened then, in the time left, and tells the reason.
      */
     private function connectUninherited()
     {
@@ -783,25 +783,21 @@ final class TrapServer
             return null;
         }
 
-        // Trap binds the IPv4 address of a name, as the client connects to it
-        $address = \filter_var($this->host, \FILTER_VALIDATE_IP) === false ? \gethostbyname($this->host) : $this->host;
-        if (\filter_var($address, \FILTER_VALIDATE_IP) === false) {
+        // As Trap binds them: an IPv6 address as it is, with its zone, as `fe80::1%eth0`; the IPv4 address of a name
+        $ipv6 = \str_contains($this->host, ':');
+        $address = $ipv6 || \filter_var($this->host, \FILTER_VALIDATE_IP) !== false
+            ? $this->host
+            : \gethostbyname($this->host);
+        if (!$ipv6 && \filter_var($address, \FILTER_VALIDATE_IP) === false) {
             return null;
         }
         /** @var int $cloexec */
         $cloexec = \constant('SOCK_CLOEXEC');
-        $family = \str_contains($address, ':') ? \AF_INET6 : \AF_INET;
-        $socket = @\socket_create($family, \SOCK_STREAM | $cloexec, \SOL_TCP);
+        $socket = @\socket_create($ipv6 ? \AF_INET6 : \AF_INET, \SOCK_STREAM | $cloexec, \SOL_TCP);
         if ($socket === false) {
             return null;
         }
-        // Linux and BSD end a blocking connect at the send timeout: a port that drops packets would hold it for minutes
-        $left = \max(0.001, $this->lifelineDueBy - \microtime(true));
-        @\socket_set_option($socket, \SOL_SOCKET, \SO_SNDTIMEO, [
-            'sec' => (int) $left,
-            'usec' => (int) (\fmod($left, 1.0) * 1_000_000.0),
-        ]);
-        if (!@\socket_connect($socket, $address, $this->port)) {
+        if (!$this->connectInTime($socket, $address)) {
             \socket_close($socket);
             return null;
         }
@@ -813,6 +809,32 @@ final class TrapServer
         $this->lifelineSocket = $socket;
 
         return $stream;
+    }
+
+    /**
+     * Connects the socket within the time left of the lifeline's `$timeout` and leaves it blocking. Not a blocking
+     * connect: one to a port that drops packets would wait for minutes, and no socket option bounds it everywhere.
+     */
+    private function connectInTime(\Socket $socket, string $address): bool
+    {
+        \socket_set_nonblock($socket);
+        if (!@\socket_connect($socket, $address, $this->port)) {
+            $error = \socket_last_error($socket);
+            if (!\in_array($error, [\SOCKET_EINPROGRESS, \SOCKET_EALREADY, \SOCKET_EWOULDBLOCK], true)) {
+                return false;
+            }
+            $left = \max(0.0, $this->lifelineDueBy - \microtime(true));
+            $read = null;
+            $except = null;
+            $write = [$socket];
+            $ready = @\socket_select($read, $write, $except, (int) $left, (int) (\fmod($left, 1.0) * 1_000_000.0));
+            if ($ready !== 1 || \socket_get_option($socket, \SOL_SOCKET, \SO_ERROR) !== 0) {
+                return false;
+            }
+            \socket_clear_error($socket);
+        }
+
+        return \socket_set_block($socket);
     }
 
     /**

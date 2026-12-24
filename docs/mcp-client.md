@@ -157,11 +157,11 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   `No lifeline came within 60 s: stopping.`, so a suite killed before it opened the lifeline leaves no Trap behind
   either. A child process the suite forked holds a copy of the connection, so Trap runs until the last of them ends;
   so does a process the suite starts after `start()`, as an application server, on Windows and macOS, and on Linux
-  before PHP 8.4, where the lifeline socket can't be kept from it with `SOCK_CLOEXEC`. An older Trap refuses
-  `--lifeline` and exits, which fails the start with its output; so does a Trap that does not take the lifeline within
-  `$timeout`, as one a `$command` runs without passing `--lifeline` on. With `stopWithParent: false` a suite killed
-  outright leaves its Trap running on the port: find it with `lsof -i :<port>`, or `netstat -ano | findstr :<port>` on
-  Windows, and end it.
+  before PHP 8.4, where the lifeline socket can't be kept from it with `SOCK_CLOEXEC`, or when that socket can't be
+  opened and a plain one is used. An older Trap refuses `--lifeline` and exits, which fails the start with its output;
+  so does a Trap that does not take the lifeline within `$timeout`, as one a `$command` runs without passing
+  `--lifeline` on. With `stopWithParent: false` a suite killed outright leaves its Trap running on the port: find it
+  with `lsof -i :<port>`, or `netstat -ano | findstr :<port>` on Windows, and end it.
 - Trap inherits what the suite had open when it started, sockets included: a port the suite listened on then
   stays held until Trap stops.
 
