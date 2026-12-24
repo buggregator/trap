@@ -239,7 +239,7 @@ final class TraceQuery
     }
 
     /**
-     * The latest changed traces, newest first, for {@see Page()} and {@see first()}; the default is oldest first.
+     * The latest changed traces, newest first, for {@see self::page()} and {@see first()}; the default is oldest first.
      */
     public function newest(): self
     {
@@ -247,7 +247,7 @@ final class TraceQuery
     }
 
     /**
-     * The most traces of a {@see Page()}, or the page size of {@see all()}.
+     * The most traces of a {@see self::page()}, or the page size of {@see all()}.
      *
      * @param int $limit 1 to 100; the server's default is 20.
      */

@@ -14,9 +14,10 @@ The client covers events (dumps, Monolog records, Sentry events, mails, HTTP dum
 and OpenTelemetry, and the log lines of every source. The other tools, as the profiler and Xdebug ones, go through
 [`call()`](#any-tool).
 
-The client is `Buggregator\Trap\Client\Mcp`. The classes it returns live under `Buggregator\Trap\Client\Mcp\`:
-`Process`, `Mark`, `Page`, `WaitResult`, `CallResult` and `ServerInfo` there, the events in `Event\`, the traces in
-`Trace\`, the log lines in `Log\`, the exceptions in `Exception\`.
+The client is `Buggregator\Trap\Client\Mcp`, and `trap()::serve()` returns `Buggregator\Trap\Client\Mcp\Process`. The
+classes the client returns live under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `CallResult` and
+`ServerInfo` there, the events in `Event\`, the traces in `Trace\`, the log lines in `Log\`, the exceptions in
+`Exception\`.
 
 - [Connecting](#connecting)
 - [Starting Trap from tests](#starting-trap-from-tests)

@@ -5,9 +5,9 @@ asserts on the mail, dump, log record, Sentry event, trace or log line. It ships
 with `--mcp`; `trap()::serve()` starts one for the suite. Full docs:
 <https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
 
-The client is `Buggregator\Trap\Client\Mcp`; what it returns lives under `Buggregator\Trap\Client\Mcp\`: `Process`,
-`Mark`, `Page`, `WaitResult`, `CallResult` there, events in `Event\`, traces in `Trace\`, log lines in `Log\`,
-exceptions in `Exception\`.
+The client is `Buggregator\Trap\Client\Mcp`; `trap()::serve()` returns `Mcp\Process`. What the client returns lives
+under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `CallResult` there, events in `Event\`, traces in
+`Trace\`, log lines in `Log\`, exceptions in `Exception\`.
 
 ## The pattern
 

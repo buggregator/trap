@@ -30,7 +30,9 @@ trap($request, $response, $config);
 trap(user: $user, order: $order);
 ```
 
-The dump is sent when the returned `TrapHandle` is destroyed, so the methods below apply to it.
+The dump is sent when the returned `TrapHandle` is destroyed, so the methods below apply to it. Without values
+`trap()` dumps nothing, unless a method as `->stackTrace()` adds one: it is how the static helpers are reached,
+`trap()::logger()`, `trap()::profile()`, `trap()::client()` and `trap()::serve()`.
 
 ### Methods
 
