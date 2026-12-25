@@ -31,6 +31,9 @@ final class Trace
     /** Unix seconds of its last change */
     public float $updatedAt = 0.0;
 
+    /** Unix seconds of the last change of its spans and transactions */
+    public float $spanUpdatedAt = 0.0;
+
     /**
      * The cache of {@see TraceInsights}, by the project set asked for: the pipeline, the {@see self::$spanSeq} and the
      * size the findings were found at, and the findings. It goes with the trace.

@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\Cursor;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 
 /**
  * Waits until `logs_list` with the same `since` and filter, `order: oldest` and `limit: count` lists `count` lines,

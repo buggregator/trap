@@ -14,6 +14,7 @@ use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Support\TimeSlice;
 
 /**

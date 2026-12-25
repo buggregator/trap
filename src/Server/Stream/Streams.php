@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Buggregator\Trap\Server\Stream;
+
+use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
+use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+
+/**
+ * The cursors of the HTTP API: one {@see Cursor} for the events, the traces and the log lines of this Trap process.
+ *
+ * A container singleton.
+ *
+ * @internal
+ */
+final class Streams
+{
+    /**
+     * The ID of this process in its cursors, made of the IDs of its stores: a cursor of another process, or of
+     * other stores in tests, is read by time.
+     *
+     * @var non-empty-string
+     */
+    public readonly string $process;
+
+    /** @var \Closure(): float */
+    private readonly \Closure $clock;
+
+    /**
+     * @param \Closure(): float|null $clock Current Unix time in seconds.
+     */
+    public function __construct(
+        private readonly EventStore $events,
+        private readonly TelemetryStore $telemetry,
+        private readonly LogJournal $journal,
+        ?\Closure $clock = null,
+    ) {
+        $this->process = \hash('crc32b', "{$events->id}.{$telemetry->id}.{$journal->id}");
+        $this->clock = $clock ?? static fn(): float => \microtime(true);
+    }
+
+    /**
+     * The cursor of now: everything stored so far is before it.
+     */
+    public function cursor(): Cursor
+    {
+        return new Cursor(
+            ($this->clock)(),
+            $this->process,
+            $this->events->cursor(),
+            $this->telemetry->cursor(),
+            $this->journal->cursor(),
+        );
+    }
+
+    /**
+     * Reads the `since` parameter.
+     *
+     * @throws \InvalidArgumentException With the message for the client: a value that is no cursor or time, empty,
+     *         or a time later than now, which nothing stored could be after.
+     */
+    public function since(string $value): Since
+    {
+        \trim($value) === '' and throw new \InvalidArgumentException('since: empty, leave it out instead');
+
+        try {
+            $cursor = Cursor::parse($value);
+        } catch (\InvalidArgumentException $e) {
+            throw new \InvalidArgumentException('since: ' . $e->getMessage(), previous: $e);
+        }
+
+        $exact = $cursor->process === $this->process
+            && $cursor->events <= $this->events->cursor()
+            && $cursor->traces <= $this->telemetry->cursor()
+            && $cursor->logs <= $this->journal->cursor();
+
+        if (!$exact && $cursor->time > ($this->clock)()) {
+            throw new \InvalidArgumentException(\sprintf(
+                'since: "%s" is later than the clock of Trap; take a cursor from /api/events/cursor',
+                $value,
+            ));
+        }
+
+        return new Since($cursor, $exact, $this->events, $this->telemetry, $this->journal);
+    }
+}

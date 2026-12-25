@@ -9,6 +9,7 @@ use Buggregator\Trap\Module\Html\Frontend\Payload as HtmlPayload;
 use Buggregator\Trap\Server\Event\Event;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(EventQuery::class)]
@@ -34,6 +35,65 @@ final class EventQueryTest
         Assert::same($query->words, ['order', 'failed']);
         Assert::same($query->limit, 5);
         Assert::same($query->offset, 2);
+    }
+
+    #[DataSet(['limit=-5', 0, 0])]
+    #[DataSet(['limit=2000000', 1_000_000, 0], 'a limit up to a million')]
+    #[DataSet(['limit=10&page=3', 10, 20])]
+    #[DataSet(['limit=10&page=-3', 10, 0])]
+    #[DataSet(['limit=10&page=5000000', 10, 9_999_990], 'a page up to a million')]
+    #[DataSet(['limit=10&page=3&offset=4', 10, 4], 'an offset wins over a page')]
+    #[DataSet(['limit=10&page=3&offset=-4', 10, 0])]
+    public function testPagesAsBuggregatorServer(string $query, int $limit, int $offset): void
+    {
+        $query = EventQuery::fromQueryString($query);
+
+        Assert::same([$query->limit, $query->offset], [$limit, $offset]);
+    }
+
+    #[DataSet(['from=1000000002.5', 1_000_000_002.5], 'Unix seconds')]
+    #[DataSet(['from=2001-09-09T01:46:43.5Z', 1_000_000_003.5], 'RFC 3339')]
+    #[DataSet(['from=2001-09-09T04:46:43%2B03:00', 1_000_000_003.0], 'an offset')]
+    #[DataSet(['from=2001-09-09T01:46:43', 1_000_000_003.0], 'a time in UTC')]
+    #[DataSet(['from=%202001-09-09%20', 999_993_600.0], 'a date')]
+    #[DataSet(['from=2001-09-09Z', null], 'a zone without a time')]
+    #[DataSet(['from=on+2001-09-09', null], 'text before')]
+    #[DataSet(['from=2001-09-09+on', null], 'text after')]
+    #[DataSet(['from=2001-02-29', null], 'a day that does not exist')]
+    #[DataSet(['from=1960-01-01', null], 'before 1970')]
+    #[DataSet(['from=-5', null])]
+    #[DataSet(['from=0', null])]
+    #[DataSet(['from=yesterday', null])]
+    public function testReadsBoundsAsBuggregatorServer(string $query, ?float $since): void
+    {
+        $since === null
+            ? Assert::null(EventQuery::fromQueryString($query)->since)
+            : Assert::same(EventQuery::fromQueryString($query)->since, $since);
+    }
+
+    public function testBoundsTurnTheWindowOff(): void
+    {
+        $query = EventQuery::fromQueryString('to=1000000003&window=1h');
+
+        Assert::null($query->since);
+        Assert::same($query->until, 1_000_000_003.0);
+        Assert::null(EventQuery::fromQueryString('from=1000000002&window=1h')->until);
+        Assert::notNull(EventQuery::fromQueryString('from=soon&window=1h')->since);
+    }
+
+    public function testSelectsTheEventsBetweenTheBounds(): void
+    {
+        $events = \array_map(
+            static fn(int $i): Event => new Event("e{$i}", 'smtp', [], 1_000_000_000.0 + $i),
+            [5, 4, 3, 2, 1],
+        );
+        $uuids = static fn(string $query): array => \array_map(
+            static fn(Event $event): string => $event->uuid,
+            EventQuery::fromQueryString($query)->select($events),
+        );
+
+        Assert::same($uuids('from=1000000002&to=1000000004'), ['e4', 'e3', 'e2']);
+        Assert::same($uuids('to=1000000002'), ['e2', 'e1']);
     }
 
     public function testWindowOfQuerySetsSinceUpToHundredYears(): void
