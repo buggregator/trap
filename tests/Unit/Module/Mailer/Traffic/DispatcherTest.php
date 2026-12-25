@@ -89,6 +89,24 @@ final class DispatcherTest
     }
 
     #[Test]
+    public function testMailsOfOneSessionTakeTheTimeTheyCameAt(): void
+    {
+        $opened = new \DateTimeImmutable('-1 hour');
+        $stream = StreamClientMock::createFromGenerator((static function (\Generator ...$generators) {
+            foreach ($generators as $generator) {
+                yield from $generator;
+            }
+        })($this->mailMe('Test email 1'), $this->mailMe('Test email 2', quit: true)), createdAt: $opened);
+
+        $frames = $this->runInFiber(static fn(): array => \iterator_to_array((new Dispatcher())->dispatch($stream), false));
+
+        Assert::count($frames, 2);
+        foreach ($frames as $frame) {
+            Assert::true($frame->time > $opened->modify('+59 minutes'), 'A mail takes the time it came at');
+        }
+    }
+
+    #[Test]
     #[DataSet(['', 0.4, null], 'silent for a while')]
     #[DataSet(['', 0.6, true], 'silent long enough')]
     #[DataSet(['', 1.2, true], 'silent over a second')]
@@ -96,6 +114,19 @@ final class DispatcherTest
     public function testDetect(string $data, float $silence, ?bool $expected): void
     {
         Assert::same((new Dispatcher())->detect($data, $silence), $expected);
+    }
+
+    #[Test]
+    #[DataSet(["HELO a\r\n"])]
+    #[DataSet(["RSET\r\n"])]
+    public function testHeloAndRsetAreAnsweredOk(string $command): void
+    {
+        $replies = [];
+        $stream = StreamClientMock::createFromGenerator(self::session($replies, $command));
+
+        $this->dispatch($stream);
+
+        Assert::same(\substr($replies[1], 0, 4), '250 ');
     }
 
     #[Test]

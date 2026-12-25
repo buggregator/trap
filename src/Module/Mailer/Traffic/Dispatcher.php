@@ -107,7 +107,8 @@ final class Dispatcher implements DispatcherInterface
                     $stream->sendData($this->createResponse(self::START_MAIL_INPUT));
                     $message = $this->parser->parseStream([...$protocol, ...$auth], $stream);
                     $stream->sendData($this->createResponse(self::OK));
-                    yield new Frame($message, $stream->getCreatedAt());
+                    // The time of the mail, not of the session: a mailer sends many over one
+                    yield new Frame($message);
                     $protocol = [];
                     unset($message);
                     break;

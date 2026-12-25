@@ -26,10 +26,8 @@ final class Dispatcher implements DispatcherInterface
                 continue;
             }
 
-            yield new Frame(
-                (array) \json_decode($line, true, 512, JSON_THROW_ON_ERROR),
-                $stream->getCreatedAt(),
-            );
+            // The time of the record, not of the connection: a worker keeps one open for hours
+            yield new Frame((array) \json_decode($line, true, flags: JSON_THROW_ON_ERROR));
         }
     }
 

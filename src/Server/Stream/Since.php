@@ -15,7 +15,7 @@ use Buggregator\Trap\Server\Telemetry\Trace;
  * What came after a {@see Cursor}, read by {@see Streams::since()}. A cursor of this process compares the sequence
  * numbers: exact, whatever the clock. A plain time, or a cursor of another process, compares the times the stores
  * took the items at, by the clock of Trap: an item stored at the time itself is after it. Not the time of an event:
- * a protocol may take it from the start of a connection that carries events for hours, as a Monolog socket does.
+ * it may be the start of the request or the connection that brought it, or, for a Ray event, the time it came first.
  *
  * Either way, an item changed after the cursor is after it: a Ray event that got more payloads, an event replaced by
  * its replace key, a trace that got spans or transactions. Not a trace whose error counts alone changed: the events
