@@ -29,7 +29,7 @@ final class UiControllers
      */
     public function api(): array
     {
-        $classes = [Service::class];
+        $classes = [Service::class, TestingApi::class];
         foreach ($this->modules() as $module) {
             $classes = [...$classes, ...$module->uiApiControllers()];
         }

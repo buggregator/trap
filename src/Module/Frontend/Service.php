@@ -189,6 +189,8 @@ final class Service
             && !($keepPinned && $this->eventsStorage->isPinned($event->uuid))
                 and $this->eventsStorage->delete($event->uuid, bulk: true);
         }
+        // Only the pinned events are left
+        $type === null && $project === null and $this->eventsStorage->forgetPushedOut();
 
         return new Success();
     }

@@ -134,6 +134,17 @@ final class StreamsTest
         }
     }
 
+    public function testUntilTakesWhatIsNotAfterItEvenWhenLaterThanTheClock(): void
+    {
+        $this->store('before');
+        $until = $this->streams->until($this->streams->cursor()->encode());
+        $this->store('after');
+
+        Assert::true($until->exact);
+        Assert::same($this->taken($until), ['after', 'after', 'after', 'after-log']);
+        Assert::same($this->taken($this->streams->until((string) (self::NOW + 3600.0))), []);
+    }
+
     #[DataSet([' ', 'empty'])]
     #[DataSet(['tomorrow', 'since: not a cursor or a time'])]
     #[DataSet(['1000000060', 'later than the clock of Trap'])]

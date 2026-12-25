@@ -180,6 +180,29 @@ final class ScanTest
         Assert::null($trap->store->record($third->event->uuid));
     }
 
+    public function testClearOfAllButPinnedForgetsThePushedOutEventsOnlyWhenNoneCameDuringIt(): void
+    {
+        foreach ([false, true] as $comes) {
+            [$trap, [$pinned]] = self::slowTrap(3);
+            // Lets the server run after each record
+            $trap->container->set(new Scan(slice: 0.0));
+            $trap->store->pin($pinned->event->uuid);
+            $forgot = 0;
+            $trap->store->watchPushOut(static fn() => null, static function () use (&$forgot): void {
+                ++$forgot;
+            });
+            $tool = $trap->get(ClearEvents::class);
+            $fiber = new \Fiber(static fn(): array => $tool->call([]));
+
+            $fiber->start();
+            Assert::false($fiber->isTerminated());
+            $comes and $trap->store->add(ScriptedView::event('5a4f8e1c-0000-4000-8000-000000000099', 'new', 9.0));
+            self::finish($fiber);
+
+            Assert::same($forgot, $comes ? 0 : 1);
+        }
+    }
+
     public function testListingOutOfTimeGoesOnWithTheCursor(): void
     {
         [$trap, $records] = self::slowTrap(6, budget: 0.04);

@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 use Buggregator\Trap\Module\Frontend\Http\Pipeline;
 use Buggregator\Trap\Module\Frontend\RPC;
 use Buggregator\Trap\Module\Frontend\Service;
+use Buggregator\Trap\Module\Frontend\TestingApi;
 use Buggregator\Trap\Module\Frontend\UiControllers;
 use Buggregator\Trap\Module\Html\Binary\AssetsController as BinaryAssetsController;
 use Buggregator\Trap\Module\HttpDump\Frontend\AssetsController as HttpDumpAssetsController;
@@ -72,6 +73,7 @@ final class UiControllersTest
             \array_map(static fn(object $c): string => $c::class, $controllers->api()),
             [
                 Service::class,
+                TestingApi::class,
                 MailerApiController::class,
                 RayLocksController::class,
                 SentryClearController::class,

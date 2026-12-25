@@ -156,6 +156,7 @@ final class ClearEvents implements RenamedTool
         }
 
         // Matched in full before the first deletion: a failing search deletes nothing
+        $start = $this->store->cursor();
         $matched = [];
         $walk = $this->scan->walk($this->store, $this->store->changedSince($since));
         foreach ($walk as $record) {
@@ -182,6 +183,9 @@ final class ClearEvents implements RenamedTool
 
         $result = $kept === 0 ? ['removed' => $removed] : ['removed' => $removed, 'kept_pinned' => $kept];
         $unchecked = $walk->getReturn();
+        // Only the pinned events are left, unless some came while the scan let the server run
+        $filter->isEmpty() && $since === 0 && $unchecked === null && $this->store->cursor() === $start
+            and $this->store->forgetPushedOut();
 
         return $unchecked === null ? $result : [
             ...$result,

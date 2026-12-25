@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Server\Stream;
 
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
@@ -40,8 +41,23 @@ final class Since
     {
         $record = $this->events->record($event->uuid);
 
-        return $record !== null
-            && ($this->exact ? $record->seq > $this->cursor->events : $record->storedAt >= $this->cursor->time);
+        return $record !== null && $this->takesRecord($record);
+    }
+
+    /**
+     * @param Record $record A record of the {@see EventStore}, one it no longer holds too.
+     */
+    public function takesRecord(Record $record): bool
+    {
+        return $this->exact ? $record->seq > $this->cursor->events : $record->storedAt >= $this->cursor->time;
+    }
+
+    /**
+     * Whether the record is not after the cursor, read as `until`: stored at its time or before, or up to its number.
+     */
+    public function holdsRecord(Record $record): bool
+    {
+        return $this->exact ? $record->seq <= $this->cursor->events : $record->storedAt <= $this->cursor->time;
     }
 
     public function takesTrace(Trace $trace): bool

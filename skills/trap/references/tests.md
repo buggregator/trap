@@ -15,10 +15,18 @@ A test in another language, or a CI script, reads the same data over the HTTP AP
 `/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
 `since` until one is short, then use the `meta.cursor` of the first page as the next `since`. Treat the cursor as
 opaque; `since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events` also takes Server's `from`, `to`
-(Unix seconds or a date) and `page` with `limit`. A cursor of the same Trap process compares the
-place in the stores, exactly; another one, as after a restart, or a plain time compares the time Trap stored an item
-at, an item changed later included. An empty or unreadable `since`, or a time later than Trap's clock, is `400`.
-Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
+(Unix seconds or a date) and `page` with `limit`. A cursor of the same Trap process compares the place in the
+stores, exactly; another one, as after a restart, or a plain time compares the time Trap stored an item at, an item
+changed later included. An empty or unreadable `since`, or a time later than Trap's clock, is `400`.
+
+`GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
+1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
+at most, and answers `408` on it. `GET /api/assert/no-errors?since=<cursor>` answers `{ok, error_count, violations}`
+for `include=sentry` (the default) and `monolog_error`; `proxy_5xx` is `400`, Trap has no proxy; `fail_status` sets
+the status of an answer with failures. Failures of events the `maxEvents` limit pushed out still count, the last
+1000, until a clear of all the events or of all those not pinned; past that, `409` when dropped ones may be in the
+period: raise `maxEvents` or check a shorter period. Both refuse an unknown or empty parameter with `400`. Full
+docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 
 ## The pattern
 
