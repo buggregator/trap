@@ -20,10 +20,12 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Feedback;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
 use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\Metric;
 use Buggregator\Trap\Server\Telemetry\Peer;
 use Buggregator\Trap\Server\Telemetry\Source;
@@ -54,6 +56,7 @@ final class ApiControllerTest
     private EventStore $events;
     private TelemetryStore $telemetry;
     private ApiController $api;
+    private Streams $streams;
     private float $now;
 
     #[BeforeTest]
@@ -61,7 +64,8 @@ final class ApiControllerTest
     {
         $this->events = new EventStore();
         $this->telemetry = new TelemetryStore();
-        $this->api = new ApiController($this->events, $this->telemetry, new TraceInsights());
+        $this->streams = new Streams($this->events, $this->telemetry, new LogJournal($this->events, $this->telemetry));
+        $this->api = new ApiController($this->events, $this->telemetry, new TraceInsights(), $this->streams);
         $this->now = \microtime(true);
     }
 
@@ -160,6 +164,23 @@ final class ApiControllerTest
         Assert::same($result['data'][0]['id'], 'e1');
         Assert::same($result['data'][0]['occurrence_count'], 2);
         Assert::same($result['data'][0]['trace_id'], self::T1);
+    }
+
+    public function testListsTheTracesChangedAfterACursorAndAnswersTheNextOne(): void
+    {
+        $this->fill();
+        $cursor = $this->streams->cursor()->encode();
+        $batch = new Batch('other');
+        $batch->transactions = [
+            new Transaction('late', 'other', self::T2, 'l1', 'o', 'late job', 'queue.task', 'ok', $this->now - 7100, $this->now - 7099, Source::Sentry, 'worker'),
+        ];
+        $this->telemetry->add($batch);
+
+        $result = $this->api->traces(since: $cursor);
+        Assert::true(\is_array($result));
+        Assert::same(\array_column($result['data'], 'trace_id'), [self::T2]);
+        Assert::same($this->api->traces(since: $result['meta']['cursor'])['data'], []);
+        Assert::same($this->api->traces(since: '')->httpCode(), 400);
     }
 
     public function testListsOneRowPerTraceForItsRoot(): void

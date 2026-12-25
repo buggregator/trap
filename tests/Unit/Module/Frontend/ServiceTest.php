@@ -20,8 +20,10 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Previewable;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Cron\CheckInMessage;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Internal\Container\ObjectContainer;
 use Nyholm\Psr7\ServerRequest;
@@ -118,6 +120,70 @@ final class ServiceTest
         );
         Assert::same($response->getStatusCode(), 400);
         Assert::string((string) $response->getBody())->contains('bucket');
+    }
+
+    public function testListTakesTheEventsAfterACursorAndAnswersTheNextOne(): void
+    {
+        $storage = new EventStore();
+        $storage->add(new Event('before', 'smtp', [], \microtime(true)));
+        $service = self::create($storage);
+        $cursor = $service->eventsCursor();
+        $storage->add(new Event('after', 'smtp', [], \microtime(true) - 3600));
+        $list = static fn(string $query): mixed => $service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}"));
+
+        Assert::same(\preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z~[0-9a-f]{8}\.1\.0\.0$/', $cursor['cursor']), 1);
+        Assert::true(\abs($cursor['timestamp'] - \microtime(true)) < 5.0);
+        Assert::same(self::uuids($list('since=' . \rawurlencode($cursor['cursor']))), ['after']);
+        $next = self::json($list(''))['meta']['cursor'];
+        Assert::same(self::uuids($list('since=' . \rawurlencode($next))), []);
+        // By time, what the store took since then, whatever the time of the event
+        Assert::same(self::uuids($list('since=' . (\time() - 60))), ['before', 'after']);
+        Assert::same(self::uuids($list('since=' . (\time() - 60) . '&type=none')), []);
+    }
+
+    public function testCursorIsOfTheStreamsOfTrapWithItsTimeInMicroseconds(): void
+    {
+        $events = new EventStore();
+        $telemetry = new TelemetryStore();
+        $streams = new Streams($events, $telemetry, new LogJournal($events, $telemetry), static fn(): float => 1_000_000_000.1234567);
+        $service = new Service(new Logger(), $events, self::modules(), new Frontend(), new TcpPorts(), new ObjectContainer(), $telemetry, $streams);
+
+        Assert::same($service->eventsCursor(), [
+            'cursor' => "2001-09-09T01:46:40.123457Z~{$streams->process}.0.0.0",
+            'timestamp' => 1_000_000_000.123457,
+        ]);
+    }
+
+    public function testListRefusesSinceItCannotRead(): void
+    {
+        $service = self::create(new EventStore());
+
+        foreach (['since=', 'since[]=1', 'since=soon', 'since=' . (\time() + 3600)] as $query) {
+            $answer = $service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}"));
+            Assert::instanceOf($answer, Error::class);
+            Assert::same($answer->httpCode(), 400);
+        }
+    }
+
+    public function testListTakesBoundsAndPagesAsBuggregatorServer(): void
+    {
+        $storage = new EventStore();
+        foreach ([1, 2, 3, 4] as $i) {
+            $storage->add(new Event("e{$i}", 'smtp', [], 1_000_000_000.0 + $i));
+        }
+        $service = self::create($storage);
+        $list = static fn(string $query): array => self::uuids($service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}")));
+
+        Assert::same($list('from=1000000002&to=1000000003'), ['e3', 'e2']);
+        Assert::same($list('from=2001-09-09T01:46:43Z'), ['e4', 'e3']);
+        Assert::same($list('to=1000000002&window=1h'), ['e2', 'e1']);
+        Assert::same($list('limit=1&page=3'), ['e2']);
+        Assert::same($list('limit=1&page=3&offset=0'), ['e4']);
+        // Not read as a time, as in buggregator/server: the bound stays unset
+        Assert::same($list('from=yesterday&limit=1'), ['e4']);
+        Assert::same($list('from=2001-02-30&limit=1'), ['e4']);
+        Assert::same($list('from=z&to=now&limit=1'), ['e4']);
+        Assert::same($list('page=3&limit=9223372036854775807'), []);
     }
 
     public function testEventsHaveTheirPinState(): void

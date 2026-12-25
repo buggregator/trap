@@ -10,6 +10,16 @@ under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `ServerInfo`
 `Trace\`, log lines in `Log\`, exceptions in `Exception\`. The client has no method for the profiler and Xdebug tools:
 a test doesn't call them.
 
+A test in another language, or a CI script, reads the same data over the HTTP API of the web UI, with `--ui`: take
+`GET /api/events/cursor` before the code runs, then pass its `cursor` as `since` to `/api/events`, `/api/traces` or
+`/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
+`since` until one is short, then use the `meta.cursor` of the first page as the next `since`. Treat the cursor as
+opaque; `since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events` also takes Server's `from`, `to`
+(Unix seconds or a date) and `page` with `limit`. A cursor of the same Trap process compares the
+place in the stores, exactly; another one, as after a restart, or a plain time compares the time Trap stored an item
+at, an item changed later included. An empty or unreadable `since`, or a time later than Trap's clock, is `400`.
+Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
+
 ## The pattern
 
 Mark, run, wait:

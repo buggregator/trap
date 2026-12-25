@@ -23,6 +23,8 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Streams;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Internal\Container\Container;
 use Psr\Http\Message\ServerRequestInterface;
@@ -38,6 +40,8 @@ final class Service
     /** @var list<class-string<UiPorts>> */
     private readonly array $uiPorts;
 
+    private readonly Streams $streams;
+
     public function __construct(
         private readonly Logger $logger,
         private readonly EventStore $eventsStorage,
@@ -46,7 +50,9 @@ final class Service
         private readonly TcpPorts $tcpPorts,
         private readonly Container $container,
         private readonly TelemetryStore $telemetry = new TelemetryStore(),
+        ?Streams $streams = null,
     ) {
+        $this->streams = $streams ?? new Streams($eventsStorage, $telemetry, new LogJournal($eventsStorage, $telemetry));
         /** @var array<non-empty-string, class-string> $owners Who declared each event type */
         $owners = [];
         foreach ($modules->implementing(ProvidesEvents::class) as $module) {
@@ -188,8 +194,25 @@ final class Service
     }
 
     /**
+     * The cursor of now, for `since` of the lists: everything stored so far is before it.
+     * `timestamp` is its time in Unix seconds, as buggregator/server answers.
+     *
+     * @return array{cursor: non-empty-string, timestamp: float}
+     */
+    #[StaticRoute(Method::Get, 'api/events/cursor')]
+    #[AssertSuccess(Method::Get, '/api/events/cursor'),
+        AssertFail(Method::Post, 'api/events/cursor'),]
+    public function eventsCursor(): array
+    {
+        $cursor = $this->streams->cursor();
+
+        return ['cursor' => $cursor->encode(), 'timestamp' => (float) \sprintf('%.6F', $cursor->time)];
+    }
+
+    /**
      * The HTTP request gives the whole {@see EventQuery}; the WebSocket RPC, which has none, the arguments.
      * `/api/events/preview`, the feed's list, has the previews of the large payloads; `/api/events` the payloads.
+     * `meta.cursor` is the cursor of the answer, for `since` of the next call.
      *
      * @param string|null $project Project key; all the events when null.
      * @param string|null $window Period of the events till now, as `1h` or `7d`; all the events when null or `all`.
@@ -206,15 +229,33 @@ final class Service
         ?string $window = null,
         int|string $limit = 0,
         ?ServerRequestInterface $__request = null,
-    ): EventCollection {
-        $query = $this->query($__request, $project, $window, $limit);
+    ): EventCollection|Error {
+        $params = [];
+        \parse_str($__request?->getUri()->getQuery() ?? '', $params);
+        /** @var mixed $since */
+        $since = $params['since'] ?? null;
+        try {
+            // Not a string, as `since[]=`: read as absent, it would widen the list
+            $since === null or \is_string($since) or throw new \InvalidArgumentException('since: a cursor or a time');
+            $since = $since === null ? null : $this->streams->since($since);
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        $cursor = $this->streams->cursor()->encode();
+        $query = $__request === null
+            ? $this->query(null, $project, $window, $limit)
+            : EventQuery::fromQueryString($__request->getUri()->getQuery(), $since);
         $this->debug('List events of project %s', $query->project ?? 'any');
         $preview = $__request !== null && \str_ends_with($__request->getUri()->getPath(), '/preview');
 
-        return new EventCollection(events: \array_map(
-            fn(Event $event): UiEvent => UiEvent::of($event, $this->eventsStorage, $preview),
-            $query->select($this->eventsStorage),
-        ));
+        return new EventCollection(
+            events: \array_map(
+                fn(Event $event): UiEvent => UiEvent::of($event, $this->eventsStorage, $preview),
+                $query->select($this->eventsStorage),
+            ),
+            meta: ['cursor' => $cursor],
+        );
     }
 
     /**

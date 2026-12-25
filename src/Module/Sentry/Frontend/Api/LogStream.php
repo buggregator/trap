@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Stream\Since;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
@@ -22,15 +23,20 @@ final class LogStream
 
     /**
      * @param LogFilter::FACET_*|null $skip The facet whose own filter is left out.
+     * @param Since|null $after Only the lines after a cursor.
      * @return list<LogLine> The newest first; among equal times, the last received first.
      */
-    public function lines(LogFilter $filter, ?string $skip = null): array
+    public function lines(LogFilter $filter, ?string $skip = null, ?Since $after = null): array
     {
         $lines = [];
         if ($filter->wants(LogLine::MONOLOG, $skip)) {
             // The store iterates from the newest event
             foreach ($this->events as $event) {
                 if ($event->type !== LogLine::MONOLOG || !$filter->scope->contains($event->projectKey(), $event->timestamp)) {
+                    continue;
+                }
+
+                if ($after?->takesLog($event) === false) {
                     continue;
                 }
 
@@ -42,6 +48,10 @@ final class LogStream
 
         foreach ($this->telemetry->logs() as $log) {
             if (!$filter->wants($log->source->value, $skip) || !$filter->scope->contains($log->project, $log->time)) {
+                continue;
+            }
+
+            if ($after?->takesLog($log) === false) {
                 continue;
             }
 

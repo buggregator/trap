@@ -12,8 +12,10 @@ use Buggregator\Trap\Module\Sentry\Frontend\LogsController;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Testo\Assert;
@@ -34,6 +36,7 @@ final class LogsControllerTest
     private EventStore $events;
     private TelemetryStore $telemetry;
     private LogsController $api;
+    private Streams $streams;
     private float $now;
 
     #[BeforeTest]
@@ -41,7 +44,8 @@ final class LogsControllerTest
     {
         $this->events = new EventStore();
         $this->telemetry = new TelemetryStore();
-        $this->api = new LogsController(new LogStream($this->events, $this->telemetry));
+        $this->streams = new Streams($this->events, $this->telemetry, new LogJournal($this->events, $this->telemetry));
+        $this->api = new LogsController(new LogStream($this->events, $this->telemetry), $this->streams);
         $this->now = \microtime(true);
     }
 
@@ -52,6 +56,7 @@ final class LogsControllerTest
         $result = $this->api->logs();
 
         Assert::same(\array_column($result['data'], 'id'), ['o1', 'm2', 's1', 'm1', 'old']);
+        unset($result['meta']['cursor']);
         Assert::same($result['meta'], ['total' => 5, 'page' => 1, 'limit' => 100]);
     }
 
@@ -177,6 +182,7 @@ final class LogsControllerTest
         $result = $this->api->logs(page: 2, limit: 2);
 
         Assert::same(\array_column($result['data'], 'id'), ['s1', 'm1']);
+        unset($result['meta']['cursor']);
         Assert::same($result['meta'], ['total' => 5, 'page' => 2, 'limit' => 2]);
         Assert::same($this->api->logs(limit: 501)['meta']['limit'], 100);
     }
@@ -260,6 +266,20 @@ final class LogsControllerTest
 
         Assert::instanceOf($result, Error::class);
         Assert::same($result->code, 400);
+    }
+
+    public function testListsTheLinesAfterACursorAndAnswersTheNextOne(): void
+    {
+        $this->fill();
+        $cursor = $this->streams->cursor()->encode();
+        $this->addLogs(new Log('s2', 'shop', 'info', 'Later', $this->now - 9000, Source::Sentry));
+        $this->events->add(new Event('m3', 'monolog', ['message' => 'Later', 'level_name' => 'INFO'], $this->now - 9000, 'shop'));
+
+        Assert::same($this->ids(since: $cursor), ['s2', 'm3']);
+        $next = $this->api->logs();
+        Assert::true(\is_array($next));
+        Assert::same($this->ids(since: $next['meta']['cursor']), []);
+        Assert::same($this->api->logs(since: 'soon')->httpCode(), 400);
     }
 
     /**

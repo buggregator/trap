@@ -25,6 +25,7 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Profile\ProfileReceivers;
+use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Feedback;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
 use Buggregator\Trap\Server\Telemetry\Log;
@@ -54,6 +55,7 @@ final class ApiController
         private readonly EventStore $events,
         private readonly TelemetryStore $telemetry,
         private readonly TraceInsights $insights,
+        private readonly Streams $streams,
     ) {}
 
     #[StaticRoute(Method::Get, 'api/sentry/counts')]
@@ -249,7 +251,10 @@ final class ApiController
      * One row per trace, the newest first: its root transaction, the one without a parent span, else
      * the earliest. Traces of spans only, without any transaction, are not listed.
      * The counts and the `status` of a row are of the {@see TraceSummary}; `root_status` is the root's own.
+     * `meta.cursor` is the cursor of the answer, for `since` of the next call.
      *
+     * @param string|null $since A cursor of the HTTP API or a time: only the traces that changed after it. Unlike
+     *        `from` and `to`, it compares the times Trap received them at, not the times of the senders.
      * @param string|null $source `sentry` or `otel`: traces with any part from it.
      * @param string|null $service Traces any part of which comes from the service.
      * @param string|null $name A part of the name of the root transaction, case-insensitive.
@@ -274,7 +279,15 @@ final class ApiController
         #[QueryParam] ?string $sort = null,
         #[QueryParam] int $page = 1,
         #[QueryParam] int $limit = 50,
+        #[QueryParam] ?string $since = null,
     ): array|Error {
+        try {
+            $after = $since === null ? null : $this->streams->since($since);
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        $cursor = $this->streams->cursor()->encode();
         if (!\in_array($source ?? '', self::SOURCES, true)) {
             return new Error('source must be sentry or otel', 400);
         }
@@ -315,6 +328,10 @@ final class ApiController
         /** @var list<array{Transaction, TraceView, Trace, TraceSummary|null, array{int, float|int}}> $rows */
         $rows = [];
         foreach ($this->telemetry->traces() as $trace) {
+            if ($after?->takesTrace($trace) === false) {
+                continue;
+            }
+
             $root = $trace->root($scope->project);
             if ($root === null
                 || !$scope->contains($root->project, $root->start)
@@ -356,6 +373,7 @@ final class ApiController
             static fn(array $row): array => $row[1]->row($row[0], $row[3] ?? $summary($row[2])),
             $result['data'],
         );
+        $result['meta']['cursor'] = $cursor;
 
         return $result;
     }

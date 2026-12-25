@@ -49,7 +49,8 @@ Such pages still send events: a request no UI route takes, Sentry's `/api/{proje
 before. Trap checks no `Host` header against DNS rebinding.
 
 The UI asks for no password or token, the [MCP token](mcp.md#security) included: anyone who reaches its port sees
-the caught events. Trap warns at startup when the port listens on a host other than a loopback one.
+the caught events. A test or a script reads them over the same [HTTP API](http-api.md). Trap warns at startup when
+the port listens on a host other than a loopback one.
 
 ```bash
 # UI on its own port 8080, no console output
@@ -134,7 +135,9 @@ its severity there too. It takes these filters:
 - `search`: every word occurs in the message or in a string or number value of
   context, extra or the attributes, not in a key or the channel, in any order. Case is ignored for Latin letters
   only. `"quoted text"` is one phrase;
-- `page` and `limit`: 100 lines by default, 500 at most.
+- `page` and `limit`: 100 lines by default, 500 at most;
+- `since`, Trap's own: the lines after a cursor, see [HTTP API](http-api.md#cursors). `meta.cursor` of the answer is
+  the next one.
 
 `GET /api/logs/facets` counts the lines under the same filters by `source`, `level`, `channel` and `service`. The
 counts of a facet leave out its own filter, and `source` and `level` list every value, zero included.

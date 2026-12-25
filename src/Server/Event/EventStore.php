@@ -67,11 +67,19 @@ final class EventStore implements \IteratorAggregate, \Countable
     /** @var list<StoreListener> */
     private array $listeners = [];
 
+    /** @var \Closure(): float */
+    private readonly \Closure $clock;
+
+    /**
+     * @param \Closure(): float|null $clock Current Unix time in seconds.
+     */
     public function __construct(
         private readonly Config $config = new Config(),
         private readonly Logger $logger = new Logger(),
+        ?\Closure $clock = null,
     ) {
         $this->id = \bin2hex(\random_bytes(4));
+        $this->clock = $clock ?? static fn(): float => \microtime(true);
     }
 
     public function listen(StoreListener $listener): void
@@ -121,7 +129,7 @@ final class EventStore implements \IteratorAggregate, \Countable
 
         /** @var non-empty-string $uuid */
         $uuid === $event->uuid or $event = $event->withUuid($uuid);
-        $record = new Record($event, ++$this->seq, $this->keepFrames ? $frames : []);
+        $record = new Record($event, ++$this->seq, $this->keepFrames ? $frames : [], ($this->clock)());
         $this->records[$uuid] = $record;
         $this->sorted = false;
 

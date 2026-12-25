@@ -14,6 +14,7 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as Asser
 use Buggregator\Trap\Server\Handler\Router\Attribute\QueryParam;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
+use Buggregator\Trap\Server\Stream\Streams;
 
 /**
  * The one {@see LogStream} of the Logs page, as buggregator/server answers it, with one level vocabulary,
@@ -40,10 +41,14 @@ final class LogsController
 
     public function __construct(
         private readonly LogStream $stream,
+        private readonly Streams $streams,
     ) {}
 
     /**
-     * A page of log lines, the newest first.
+     * A page of log lines, the newest first. `meta.cursor` is the cursor of the answer, for `since` of the next call.
+     *
+     * @param string|null $since A cursor of the HTTP API or a time: only the lines that came after it. Unlike
+     *        `from` and `to`, it compares the times Trap received them at, not the times of the senders.
      */
     #[StaticRoute(Method::Get, 'api/logs')]
     #[AssertSuccess(Method::Get, 'api/logs?source=monolog,otel&level=warn,error&search=%22disk+full%22&limit=50&page=2'),
@@ -62,14 +67,24 @@ final class LogsController
         #[QueryParam] ?string $search = null,
         #[QueryParam] int $page = 1,
         #[QueryParam] int $limit = 100,
+        #[QueryParam] ?string $since = null,
     ): array|Error {
         $filter = LogFilter::fromQuery($project, $window, $from, $to, $source, $level, $channel, $service, $traceId, $spanId, $search);
         if (\is_string($filter)) {
             return new Error($filter, 400);
         }
 
-        $result = Json::page($this->stream->lines($filter), Json::pageNumber($page), Json::limit($limit, 100));
+        try {
+            $after = $since === null ? null : $this->streams->since($since);
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        $cursor = $this->streams->cursor()->encode();
+        $lines = $this->stream->lines($filter, after: $after);
+        $result = Json::page($lines, Json::pageNumber($page), Json::limit($limit, 100));
         $result['data'] = \array_map(static fn(LogLine $line): array => $line->json(), $result['data']);
+        $result['meta']['cursor'] = $cursor;
 
         return $result;
     }

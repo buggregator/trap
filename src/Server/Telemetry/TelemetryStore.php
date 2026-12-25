@@ -62,6 +62,9 @@ final class TelemetryStore implements Processable
     /** @var list<Log> From the oldest */
     private array $logs = [];
 
+    /** @var \WeakMap<Log, float> Unix seconds each log of {@see self::$logs} was received at */
+    private \WeakMap $received;
+
     /**
      * @var array<string, array<string, array{int<0, max>, int<0, max>}>> Trace ID in lower case => project => its
      *      error lines and all its lines, of {@see self::$logs}
@@ -106,6 +109,9 @@ final class TelemetryStore implements Processable
         $this->maxMetrics = \max(1, $config->maxMetrics >= 1 ? $config->maxMetrics : $defaults->maxMetrics);
         $this->clock = $clock ?? static fn(): float => \microtime(true);
         $this->id = \bin2hex(\random_bytes(4));
+        /** @var \WeakMap<Log, float> $received */
+        $received = new \WeakMap();
+        $this->received = $received;
         $this->crons = new Crons(function (string $project): void {
             $this->tell($project, ['cron']);
         }, $logger);
@@ -161,6 +167,7 @@ final class TelemetryStore implements Processable
             $this->logs = self::trim($logs, $this->maxLogs);
             $dropped = \array_slice($logs, 0, \count($logs) - \count($this->logs));
             foreach ($batch->logs as $log) {
+                $this->received[$log] = $now;
                 $this->countLog($log, 1);
             }
             // A line pushed out by the limit changes the counts of its trace, not the trace: it is no news of it
@@ -250,6 +257,16 @@ final class TelemetryStore implements Processable
     public function logs(): array
     {
         return $this->logs;
+    }
+
+    /**
+     * When Trap received the log: Unix seconds by its clock, unlike {@see Log::$time} of the sender.
+     *
+     * @return float|null Null for a log this store never held.
+     */
+    public function received(Log $log): ?float
+    {
+        return $this->received[$log] ?? null;
     }
 
     /**
@@ -359,6 +376,7 @@ final class TelemetryStore implements Processable
         unset($this->traces[$traceId]);
         $trace->seq = ++$this->seq;
         $spans and $trace->spanSeq = $trace->seq;
+        $spans and $trace->spanUpdatedAt = $now;
         $trace->updatedAt = $now;
 
         return $this->traces[$traceId] = $trace;

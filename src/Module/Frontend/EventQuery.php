@@ -8,11 +8,14 @@ use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Previewable;
 use Buggregator\Trap\Server\Event\Searchable;
+use Buggregator\Trap\Server\Stream\Cursor;
+use Buggregator\Trap\Server\Stream\Since;
 
 /**
  * The events a list of the UI asks for, by the query parameters of buggregator/server:
- * `type`, `project`, `window`, `q`, `limit`, `offset`, and the feed filters as `host=web-1`,
- * `not.level=debug`, `tag=feature:checkout`. Values of one filter key are OR-ed, keys AND-ed.
+ * `type`, `project`, `window` or `from` and `to`, `q`, `limit`, `offset` or `page`, and the feed filters as
+ * `host=web-1`, `not.level=debug`, `tag=feature:checkout`. Values of one filter key are OR-ed, keys AND-ed.
+ * Trap adds `since`, a cursor of the HTTP API, which the caller reads.
  *
  * @internal
  */
@@ -31,10 +34,12 @@ final class EventQuery
 
     /**
      * @param float|null $since Events since this Unix time; all when null.
+     * @param float|null $until Events till this Unix time, inclusive; all when null.
      * @param list<array{key: non-empty-string, values: list<string>, not: bool}> $filters
      * @param list<non-empty-string> $words Words the search text of an event has all of, in lower case.
      * @param int<0, max> $limit The number of events; all when 0.
      * @param int<0, max> $offset
+     * @param Since|null $after Only the events after a cursor.
      */
     public function __construct(
         public readonly ?string $type = null,
@@ -44,13 +49,16 @@ final class EventQuery
         public readonly array $words = [],
         public readonly int $limit = 0,
         public readonly int $offset = 0,
+        public readonly ?float $until = null,
+        public readonly ?Since $after = null,
     ) {}
 
     /**
      * @param string $query A raw query string: PHP's own parsing keeps one value of a repeated key
      *        and turns the dot of `not.level` into an underscore.
+     * @param Since|null $after The `since` of the query, read by the caller.
      */
-    public static function fromQueryString(string $query): self
+    public static function fromQueryString(string $query, ?Since $after = null): self
     {
         $params = self::parse($query);
         $one = static fn(string $key): string => ($params[$key] ?? [])[0] ?? '';
@@ -85,15 +93,26 @@ final class EventQuery
 
         $type = $one('type');
         $project = $one('project');
+        $from = self::time($one('from'));
+        $until = self::time($one('to'));
+        // Bounded so that the offset of a page stays an int
+        $limit = \max(0, \min((int) $one('limit'), 1_000_000));
+        // As buggregator/server: an offset wins over a page
+        $offset = $one('offset') === ''
+            ? \max(0, \min((int) $one('page'), 1_000_000) - 1) * $limit
+            : \max(0, (int) $one('offset'));
 
         return new self(
             type: $type === '' ? null : $type,
             project: $project === '' ? null : $project,
-            since: self::since($one('window')),
+            // The window only without bounds of its own, as in buggregator/server
+            since: $from === null && $until === null ? self::since($one('window')) : $from,
             filters: \array_values($filters),
             words: self::words($one('q')),
-            limit: \max(0, (int) $one('limit')),
-            offset: \max(0, (int) $one('offset')),
+            limit: $limit,
+            offset: $offset,
+            until: $until,
+            after: $after,
         );
     }
 
@@ -155,6 +174,8 @@ final class EventQuery
         if ($this->type !== null && $event->type !== $this->type
             || $this->project !== null && $event->projectKey() !== $this->project
             || $this->since !== null && $event->timestamp < $this->since
+            || $this->until !== null && $event->timestamp > $this->until
+            || $this->after?->takesEvent($event) === false
         ) {
             return false;
         }
@@ -265,6 +286,29 @@ final class EventQuery
                 $buckets,
             )),
         ];
+    }
+
+    /**
+     * A bound of `from` or `to`, as buggregator/server reads it: Unix seconds, RFC 3339, or a date with or without
+     * a time in UTC; none for another value, a date that does not exist, or a time before 1970.
+     */
+    private static function time(string $value): ?float
+    {
+        $value = \trim($value);
+        if (\is_numeric($value)) {
+            $time = (float) $value;
+
+            return $time > 0 && \is_finite($time) ? $time : null;
+        }
+
+        $date = '/^(\d{4}-\d\d-\d\d)(?:(T\d\d:\d\d:\d\d(?:\.\d+)?)(Z|[+-]\d\d:\d\d)?)?$/';
+        try {
+            return \preg_match($date, $value, $m, \PREG_UNMATCHED_AS_NULL) === 1
+                ? Cursor::parse(\implode('', [$m[1], $m[2] ?? 'T00:00:00', $m[3] ?? 'Z']))->time
+                : null;
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

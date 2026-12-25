@@ -2,31 +2,29 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Sentry\Mcp;
+namespace Buggregator\Trap\Server\Telemetry;
 
-use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
-use Buggregator\Trap\Server\Telemetry\Log;
-use Buggregator\Trap\Server\Telemetry\TelemetryListener;
-use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**
- * The order the log lines of both stores were added in, for the cursor of `logs_list` and `logs_wait`: the Monolog
- * records of the {@see EventStore} and the Sentry and OpenTelemetry logs of the {@see TelemetryStore} share one
- * sequence. A record updated in place by its replace key takes the next number, as a new line does; a deleted one
- * leaves the journal, and so does a log pushed out of the telemetry store.
+ * The order the log lines of both stores were added in, for the cursors of `logs_list`, `logs_wait` and the HTTP
+ * API: the Monolog records of the {@see EventStore} and the Sentry and OpenTelemetry logs of the {@see TelemetryStore}
+ * share one sequence. A record updated in place by its replace key takes the next number, as a new line does;
+ * a deleted one leaves the journal, and so does a log pushed out of the telemetry store.
  *
- * A container singleton, created with the log tools: the lines stored before take numbers in the order of the event
- * store, then of the telemetry store.
+ * A container singleton, created with the log tools or the cursors of the HTTP API: the lines stored before take
+ * numbers in the order of the event store, then of the telemetry store.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Sentry\Mcp
  */
 final class LogJournal implements StoreListener, TelemetryListener
 {
+    /** The event type of the Monolog records */
+    private const MONOLOG = 'monolog';
+
     /**
      * A random ID of the journal, and so of the Trap process: cursors of another process mean nothing here.
      * @var non-empty-string
@@ -71,7 +69,7 @@ final class LogJournal implements StoreListener, TelemetryListener
     #[\Override]
     public function added(Record $record): void
     {
-        $record->event->type === LogLine::MONOLOG and $this->addRecord($record->event->uuid);
+        $record->event->type === self::MONOLOG and $this->addRecord($record->event->uuid);
     }
 
     #[\Override]
@@ -142,6 +140,25 @@ final class LogJournal implements StoreListener, TelemetryListener
         $this->syncLogs();
 
         return isset($this->entries[$seq]);
+    }
+
+    /**
+     * The number of the line, the last one of a Monolog record updated in place.
+     *
+     * @param Event|Log $line A Monolog event or a log of the telemetry store.
+     *
+     * @return int<1, max>|null Null for a line not in the stream.
+     */
+    public function seqOf(Event|Log $line): ?int
+    {
+        if ($line instanceof Event) {
+            return $this->records[$line->uuid] ?? null;
+        }
+
+        $this->syncLogs();
+        $seq = $this->logs[$line] ?? null;
+
+        return $seq !== null && isset($this->entries[$seq]) ? $seq : null;
     }
 
     /**
