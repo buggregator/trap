@@ -6,16 +6,18 @@ namespace Buggregator\Trap\Module\Monolog;
 
 use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Monolog\Console\Renderer;
+use Buggregator\Trap\Module\Monolog\Frontend\Failure;
 use Buggregator\Trap\Module\Monolog\Frontend\Mapper;
 use Buggregator\Trap\Module\Monolog\Traffic\Dispatcher;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\ProvidesFailures;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 use Buggregator\Trap\Server\Traffic\ProvidesDispatchers;
 
 /**
  * @internal
  */
-final class Module implements ProvidesDispatchers, ProvidesFrameTypes, ProvidesRenderers, ProvidesEvents
+final class Module implements ProvidesDispatchers, ProvidesFrameTypes, ProvidesRenderers, ProvidesEvents, ProvidesFailures
 {
     #[\Override]
     public function dispatchers(): array
@@ -45,5 +47,11 @@ final class Module implements ProvidesDispatchers, ProvidesFrameTypes, ProvidesR
     public function eventTypes(): array
     {
         return ['monolog'];
+    }
+
+    #[\Override]
+    public function failureDetectors(): array
+    {
+        return ['monolog_error' => Failure::class];
     }
 }

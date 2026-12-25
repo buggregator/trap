@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
 use Buggregator\Trap\Module\Frontend\Config\Frontend;
 use Buggregator\Trap\Module\Frontend\Service;
+use Buggregator\Trap\Module\Frontend\TestingApi;
 use Buggregator\Trap\Module\Frontend\UiControllers;
 use Buggregator\Trap\Module\HttpDump\Frame as HttpDumpFrame;
 use Buggregator\Trap\Module\HttpDump\Module as HttpDumpModule;
@@ -42,7 +43,7 @@ final class UiContributionsTest
     {
         $controllers = (self::container())->get(UiControllers::class);
 
-        Assert::same(self::classes($controllers->api()), [Service::class, ApiController::class]);
+        Assert::same(self::classes($controllers->api()), [Service::class, TestingApi::class, ApiController::class]);
         Assert::same(self::classes($controllers->assets()), [AssetsController::class]);
     }
 

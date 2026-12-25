@@ -256,6 +256,23 @@ final class ServiceTest
         Assert::same($service->eventShow('missing')->httpCode(), 404);
     }
 
+    public function testClearOfAllButPinnedForgetsThePushedOutEventsAndAFilteredOneDoesNot(): void
+    {
+        [$service, $storage] = self::service();
+        $storage->pin('d1');
+        $forgot = 0;
+        $storage->watchPushOut(static fn() => null, static function () use (&$forgot): void {
+            ++$forgot;
+        });
+
+        $service->eventsDelete(type: 'smtp', keep_pinned: true);
+        Assert::same($forgot, 0);
+        $service->eventsDelete(keep_pinned: true);
+        Assert::same($forgot, 1);
+        $service->eventsDelete();
+        Assert::same($forgot, 2);
+    }
+
     public function testDeletesEventsOfProject(): void
     {
         [$service, $storage] = self::service();

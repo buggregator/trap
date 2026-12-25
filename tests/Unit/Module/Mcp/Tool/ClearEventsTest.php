@@ -72,6 +72,22 @@ final class ClearEventsTest
         Assert::string((string) $listener->calls[0])->startsWith('removed:');
     }
 
+    public function testClearOfAllButPinnedForgetsThePushedOutEventsAndAFilteredOneDoesNot(): void
+    {
+        $trap = self::trap();
+        self::pin($trap, 'monolog');
+        $forgot = 0;
+        $trap->store->watchPushOut(static fn() => null, static function () use (&$forgot): void {
+            ++$forgot;
+        });
+
+        $trap->get(ClearEvents::class)->call(['type' => 'var-dump', 'project' => 'shop']);
+        Assert::same($forgot, 0);
+
+        $trap->get(ClearEvents::class)->call([]);
+        Assert::same($forgot, 1);
+    }
+
     public function testKeepsPinnedEvents(): void
     {
         $trap = self::trap();

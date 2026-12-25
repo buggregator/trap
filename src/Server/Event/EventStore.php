@@ -58,6 +58,12 @@ final class EventStore implements \IteratorAggregate, \Countable
     /** @var array<non-empty-string, non-empty-string> The UUID of the last event that replaced a stored event */
     private array $lastAlias = [];
 
+    /** @var list<\Closure(Record): void> Told of each record the {@see Config::$maxEvents} limit pushes out */
+    private array $pushOutWatchers = [];
+
+    /** @var list<\Closure(): void> Told when the pushed-out records are to be forgotten */
+    private array $forgetWatchers = [];
+
     private bool $sorted = false;
     private bool $keepFrames = false;
 
@@ -149,13 +155,26 @@ final class EventStore implements \IteratorAggregate, \Countable
 
         if (\count($this->records) > $this->config->maxEvents) {
             $oldest = $this->oldest($event);
+            $pushedOut = $this->records[$oldest];
             if ($oldest === $event->uuid) {
                 // Older than the one to push out: the listeners never see it
                 unset($this->records[$oldest]);
-                return $record;
+            } else {
+                $this->delete($oldest, bulk: true);
             }
 
-            $this->delete($oldest, bulk: true);
+            foreach ($this->pushOutWatchers as $watcher) {
+                try {
+                    $watcher($pushedOut);
+                } catch (\Throwable $e) {
+                    // The event is stored by now: the listeners still have to hear of it
+                    $this->logger->exception($e, 'Event store push out watcher failed');
+                }
+            }
+
+            if ($oldest === $event->uuid) {
+                return $record;
+            }
         }
 
         if ($event->replaceKey !== null) {
@@ -186,6 +205,7 @@ final class EventStore implements \IteratorAggregate, \Countable
         $this->lastAlias = [];
 
         $this->notify(static fn(StoreListener $listener) => $listener->cleared());
+        $this->forgetPushedOut();
     }
 
     /**
@@ -258,6 +278,36 @@ final class EventStore implements \IteratorAggregate, \Countable
         $uuid = $this->resolve($uuid);
 
         return $uuid === '' ? null : $this->records[$uuid] ?? null;
+    }
+
+    /**
+     * Tells the watcher of each record the events limit pushes out, as it was stored, an event pushed out as it comes
+     * included: a reader of what was stored in a period needs what it no longer finds. A delete or a clear is no push
+     * out.
+     *
+     * @param \Closure(Record): void $watcher
+     * @param \Closure(): void|null $forget Told when the pushed-out records are to be forgotten: on a clear of all the
+     *        events, or of all those not pinned, see {@see forgetPushedOut()}.
+     */
+    public function watchPushOut(\Closure $watcher, ?\Closure $forget = null): void
+    {
+        $this->pushOutWatchers[] = $watcher;
+        $forget === null or $this->forgetWatchers[] = $forget;
+    }
+
+    /**
+     * Tells the watchers of the push outs to forget the pushed-out records: a clear that deleted every event not pinned
+     * deletes them too, as no pushed-out record is pinned. {@see clear()} tells them by itself.
+     */
+    public function forgetPushedOut(): void
+    {
+        foreach ($this->forgetWatchers as $forget) {
+            try {
+                $forget();
+            } catch (\Throwable $e) {
+                $this->logger->exception($e, 'Event store push out watcher failed to forget');
+            }
+        }
     }
 
     /**

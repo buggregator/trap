@@ -63,25 +63,44 @@ final class Streams
      */
     public function since(string $value): Since
     {
-        \trim($value) === '' and throw new \InvalidArgumentException('since: empty, leave it out instead');
+        $since = $this->read('since', $value);
+        if (!$since->exact && $since->cursor->time > ($this->clock)()) {
+            throw new \InvalidArgumentException(\sprintf(
+                'since: "%s" is later than the clock of Trap; take a cursor from /api/events/cursor',
+                $value,
+            ));
+        }
+
+        return $since;
+    }
+
+    /**
+     * Reads the `until` parameter: what is not after it is up to it. Unlike `since`, it may be later than now.
+     *
+     * @throws \InvalidArgumentException With the message for the client: a value that is no cursor or time, or empty.
+     */
+    public function until(string $value): Since
+    {
+        return $this->read('until', $value);
+    }
+
+    /**
+     * @throws \InvalidArgumentException
+     */
+    private function read(string $name, string $value): Since
+    {
+        \trim($value) === '' and throw new \InvalidArgumentException("{$name}: empty, leave it out instead");
 
         try {
             $cursor = Cursor::parse($value);
         } catch (\InvalidArgumentException $e) {
-            throw new \InvalidArgumentException('since: ' . $e->getMessage(), previous: $e);
+            throw new \InvalidArgumentException("{$name}: " . $e->getMessage(), previous: $e);
         }
 
         $exact = $cursor->process === $this->process
             && $cursor->events <= $this->events->cursor()
             && $cursor->traces <= $this->telemetry->cursor()
             && $cursor->logs <= $this->journal->cursor();
-
-        if (!$exact && $cursor->time > ($this->clock)()) {
-            throw new \InvalidArgumentException(\sprintf(
-                'since: "%s" is later than the clock of Trap; take a cursor from /api/events/cursor',
-                $value,
-            ));
-        }
 
         return new Since($cursor, $exact, $this->events, $this->telemetry, $this->journal);
     }

@@ -56,3 +56,60 @@ the pages shifts them, so an older one may come twice.
   root transaction.
 - `GET /api/logs`: the Monolog records and the Sentry and OpenTelemetry logs in one stream, see
   [Logs and feed filters](web-ui.md#logs-and-feed-filters).
+
+## Waiting for events
+
+`GET /api/events/wait` holds the request until the events come, as Buggregator Server does, so a test needs no sleep
+or retry loop:
+
+```bash
+CURSOR=$(curl -s localhost:8000/api/events/cursor | jq -r .cursor)
+./run-the-scenario.sh
+curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | jq -r .payload.subject
+```
+
+- `type`: an event type, or `*` for any; required.
+- `since`: a cursor or a time, as above. Without it, a stored event matches at once.
+- `project`, the feed filters as `level=error`, `not.channel=doctrine` or `tag=release:1.2` (a tag as `name:value`),
+  and `q`: as on `/api/events`.
+- `count`: how many matching events to wait for, 1 to 100. Without it the answer is the event itself, with it
+  `{"data": [...]}`: the newest `count` matching events, the first stored first.
+- `timeout`: `15s` by default, at most `60s`, as `500ms`, `20s`, `1m` or plain seconds: one unit, not `1m30s`.
+  On it the answer is `408` with how many matching events came:
+  `{"message": "timeout: 1 of 2 matching events after 20s", "code": 408}`.
+
+A parameter it does not know, an empty one (`since=$CURSOR` with the variable unset) or one not in UTF-8 is `400`:
+read as absent, either would widen the wait, and the test could pass on the wrong event.
+
+## Asserting no errors
+
+`GET /api/assert/no-errors` tells whether the application stayed clean, as Buggregator Server does:
+
+```bash
+curl -sf "localhost:8000/api/assert/no-errors?since=$CURSOR&include=sentry,monolog_error&fail_status=422"
+```
+
+It answers `{"ok": false, "error_count": 2, "violations": [...]}`, at most 100 violations, each with its `source`,
+`uuid`, `type`, `project`, `timestamp` and a `message` cut at 500 characters with `…`, the last changed first.
+
+- `include`: the kinds of failure, a comma list, `sentry` by default:
+  - `sentry`: a Sentry error of any level but `debug`, `info`, `log` and `warning`; one without a level is an error.
+    Its message is the thrown exception as `Type: message`, else the message of the event. Transactions and user
+    feedback are no errors;
+  - `monolog_error`: a Monolog record of the level `ERROR` or above, by `level_name` or by the number in `level`, as
+    `channel.LEVEL: message`;
+  - `proxy_5xx` is `400`: Trap has no HTTP proxy. A kind whose module is off is `400` too: no events, no answer.
+- `since` and `until`: cursors or times; the events stored after `since` and up to `until`. `until` may be later
+  than now; earlier than `since`, it is `400`.
+- `project`: only the events of the project.
+- `fail_status`: the HTTP status of an answer with failures, 400 to 599; 200 by default, so read `ok`.
+
+Trap keeps the last [`maxEvents`](configuration.md#trapxml) events, 200 by default, and pushes out the oldest, but
+it keeps the failures of the pushed-out events for this check, the last 1000 of all kinds: an error stays an error
+after the feed has lost it, even when a later event replaces it through its replace key. When more failures were
+pushed out and some dropped ones of the kinds asked may be in the period, the answer is `409`, not a wrong `ok`:
+raise `maxEvents`, or check a shorter period: a later `since` or an earlier `until`. Without `since` the period is
+everything since Trap started. A clear of all the events, or of all those not pinned, forgets the kept failures too;
+a delete of one event or a clear of a type or a project deletes only the events the feed still has.
+
+A parameter it does not know or an empty one is `400`, as for the wait.

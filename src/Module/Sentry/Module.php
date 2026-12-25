@@ -16,6 +16,7 @@ use Buggregator\Trap\Module\Sentry\Frontend\ApiController;
 use Buggregator\Trap\Module\Sentry\Frontend\ClearController;
 use Buggregator\Trap\Module\Sentry\Frontend\CronController;
 use Buggregator\Trap\Module\Sentry\Frontend\EnvelopeMapper;
+use Buggregator\Trap\Module\Sentry\Frontend\Failure;
 use Buggregator\Trap\Module\Sentry\Frontend\LogsController;
 use Buggregator\Trap\Module\Sentry\Frontend\QueueController;
 use Buggregator\Trap\Module\Sentry\Frontend\StoreMapper;
@@ -29,6 +30,7 @@ use Buggregator\Trap\Module\Sentry\Mcp\ListQueueJobs;
 use Buggregator\Trap\Module\Sentry\Mcp\SentryView;
 use Buggregator\Trap\Module\Sentry\Mcp\WaitForLogs;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\ProvidesFailures;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 
@@ -40,6 +42,7 @@ final class Module implements
     ProvidesFrameTypes,
     ProvidesRenderers,
     ProvidesEvents,
+    ProvidesFailures,
     ProvidesEventViews,
     ProvidesMcpTools,
     ProvidesUi
@@ -105,5 +108,11 @@ final class Module implements
     public function uiAssetsControllers(): array
     {
         return [];
+    }
+
+    #[\Override]
+    public function failureDetectors(): array
+    {
+        return ['sentry' => Failure::class];
     }
 }

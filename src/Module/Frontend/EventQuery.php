@@ -60,7 +60,7 @@ final class EventQuery
      */
     public static function fromQueryString(string $query, ?Since $after = null): self
     {
-        $params = self::parse($query);
+        $params = self::params($query);
         $one = static fn(string $key): string => ($params[$key] ?? [])[0] ?? '';
 
         /** @var array<non-empty-string, array{key: non-empty-string, values: list<string>, not: bool}> $filters */
@@ -133,6 +133,47 @@ final class EventQuery
         }
 
         return \microtime(true) - \min($seconds, (float) self::MAX_SPAN);
+    }
+
+    /**
+     * The parameters of a raw query string as written: unlike PHP's own parsing, every value of a repeated key, and
+     * `not.level` with its dot.
+     *
+     * @return array<non-empty-string, list<string>>
+     */
+    public static function params(string $query): array
+    {
+        $params = [];
+        foreach (\explode('&', $query) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $at = \strpos($pair, '=');
+            $name = \urldecode($at === false ? $pair : \substr($pair, 0, $at));
+            // Not a filter: a numeric key would turn into an integer one
+            \is_numeric($name) || $name === ''
+                or $params[$name][] = $at === false ? '' : \urldecode(\substr($pair, $at + 1));
+        }
+
+        /** @var array<non-empty-string, list<string>> */
+        return $params;
+    }
+
+    /**
+     * The same query of events of any type.
+     */
+    public function anyType(): self
+    {
+        return new self(
+            project: $this->project,
+            since: $this->since,
+            filters: $this->filters,
+            words: $this->words,
+            limit: $this->limit,
+            offset: $this->offset,
+            until: $this->until,
+            after: $this->after,
+        );
     }
 
     /**
@@ -309,26 +350,6 @@ final class EventQuery
         } catch (\InvalidArgumentException) {
             return null;
         }
-    }
-
-    /**
-     * @return array<non-empty-string, list<string>>
-     */
-    private static function parse(string $query): array
-    {
-        $params = [];
-        foreach (\explode('&', $query) as $pair) {
-            if ($pair === '') {
-                continue;
-            }
-            [$name, $value] = \explode('=', $pair, 2) + [1 => ''];
-            $name = \urldecode($name);
-            // Not a filter: a numeric key would turn into an integer one
-            \is_numeric($name) || $name === '' or $params[$name][] = \urldecode($value);
-        }
-
-        /** @var array<non-empty-string, list<string>> */
-        return $params;
     }
 
     /**

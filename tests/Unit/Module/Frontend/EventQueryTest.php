@@ -37,6 +37,16 @@ final class EventQueryTest
         Assert::same($query->offset, 2);
     }
 
+    public function testReadsTheParametersAsWritten(): void
+    {
+        Assert::same(EventQuery::params('a=1&&b=x%3Dy=z&flag&0=n&=e&not.level=error&a=2'), [
+            'a' => ['1', '2'],
+            'b' => ['x=y=z'],
+            'flag' => [''],
+            'not.level' => ['error'],
+        ]);
+    }
+
     #[DataSet(['limit=-5', 0, 0])]
     #[DataSet(['limit=2000000', 1_000_000, 0], 'a limit up to a million')]
     #[DataSet(['limit=10&page=3', 10, 20])]
