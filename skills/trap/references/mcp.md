@@ -46,6 +46,7 @@ The argument schema of each tool is in its `inputSchema` (`mcp.php tools <name>`
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
 | `events_list`     | The events changed after `since`, oldest first; with `order: newest` the latest ones                  |
 | `events_wait`     | Waits until `count` events (1 by default) match, up to `timeout` seconds (30, at most 50)             |
+| `events_facets`   | Counts the values of `type`, `project` and each field over the events matching a filter, most first   |
 | `event_get`       | One event as plain text; `format: payload` the web UI payload and [assets](#assets) as an object      |
 | `event_delete`    | Deletes events by `uuid` or `uuids`                                                                   |
 | `events_clear`    | Deletes the events matching a filter, or all; pinned ones stay unless `include_pinned: true`          |
@@ -108,7 +109,8 @@ file. A client of protocol `2025-03-26` gets no `resource_link`: the URIs are in
 
 ## Filters
 
-`events_list`, `events_wait` and `events_clear` take the same filter; an event matches all the arguments given.
+`events_list`, `events_wait`, `events_clear` and `events_facets` take the same filter; an event matches all the
+arguments given.
 
 | Argument  | Matches                                                                                                                 |
 | --------- | ----------------------------------------------------------------------------------------------------------------------- |

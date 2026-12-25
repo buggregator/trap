@@ -1,6 +1,7 @@
 # The event filter
 
-`events_list`, `events_wait` and `events_clear` take the same filter. An event must match all the arguments given.
+`events_list`, `events_wait`, `events_clear` and `events_facets` take the same filter. An event must match all the
+arguments given.
 Schema: [event_filter.json](../schemas/event_filter.json).
 
 | Argument  | Type           | Matches                                                                      |

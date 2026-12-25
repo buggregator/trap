@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://buggregator.dev/spec/mcp/0/event_filter.json",
-    "title": "The event filter of events_list, events_wait and events_clear",
+    "title": "The event filter of events_list, events_wait, events_clear and events_facets",
     "$defs": {
         "time": {
             "anyOf": [
