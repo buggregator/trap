@@ -18,7 +18,7 @@ final class Record
      * @param list<Frame> $frames Frames the event is made of, in the order they came; empty for an event
      *        stored without them, or in a store that does not keep them.
      * @param float $storedAt Unix seconds of the last change by the clock of the store. Unlike {@see Event::$timestamp},
-     *        which a protocol may take from the start of a connection that carries many events.
+     *        which may be the start of the request or the connection that brought the event.
      */
     public function __construct(
         public readonly Event $event,

@@ -27,8 +27,8 @@ stores, as `2026-12-25T10:00:00.123456Z~1a2b3c4d.12.3.40`:
 
 `since` also takes a plain time, as Buggregator Server's cursor is: RFC 3339 (`2026-12-25T10:00:00.123456789Z`),
 Unix seconds or Unix milliseconds; encode the `+` of an offset as `%2B`, or send the time in UTC with `Z`. It
-compares the time Trap stored an item at, by Trap's clock: not a time the sender put in it, nor the time a
-connection opened, which a Monolog socket of a long-running worker gives all its records.
+compares the time Trap stored an item at, by Trap's clock: not a time the sender put in it, nor the start of the
+request or the connection that brought it.
 
 `since` answers `400` when it is empty, is no cursor or time, or is a time later than Trap's clock: read as absent, it
 would let the test pass on the wrong events.

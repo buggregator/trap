@@ -29,7 +29,7 @@ final class StreamClientMock implements StreamClient
         private readonly \Generator $generator,
         private readonly float $silence,
         private readonly bool $tls,
-        private readonly \DateTimeInterface $createdAt = new \DateTimeImmutable(),
+        private readonly \DateTimeImmutable $createdAt = new \DateTimeImmutable(),
     ) {
         $this->queue = new \SplQueue();
         // init the Generator
@@ -41,13 +41,15 @@ final class StreamClientMock implements StreamClient
      * @param float $silence What {@see self::silence()} reports: a fixed value keeps tests independent of
      *        how long they run.
      * @param bool $tls Whether the server has TLS on: the stream can switch to it.
+     * @param \DateTimeImmutable $createdAt When the connection opened.
      */
     public static function createFromGenerator(
         \Generator $generator,
         float $silence = 0.0,
         bool $tls = false,
+        \DateTimeImmutable $createdAt = new \DateTimeImmutable(),
     ): self {
-        return new self($generator, $silence, $tls);
+        return new self($generator, $silence, $tls, $createdAt);
     }
 
     public function hasData(): bool
