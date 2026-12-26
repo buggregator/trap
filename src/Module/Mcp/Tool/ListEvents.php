@@ -6,10 +6,10 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\OldRoute;
 use Buggregator\Trap\Module\Mcp\RenamedTool;
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TextCache;
 
 /**
  * The events added or updated after a cursor that match a filter, with a summary line and the fields each.

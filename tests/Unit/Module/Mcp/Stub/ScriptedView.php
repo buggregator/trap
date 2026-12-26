@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Stub;
 
-use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventView;
 
 /**
  * Renders every event as its `text` payload, after `$delay` microseconds, and counts the renders.

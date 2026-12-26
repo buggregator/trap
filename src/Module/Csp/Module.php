@@ -9,8 +9,8 @@ use Buggregator\Trap\Module\Csp\Console\Renderer;
 use Buggregator\Trap\Module\Csp\Frontend\Mapper;
 use Buggregator\Trap\Module\Csp\Http\CspTrap;
 use Buggregator\Trap\Module\Csp\Mcp\CspView;
-use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\View\ProvidesEventViews;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 

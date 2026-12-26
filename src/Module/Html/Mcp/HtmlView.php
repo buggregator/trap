@@ -6,11 +6,11 @@ namespace Buggregator\Trap\Module\Html\Mcp;
 
 use Buggregator\Trap\Module\Html\Frontend\Mapper;
 use Buggregator\Trap\Module\Html\Frontend\Payload;
-use Buggregator\Trap\Module\Mcp\View\EventFields;
-use Buggregator\Trap\Module\Mcp\View\EventView;
-use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventFields;
+use Buggregator\Trap\Server\Event\View\EventView;
+use Buggregator\Trap\Server\Event\View\PayloadSummary;
 use Buggregator\Trap\Support\Measure;
 
 /**

@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Tracing\Mcp;
 
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TraceError;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TraceError;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
 /**

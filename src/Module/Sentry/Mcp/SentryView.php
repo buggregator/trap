@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Mcp;
 
-use Buggregator\Trap\Module\Mcp\View\EventFields;
-use Buggregator\Trap\Module\Mcp\View\EventView;
-use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
-use Buggregator\Trap\Module\Mcp\View\TraceError;
-use Buggregator\Trap\Module\Mcp\View\TraceErrors;
 use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventFields;
+use Buggregator\Trap\Server\Event\View\EventView;
+use Buggregator\Trap\Server\Event\View\PayloadSummary;
+use Buggregator\Trap\Server\Event\View\TraceError;
+use Buggregator\Trap\Server\Event\View\TraceErrors;
 
 /**
  * Sentry events for the MCP tools: the summary, the fields, and the text of {@see SentryText} in place of

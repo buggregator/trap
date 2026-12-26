@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
+namespace Buggregator\Trap\Tests\Unit\Server\Event\View;
 
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Module\Profiler\Frame\Payload;
 use Buggregator\Trap\Module\Profiler\Frame\Type;
 use Buggregator\Trap\Module\Profiler\InterimFrame;
@@ -14,6 +12,8 @@ use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Server\Config\Events;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TextCache;
 use Buggregator\Trap\Server\Proto\Frame;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ScriptedView;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
