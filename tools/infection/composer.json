@@ -3,6 +3,11 @@
         "infection/infection": "^0.35",
         "testo/bridge-infection": "^0.1.9"
     },
+    "autoload": {
+        "psr-4": {
+            "Buggregator\\Trap\\Infection\\": "src/"
+        }
+    },
     "config": {
         "allow-plugins": {
             "infection/extension-installer": true
