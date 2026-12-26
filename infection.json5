@@ -10,7 +10,6 @@
     "testFrameworkOptions": "--suite=Unit",
     "tmpDir": "runtime",
     "timeout": 10,
-    "bootstrap": "tests/Mutator/bootstrap.php",
     "logs": {
         "text": "runtime/infection.log",
         "github": true,
@@ -20,6 +19,6 @@
     },
     "mutators": {
         "@default": true,
-        "Buggregator\\Trap\\Tests\\Mutator\\GuardRemoval": true
+        "Buggregator\\Trap\\Infection\\Mutator\\GuardRemoval": true
     }
 }

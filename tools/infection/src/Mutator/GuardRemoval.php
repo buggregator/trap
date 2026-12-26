@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Mutator;
+namespace Buggregator\Trap\Infection\Mutator;
 
 use Infection\Mutator\Definition;
 use Infection\Mutator\Mutator;
