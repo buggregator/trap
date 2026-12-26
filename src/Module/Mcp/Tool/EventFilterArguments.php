@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TextCache;
 
 /**
  * The filter arguments the event tools share: `type`, `project`, `from`, `to`, `search`, `regex` and `where`.

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\View;
+namespace Buggregator\Trap\Server\Event\View;
 
 /**
  * An error event of a trace, as `trace_get` lists it among the related errors: a Sentry error with the trace ID.

@@ -7,11 +7,11 @@ namespace Buggregator\Trap\Module\Csp\Mcp;
 use Buggregator\Trap\Module\Csp\Console\Renderer;
 use Buggregator\Trap\Module\Csp\Frontend\Mapper;
 use Buggregator\Trap\Module\Csp\Report;
-use Buggregator\Trap\Module\Mcp\View\EventFields;
-use Buggregator\Trap\Module\Mcp\View\EventView;
-use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventFields;
+use Buggregator\Trap\Server\Event\View\EventView;
+use Buggregator\Trap\Server\Event\View\PayloadSummary;
 
 /**
  * Security reports for the MCP tools: the summary and the fields; the text is the console one.

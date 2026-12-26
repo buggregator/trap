@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
+namespace Buggregator\Trap\Tests\Unit\Server\Event\View;
 
-use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\ViewModule;
 use Internal\Container\ObjectContainer;
 use Testo\Assert;

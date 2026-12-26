@@ -6,7 +6,6 @@ namespace Buggregator\Trap\Module\Profiler;
 
 use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Frontend\ProvidesUi;
-use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Module\Mcp\ProvidesMcpTools;
 use Buggregator\Trap\Module\Profiler\Config\Phpspy;
 use Buggregator\Trap\Module\Profiler\Config\SPX;
@@ -29,6 +28,7 @@ use Buggregator\Trap\Module\Profiler\Mcp\ProfileView;
 use Buggregator\Trap\Module\Profiler\Sentry\Receiver as SentryReceiver;
 use Buggregator\Trap\Module\Profiler\Traffic\BlackfireDispatcher;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\View\ProvidesEventViews;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Profile\ProfileReceivers;
 use Buggregator\Trap\Server\Profile\ProvidesProfileReceivers;

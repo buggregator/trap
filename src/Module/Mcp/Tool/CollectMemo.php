@@ -10,7 +10,7 @@ use Buggregator\Trap\Server\Event\Record;
  * What {@see ListEvents::collect()} called again with the same filter and text length can reuse: whether a record
  * matches, and the listed entry of a matching one. Both depend only on the record, whose content keeps its sequence
  * number, so an entry holds while the record is the stored one — provided the event views render the same event
- * the same way, as {@see \Buggregator\Trap\Module\Mcp\View\TextCache} also takes.
+ * the same way, as {@see \Buggregator\Trap\Server\Event\View\TextCache} also takes.
  *
  * Without the memo a wait searching large texts would check every record since its `since` again on each change.
  *

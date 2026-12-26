@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
+namespace Buggregator\Trap\Tests\Unit\Server\Event\View;
 
 use Buggregator\Trap\Module\Mailer\Contact;
-use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
 use Buggregator\Trap\Module\Ray\Frontend\Payload as RayPayload;
 use Buggregator\Trap\Module\VarDumper\Frame as VarDumperFrame;
 use Buggregator\Trap\Module\VarDumper\Frontend\Mapper as VarDumperMapper;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\PayloadSummary;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Testo\Assert;
 use Testo\Codecov\Covers;

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\XDebugTrace\Mcp;
 
-use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Module\XDebugTrace\Frame;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventView;
 
 /**
  * A summary line of a trace for the MCP listings; the console renderer gives the full text.
