@@ -47,6 +47,26 @@ final class Scope
     }
 
     /**
+     * Refuses a period of a wait that no bound reads, and `window` with `from` or `to`, which turn it off: dropped, as
+     * the lists drop them, either would widen the wait.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function check(?string $window, ?string $from, ?string $to): void
+    {
+        foreach (['from' => $from, 'to' => $to] as $name => $value) {
+            $value === null || self::parseTime($value) !== null
+                or throw new \InvalidArgumentException("{$name}: Unix seconds or an ISO 8601 date");
+        }
+
+        $window === null || \strtolower(\trim($window)) === 'all' || self::parseWindow($window) !== null
+            or throw new \InvalidArgumentException('window: a period as 15m, 1h or 7d, or all');
+        // `from` and `to` turn the window off
+        $window === null || $from === null && $to === null
+            or throw new \InvalidArgumentException('window: leave it out with from or to');
+    }
+
+    /**
      * @return int<1, max>|null Seconds; null for no bound.
      */
     public static function parseWindow(?string $window): ?int

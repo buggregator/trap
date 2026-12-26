@@ -81,6 +81,27 @@ curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | 
 A parameter it does not know, an empty one (`since=$CURSOR` with the variable unset) or one not in UTF-8 is `400`:
 read as absent, either would widen the wait, and the test could pass on the wrong event.
 
+## Waiting for traces and log lines
+
+Trap's own `GET /api/traces/wait` and `GET /api/logs/wait` wait the same way for what `/api/traces` and `/api/logs`
+list; Buggregator Server has no such endpoints.
+
+```bash
+curl -sf "localhost:8000/api/traces/wait?name=checkout&since=$CURSOR" | jq -r .trace_id
+curl -sf "localhost:8000/api/logs/wait?level=error&count=2&since=$CURSOR" | jq -r '.data[].body'
+```
+
+- They take the filters of their list, without its page and sort: `project`, `window` or `from` and `to`, `source`,
+  `service`, `name`, `min_duration`, `has_errors` for traces; `project`, `window` or `from` and `to`, `source`,
+  `level`, `channel`, `service`, `trace_id`, `span_id`, `search` for log lines.
+- `since`, `count` and `timeout` as for events. The answer is a row of the list, or `{"data": [...]}` with `count`.
+- A trace matches when it got a span or a transaction after `since`; `count` takes the newest by that change. Log
+  lines are taken by their time, the newest `count` of them; both answers list the oldest first.
+- On the timeout the answer is `408`, as `timeout: 0 of 2 matching traces after 15s` or `... log lines ...`.
+- A parameter it does not know, an empty one, one given twice, a period no bound reads (`window=24hours`,
+  `to=soon`), `window` with `from` or `to`, or a `source`, `level` or `search` of no value (`level=,`) is `400`:
+  the lists read such a parameter as absent, a wait would widen.
+
 ## Asserting no errors
 
 `GET /api/assert/no-errors` tells whether the application stayed clean, as Buggregator Server does:

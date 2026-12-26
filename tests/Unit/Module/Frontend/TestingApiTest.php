@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
+use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Answer;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Frontend\Message\UiEvent;
@@ -33,6 +34,7 @@ use Testo\Lifecycle\BeforeTest;
 use Testo\Test;
 
 #[Covers(TestingApi::class)]
+#[Covers(LongPoll::class)]
 #[Covers(Answer::class)]
 #[Covers(SentryFailure::class)]
 #[Covers(MonologFailure::class)]

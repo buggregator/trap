@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Frontend;
 
+use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
@@ -40,6 +41,7 @@ use Testo\Lifecycle\BeforeTest;
 use Testo\Test;
 
 #[Covers(ApiController::class)]
+#[Covers(LongPoll::class)]
 #[Covers(ClearController::class)]
 #[Covers(TraceView::class)]
 #[Covers(TraceSummary::class)]
@@ -52,6 +54,7 @@ final class ApiControllerTest
 {
     private const T1 = '5b8efff798038103d269b633813fc60c';
     private const T2 = '0102030405060708090a0b0c0d0e0f10';
+    private const T3 = 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3';
 
     private EventStore $events;
     private TelemetryStore $telemetry;
@@ -181,6 +184,110 @@ final class ApiControllerTest
         Assert::same(\array_column($result['data'], 'trace_id'), [self::T2]);
         Assert::same($this->api->traces(since: $result['meta']['cursor'])['data'], []);
         Assert::same($this->api->traces(since: '')->httpCode(), 400);
+    }
+
+    public function testWaitAnswersTheTracesThatGotSpansAfterTheCursor(): void
+    {
+        $this->fill();
+        $since = 'since=' . \rawurlencode($this->streams->cursor()->encode());
+
+        $answer = $this->waitForTraces("{$since}&timeout=10ms");
+        Assert::instanceOf($answer, Error::class);
+        Assert::same([$answer->httpCode(), $answer->message], [408, 'timeout: 0 of 1 matching traces after 0.01s']);
+
+        $this->addLateJob();
+        Assert::same($this->waitForTraces($since)['trace_id'], self::T2);
+        Assert::same(\array_column($this->waitForTraces('count=2')['data'], 'trace_id'), [self::T1, self::T2]);
+        Assert::same(\array_column($this->waitForTraces('count=1&project=shop')['data'], 'trace_id'), [self::T1]);
+    }
+
+    public function testWaitAnswersTheNewestTracesByTheirSpansNotByTheirErrors(): void
+    {
+        $this->fill();
+        // An error of T1 moves it in the store, not its spans
+        $this->telemetry->countsChanged(self::T1);
+
+        Assert::same(\array_column($this->waitForTraces('count=2')['data'], 'trace_id'), [self::T1, self::T2]);
+        Assert::same($this->api->tracesWait()['trace_id'], self::T2);
+
+        $answer = $this->waitForTraces('count=2&project=shop');
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->message, 'timeout: 1 of 2 matching traces after 15s');
+    }
+
+    public function testWaitForTracesWakesOnAnErrorOfTheTrace(): void
+    {
+        $this->fill();
+        $fiber = new \Fiber(fn(): mixed => $this->waitForTraces('project=other&has_errors=true'));
+        $fiber->start();
+        Assert::true($fiber->isSuspended());
+
+        $this->events->add(new Event('e9', 'sentry', [
+            'exception' => ['values' => [['type' => 'LogicException', 'value' => 'Late']]],
+            'contexts' => ['trace' => ['trace_id' => self::T2]],
+        ], $this->now, 'other'));
+        $fiber->resume();
+
+        Assert::true($fiber->isTerminated());
+        Assert::same($fiber->getReturn()['trace_id'], self::T2);
+    }
+
+    public function testSelectsTracesByEachFilter(): void
+    {
+        $this->fill();
+        $this->telemetry->countsChanged(self::T1);
+        $batch = new Batch('shop');
+        $batch->transactions = [
+            new Transaction('pay', 'shop', self::T3, null, null, 'Оплата ЗАКАЗА', 'http.server', 'ok', $this->now - 10, null, Source::Sentry, 'shop-api'),
+        ];
+        $this->telemetry->add($batch);
+        $ids = fn(mixed ...$query): array => \array_column($this->api->traces(...$query)['data'], 'trace_id');
+
+        Assert::same($this->api->traces(limit: 0)['meta']['limit'], 50);
+        Assert::same($ids(), [self::T3, self::T1, self::T2]);
+        Assert::same($ids(sort: 'duration'), [self::T1, self::T2, self::T3]);
+        Assert::same($ids(name: ' orders'), [self::T1]);
+        Assert::same($ids(name: 'заказа'), [self::T3]);
+        Assert::same($ids(service: ' worker'), [self::T2]);
+        Assert::same($ids(source: 'otel'), [self::T1]);
+        Assert::same($ids(source: 'otel', service: 'worker'), []);
+        Assert::same($ids(minDuration: '0'), [self::T1, self::T2]);
+        Assert::same($ids(hasErrors: '1'), [self::T1]);
+        Assert::same($ids(hasErrors: '0'), [self::T3, self::T1, self::T2]);
+    }
+
+    public function testWaitForTracesSuspendsItsFiberUntilTheTraceComes(): void
+    {
+        $this->fill();
+        $since = 'since=' . \rawurlencode($this->streams->cursor()->encode());
+        $fiber = new \Fiber(fn(): mixed => $this->waitForTraces($since));
+        $fiber->start();
+        Assert::true($fiber->isSuspended());
+
+        $this->addLateJob();
+        $fiber->resume();
+
+        Assert::true($fiber->isTerminated());
+        Assert::same($fiber->getReturn()['trace_id'], self::T2);
+    }
+
+    #[DataSet(['page=2', 'page: unknown parameter'])]
+    #[DataSet(['name=', 'name: empty, leave it out instead'])]
+    #[DataSet(['since=soon', 'since: not a cursor or a time'])]
+    #[DataSet(['count=0', 'count: a number from 1 to 100'])]
+    #[DataSet(['timeout=soon', 'timeout: a duration like "15s" or "500ms"'])]
+    #[DataSet(['source=jaeger', 'source must be sentry or otel'])]
+    #[DataSet(['to=soon', 'to: Unix seconds or an ISO 8601 date'])]
+    #[DataSet(['from=-5', 'from: Unix seconds or an ISO 8601 date'])]
+    #[DataSet(['window=24hours', 'window: a period as 15m, 1h or 7d, or all'])]
+    #[DataSet(['name=a&name=b', 'name: given more than once'])]
+    public function testWaitForTracesRefusesWhatItCannotRead(string $query, string $message): void
+    {
+        $answer = $this->waitForTraces($query);
+
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->httpCode(), 400);
+        Assert::string($answer->message)->contains($message);
     }
 
     public function testListsOneRowPerTraceForItsRoot(): void
@@ -1130,6 +1237,23 @@ final class ApiControllerTest
      * Shop: trace T1 (Sentry root, OTel service), errors, logs, metric in the last hour.
      * Other: trace T2, an error and a log two hours old. Plus a non-Sentry event.
      */
+    private function waitForTraces(string $query): array|Error
+    {
+        return $this->api->tracesWait(new ServerRequest('GET', "/api/traces/wait?{$query}"));
+    }
+
+    /**
+     * A transaction of the trace T2 of `other`, after {@see self::fill()}.
+     */
+    private function addLateJob(): void
+    {
+        $batch = new Batch('other');
+        $batch->transactions = [
+            new Transaction('late', 'other', self::T2, 'l1', 'o', 'late job', 'queue.task', 'ok', $this->now - 7100, $this->now - 7099, Source::Sentry, 'worker'),
+        ];
+        $this->telemetry->add($batch);
+    }
+
     private function fill(): void
     {
         $now = $this->now;
