@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.31.0](https://github.com/buggregator/trap/compare/1.30.0...1.31.0) (2026-12-26)
+
+
+### Features
+
+* **client:** give the MCP client one entry, trap()::client() and trap()::serve(), and group its classes by events, traces and logs ([#445](https://github.com/buggregator/trap/issues/445)) ([3618275](https://github.com/buggregator/trap/commit/3618275c668079c1c7c21cd487ab4462ead303e6))
+* **client:** read `isError`, `parentSpanId` and `attributes` of the root transaction of a trace tree ([#441](https://github.com/buggregator/trap/issues/441)) ([b2fda77](https://github.com/buggregator/trap/commit/b2fda77961d99b2231875c43031ac50fa2aa79b2))
+* **client:** read the payload and assets of an event in `Trap\Client\Mcp` ([#440](https://github.com/buggregator/trap/issues/440)) ([d7bcf18](https://github.com/buggregator/trap/commit/d7bcf18c556ed6d9e1a9e556ced706bd8412f245))
+* **client:** start a Trap of a test suite's own with `Mcp\TrapServer` ([#442](https://github.com/buggregator/trap/issues/442)) ([bc7d7df](https://github.com/buggregator/trap/commit/bc7d7df239438b287d782f8b8df566fe2ba047df))
+* **client:** stop the Trap of `TrapServer` when the process that started it dies ([#444](https://github.com/buggregator/trap/issues/444)) ([c3613da](https://github.com/buggregator/trap/commit/c3613dac8b220008b37f649d06480470f2826ab0))
+* **mcp:** add `events_facets`, the counts of the values of `type`, `project` and the event fields over the events of a filter ([#450](https://github.com/buggregator/trap/issues/450)) ([5cadc25](https://github.com/buggregator/trap/commit/5cadc25e454081cc73acd2c3b0e7afd465573a57))
+* **mcp:** add `service_map_get`, the service map of the stored traces for an agent: which services call which, with request and error counts, durations and example traces ([02c2767](https://github.com/buggregator/trap/commit/02c2767c5fcf5042cb9cd81b48aaefdbea0a113b))
+* **mcp:** add `smtp_extract`, the links and one-time codes of a caught mail ([2c4c5cb](https://github.com/buggregator/trap/commit/2c4c5cb1f4e2a4dc49b91c2e811a24ddeefa93f3))
+* **mcp:** give `transaction` of `trace_get` its `parent_span_id`, `is_error` and `attributes`, as a span has them ([#438](https://github.com/buggregator/trap/issues/438)) ([06c3ea4](https://github.com/buggregator/trap/commit/06c3ea40ce6edb981c8a48c51757398cd9f138f2))
+* **sentry:** answer the metric charts of the web UI 1.50: `/api/sentry/metrics/names` and `/api/sentry/metrics/series`, and filter `/api/sentry/metrics` by `source`, `unit` and `service` ([de9731d](https://github.com/buggregator/trap/commit/de9731de8a36a9b185c7593b33e9ec3ac1381b50))
+* **server:** stop once the last connection that presented the token of `run --lifeline` or `TRAP_LIFELINE` closes, or when none came within 60 s ([c3613da](https://github.com/buggregator/trap/commit/c3613dac8b220008b37f649d06480470f2826ab0))
+* **tracing:** keep the aggregation temporality, the start of a running total, the buckets of a histogram, the quantiles of a summary and up to 20 exemplars of a point of OTLP metrics ([de9731d](https://github.com/buggregator/trap/commit/de9731de8a36a9b185c7593b33e9ec3ac1381b50))
+* **ui:** add `GET /api/events/cursor` and `since` on `/api/events`, `/api/traces` and `/api/logs`, with `from`, `to` and `page` on `/api/events`, for tests and CI scripts over the HTTP API ([#453](https://github.com/buggregator/trap/issues/453)) ([1522bfc](https://github.com/buggregator/trap/commit/1522bfcb97f6a07cbdf793fa8bab876a2cf718fc))
+* **ui:** add `GET /api/events/wait` and `GET /api/assert/no-errors` of the testing API of Buggregator Server, so a test waits for its events and asserts that the application stayed clean over HTTP ([#455](https://github.com/buggregator/trap/issues/455)) ([aef8af1](https://github.com/buggregator/trap/commit/aef8af134882d39edc21682d121e25155fbbf657))
+* **ui:** add `GET /api/traces/wait` and `GET /api/logs/wait`, so a test waits for its traces and log lines over HTTP as for its events ([#456](https://github.com/buggregator/trap/issues/456)) ([7250274](https://github.com/buggregator/trap/commit/7250274cbd5cc79b1f9d399311a937fbc84af036))
+* **ui:** update the web UI to buggregator/frontend 1.50.0 ([00e22e5](https://github.com/buggregator/trap/commit/00e22e56e3137e9001f7c6661c00ac3df3e1f3d9))
+
+
+### Bug Fixes
+
+* **http-dump:** give the web UI the path of an HTTP dump decoded ([#448](https://github.com/buggregator/trap/issues/448)) ([0c9623d](https://github.com/buggregator/trap/commit/0c9623d7de7b3f4df5310f03f8fd60f1795ba09b))
+* **mcp:** give `op` of `trace_get` as null when none was sent, for the root transaction and for a span, so a `traces_list` `op` condition takes no span without an op ([06c3ea4](https://github.com/buggregator/trap/commit/06c3ea40ce6edb981c8a48c51757398cd9f138f2))
+* **mcp:** keep the `path` of an HTTP dump as received, without the markup clean-up of a summary ([0c9623d](https://github.com/buggregator/trap/commit/0c9623d7de7b3f4df5310f03f8fd60f1795ba09b))
+* **monolog:** give each record of a socket the time it came at, not the time the connection opened ([#454](https://github.com/buggregator/trap/issues/454)) ([39cb4e5](https://github.com/buggregator/trap/commit/39cb4e5f469a86192a9ad63080fc7e8c893861d9))
+* **sentry:** draw the service map of the web UI for a period without calls instead of failing with a `TypeError` ([02c2767](https://github.com/buggregator/trap/commit/02c2767c5fcf5042cb9cd81b48aaefdbea0a113b))
+* **sentry:** read a JSON list sent as the `data`, `attributes`, `contexts` or `sdk` of a Sentry transaction, span, log line or metric as no attributes, so an attribute map never goes out as a JSON list ([06c3ea4](https://github.com/buggregator/trap/commit/06c3ea40ce6edb981c8a48c51757398cd9f138f2))
+* **server:** give the senders about a second to deliver what Trap got just before a lifeline stopped it ([c3613da](https://github.com/buggregator/trap/commit/c3613dac8b220008b37f649d06480470f2826ab0))
+* **server:** reuse the address of a closed port outside Windows, so a restarted Trap takes its port at once, and print a port Trap can't listen on once at the default verbosity ([bc7d7df](https://github.com/buggregator/trap/commit/bc7d7df239438b287d782f8b8df566fe2ba047df))
+* **smtp:** give each mail of a session the time it came at, not the time the session opened ([39cb4e5](https://github.com/buggregator/trap/commit/39cb4e5f469a86192a9ad63080fc7e8c893861d9))
+
+
+### Code Refactoring
+
+* **client:** make `Mcp::call()` internal and move `CallResult` to `Mcp\Internal` ([#446](https://github.com/buggregator/trap/issues/446)) ([8e7669e](https://github.com/buggregator/trap/commit/8e7669ee11711cfb72f82e8b6a9253297ae003a2))
+
 ## [1.30.0](https://github.com/buggregator/trap/compare/1.29.1...1.30.0) (2026-12-23)
 
 
