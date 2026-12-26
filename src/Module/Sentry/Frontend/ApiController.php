@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend;
 
+use Buggregator\Trap\Module\Frontend\EventQuery;
+use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\ErrorEvent;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
@@ -25,6 +27,7 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Profile\ProfileReceivers;
+use Buggregator\Trap\Server\Stream\Since;
 use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Feedback;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
@@ -287,25 +290,6 @@ final class ApiController
             return new Error($e->getMessage(), 400);
         }
 
-        $cursor = $this->streams->cursor()->encode();
-        if (!\in_array($source ?? '', self::SOURCES, true)) {
-            return new Error('source must be sentry or otel', 400);
-        }
-
-        $minDuration ??= '';
-        if ($minDuration !== '' && !\ctype_digit($minDuration)) {
-            return new Error('min_duration must be milliseconds, a whole number', 400);
-        }
-
-        $errorsOnly = match ($hasErrors ?? '') {
-            '', '0', 'false' => false,
-            '1', 'true' => true,
-            default => null,
-        };
-        if ($errorsOnly === null) {
-            return new Error('has_errors must be 1 or 0', 400);
-        }
-
         $byDuration = match ($sort ?? '') {
             '', 'recent' => false,
             'duration' => true,
@@ -315,60 +299,19 @@ final class ApiController
             return new Error('sort must be recent or duration', 400);
         }
 
-        $scope = Scope::fromQuery($project, $window, $from, $to);
-        $service = \trim((string) $service);
-        $name = \trim((string) $name);
-        [$exceptions, $errorLogs] = $this->telemetry->traces() === [] ? [[], []] : $this->traceErrors($scope->project);
-        $summary = static fn(Trace $trace): TraceSummary => TraceSummary::of(
-            $trace,
-            $scope->project,
-            $exceptions[$trace->id] ?? 0,
-            $errorLogs[$trace->id] ?? 0,
-        );
-        /** @var list<array{Transaction, TraceView, Trace, TraceSummary|null, array{int, float|int}}> $rows */
-        $rows = [];
-        foreach ($this->telemetry->traces() as $trace) {
-            if ($after?->takesTrace($trace) === false) {
-                continue;
-            }
-
-            $root = $trace->root($scope->project);
-            if ($root === null
-                || !$scope->contains($root->project, $root->start)
-                || ($name !== '' && \mb_stripos($root->name, $name) === false)
-                || ($minDuration !== '' && ($root->durationMs() ?? -1) < (int) $minDuration)
-            ) {
-                continue;
-            }
-
-            $view = new TraceView($trace, $scope->project);
-            if ($source !== null && $source !== '' || $service !== '') {
-                [$sources, $services] = $view->sourcesAndServices();
-                if (($source !== null && $source !== '' && !\in_array($source, $sources, true))
-                    || ($service !== '' && !\in_array($service, $services, true))
-                ) {
-                    continue;
-                }
-            }
-
-            // Counted here only for the filter, and only when the cheaper counts have no error; the rows of the
-            // page are counted below
-            $counts = null;
-            if ($errorsOnly && !isset($exceptions[$trace->id]) && !isset($errorLogs[$trace->id])) {
-                $counts = $summary($trace);
-                if ($counts->errorCount() === 0) {
-                    continue;
-                }
-            }
-
-            $order = [$byDuration ? $root->durationMs() ?? -1 : 0, $root->start ?? 0];
-            $rows[] = [$root, $view, $trace, $counts, $order];
+        $cursor = $this->streams->cursor()->encode();
+        $selected = $this->selectTraces($project, $window, $from, $to, $source, $service, $name, $minDuration, $hasErrors, $after);
+        if ($selected instanceof Error) {
+            return $selected;
         }
 
-        \usort($rows, static fn(array $a, array $b): int => $b[4] <=> $a[4]);
-        $page = Json::pageNumber($page);
-        $limit = Json::limit($limit, 50);
-        $result = Json::page($rows, $page, $limit);
+        [$rows, $summary] = $selected;
+        // A root without a duration or a start goes last
+        $order = $byDuration
+            ? static fn(Transaction $root): array => [$root->durationMs() ?? -\INF, $root->start ?? -\INF]
+            : static fn(Transaction $root): array => [$root->start ?? -\INF];
+        \usort($rows, static fn(array $a, array $b): int => $order($b[0]) <=> $order($a[0]));
+        $result = Json::page($rows, Json::pageNumber($page), Json::limit($limit, 50));
         $result['data'] = \array_map(
             static fn(array $row): array => $row[1]->row($row[0], $row[3] ?? $summary($row[2])),
             $result['data'],
@@ -376,6 +319,82 @@ final class ApiController
         $result['meta']['cursor'] = $cursor;
 
         return $result;
+    }
+
+    /**
+     * Waits for the traces of the filters of {@see self::traces()} that got a span or a transaction after `since`: the
+     * newest `count` of them by that change, the oldest first, as rows of the list. Without `count` the answer is the
+     * one row, with it `{"data": [...]}`. `timeout` is `15s` by default, `60s` at most; on it the answer is `408`. A
+     * parameter it does not know, an empty one, one given twice, a period no bound reads or `window` with `from` or
+     * `to` is `400`: read as absent, it would widen the wait.
+     */
+    #[StaticRoute(Method::Get, 'api/traces/wait')]
+    #[AssertSuccess(Method::Get, 'api/traces/wait?name=orders&count=2'),
+        AssertFail(Method::Post, 'api/traces/wait'),]
+    public function tracesWait(?ServerRequestInterface $__request = null): array|Error
+    {
+        $params = EventQuery::params($__request?->getUri()->getQuery() ?? '');
+        $one = static fn(string $name): ?string => ($params[$name] ?? [])[0] ?? null;
+        try {
+            LongPoll::check($params, [
+                'project', 'window', 'from', 'to', 'source', 'service', 'name', 'min_duration', 'has_errors',
+                'since', 'count', 'timeout',
+            ]);
+            LongPoll::once($params);
+            Scope::check($one('window'), $one('from'), $one('to'));
+            $after = $one('since') === null ? null : $this->streams->since((string) $one('since'));
+            $timeout = LongPoll::timeout($one('timeout'));
+            $count = LongPoll::count($one('count'));
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        $select = fn(): array|Error => $this->selectTraces(
+            $one('project'),
+            $one('window'),
+            $one('from'),
+            $one('to'),
+            $one('source'),
+            $one('service'),
+            $one('name'),
+            $one('min_duration'),
+            $one('has_errors'),
+            $after,
+        );
+        $first = $select();
+        if ($first instanceof Error) {
+            return $first;
+        }
+
+        $rows = LongPoll::wait(
+            // The error counts of a trace come from the events too
+            function (): string {
+                $cursor = $this->streams->cursor();
+
+                return "{$cursor->traces}/{$cursor->events}";
+            },
+            static function (int $count) use ($select): array {
+                $selected = $select();
+                \assert(\is_array($selected));
+                [$rows, $summary] = $selected;
+                \usort($rows, static fn(array $a, array $b): int => $a[2]->spanSeq <=> $b[2]->spanSeq);
+
+                // Only the rows of the answer are made: a row counts the errors of its trace
+                return \array_map(
+                    static fn(array $row): array => $row[1]->row($row[0], $summary($row[2])),
+                    \array_slice($rows, -$count),
+                );
+            },
+            $count ?? 1,
+            $timeout,
+            $__request,
+        );
+
+        if (\count($rows) < ($count ?? 1)) {
+            return LongPoll::timedOut(\count($rows), $count ?? 1, $timeout, 'traces');
+        }
+
+        return $count === null ? $rows[0] : ['data' => $rows];
     }
 
     /**
@@ -409,7 +428,7 @@ final class ApiController
     /**
      * Answers 404 for a trace without a transaction: the UI probes traces of error events by ID.
      */
-    #[RegexpRoute(Method::Get, '#^api/(?:sentry/)?traces/(?!known$)(?<traceId>[\w-]++)$#')]
+    #[RegexpRoute(Method::Get, '#^api/(?:sentry/)?traces/(?!(?:known|wait)$)(?<traceId>[\w-]++)$#')]
     #[AssertSuccess(Method::Get, 'api/sentry/traces/5b8efff798038103d269b633813fc60c', [
         'traceId' => '5b8efff798038103d269b633813fc60c',
         'project' => null,
@@ -418,7 +437,8 @@ final class ApiController
             'traceId' => '5b8efff798038103d269b633813fc60c',
             'project' => null,
         ]),
-        AssertFail(Method::Get, 'api/sentry/traces/'),]
+        AssertFail(Method::Get, 'api/sentry/traces/'),
+        AssertFail(Method::Get, 'api/traces/wait'),]
     public function trace(string $traceId, #[QueryParam] ?string $project = null): array|Error
     {
         $project = self::project($project);
@@ -826,6 +846,98 @@ final class ApiController
         $from < $to or $to = $from + 60.0;
 
         return [$from, $to];
+    }
+
+    /**
+     * The traces of the filters of the list, one row each, in no order. Traces of spans only, without any
+     * transaction, are left out.
+     *
+     * @return array{list<array{Transaction, TraceView, Trace, TraceSummary|null}>, \Closure(Trace): TraceSummary}|Error
+     *         The root transaction, the view, the trace and its summary when the filter counted it; and what counts
+     *         the summary of a trace.
+     */
+    private function selectTraces(
+        ?string $project,
+        ?string $window,
+        ?string $from,
+        ?string $to,
+        ?string $source,
+        ?string $service,
+        ?string $name,
+        ?string $minDuration,
+        ?string $hasErrors,
+        ?Since $after,
+    ): array|Error {
+        if (!\in_array($source ?? '', self::SOURCES, true)) {
+            return new Error('source must be sentry or otel', 400);
+        }
+
+        $minDuration ??= '';
+        if ($minDuration !== '' && !\ctype_digit($minDuration)) {
+            return new Error('min_duration must be milliseconds, a whole number', 400);
+        }
+
+        $errorsOnly = match ($hasErrors ?? '') {
+            '', '0', 'false' => false,
+            '1', 'true' => true,
+            default => null,
+        };
+        if ($errorsOnly === null) {
+            return new Error('has_errors must be 1 or 0', 400);
+        }
+
+        $scope = Scope::fromQuery($project, $window, $from, $to);
+        $source ??= '';
+        $service = \trim((string) $service);
+        $name = \trim((string) $name);
+        [$exceptions, $errorLogs] = $this->traceErrors($scope->project);
+        $summary = static fn(Trace $trace): TraceSummary => TraceSummary::of(
+            $trace,
+            $scope->project,
+            $exceptions[$trace->id] ?? 0,
+            $errorLogs[$trace->id] ?? 0,
+        );
+        $minMs = $minDuration === '' ? null : \intval($minDuration);
+        $rows = [];
+        foreach ($this->telemetry->traces() as $trace) {
+            if ($after?->takesTrace($trace) === false) {
+                continue;
+            }
+
+            $root = $trace->root($scope->project);
+            if ($root === null
+                || !$scope->contains($root->project, $root->start)
+                || ($name !== '' && \mb_stripos($root->name, $name) === false)
+                || ($minMs !== null && ($root->durationMs() ?? -\INF) < $minMs)
+            ) {
+                continue;
+            }
+
+            $view = new TraceView($trace, $scope->project);
+            // Only for a filter of them: they take every span
+            if ($source !== '' || $service !== '') {
+                [$sources, $services] = $view->sourcesAndServices();
+                if ($source !== '' && !\in_array($source, $sources, true)
+                    || $service !== '' && !\in_array($service, $services, true)
+                ) {
+                    continue;
+                }
+            }
+
+            // Counted here only for the filter, and only when the cheaper counts have no error; the rows of the
+            // answer are counted by the caller
+            $counts = null;
+            if ($errorsOnly && !isset($exceptions[$trace->id]) && !isset($errorLogs[$trace->id])) {
+                $counts = $summary($trace);
+                if ($counts->errorCount() === 0) {
+                    continue;
+                }
+            }
+
+            $rows[] = [$root, $view, $trace, $counts];
+        }
+
+        return [$rows, $summary];
     }
 
     /**

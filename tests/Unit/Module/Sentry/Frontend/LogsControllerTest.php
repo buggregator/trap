@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Frontend;
 
+use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogStream;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
 use Buggregator\Trap\Module\Sentry\Frontend\LogsController;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
@@ -18,6 +20,7 @@ use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Nyholm\Psr7\ServerRequest;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -28,6 +31,8 @@ use Testo\Test;
 #[Covers(LogFilter::class)]
 #[Covers(LogLine::class)]
 #[Covers(LogStream::class)]
+#[Covers(LongPoll::class)]
+#[Covers(Scope::class)]
 #[Test]
 final class LogsControllerTest
 {
@@ -282,6 +287,71 @@ final class LogsControllerTest
         Assert::same($this->api->logs(since: 'soon')->httpCode(), 400);
     }
 
+    public function testWaitAnswersTheLinesAfterTheCursor(): void
+    {
+        $this->fill();
+        $since = 'since=' . \rawurlencode($this->streams->cursor()->encode());
+
+        $answer = $this->waitForLines("{$since}&timeout=10ms");
+        Assert::instanceOf($answer, Error::class);
+        Assert::same([$answer->httpCode(), $answer->message], [408, 'timeout: 0 of 1 matching log lines after 0.01s']);
+
+        $this->addLogs(new Log('s2', 'shop', 'error', 'Later', $this->now - 5, Source::Sentry));
+        Assert::same($this->waitForLines($since)['id'], 's2');
+        Assert::same(\array_column($this->waitForLines('count=3')['data'], 'id'), ['m2', 'o1', 's2']);
+        Assert::same(\array_column($this->waitForLines('count=2&level=error,fatal')['data'], 'id'), ['s1', 's2']);
+        Assert::same(\array_column($this->waitForLines('count=5&window=1h')['data'], 'id'), ['m1', 's1', 'm2', 'o1', 's2']);
+        Assert::same(\array_column($this->waitForLines('count=1&from=1000')['data'], 'id'), ['s2']);
+        Assert::same(\array_column($this->waitForLines('count=1&window=all')['data'], 'id'), ['s2']);
+        Assert::same(\array_column($this->waitForLines('count=1&window=%20ALL%20')['data'], 'id'), ['s2']);
+    }
+
+    public function testWaitTakesTheProjectAndTellsWhatCameAtTheTimeout(): void
+    {
+        $this->fill();
+
+        Assert::same($this->api->logsWait()['id'], 'o1');
+        Assert::same(\array_column($this->waitForLines('count=2&project=shop')['data'], 'id'), ['s1', 'm2']);
+
+        $answer = $this->waitForLines('count=3&project=billing');
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->message, 'timeout: 1 of 3 matching log lines after 15s');
+    }
+
+    public function testWaitForLinesSuspendsItsFiberUntilTheLineComes(): void
+    {
+        $this->fill();
+        $fiber = new \Fiber(fn(): mixed => $this->waitForLines('search=Later'));
+        $fiber->start();
+        Assert::true($fiber->isSuspended());
+
+        $this->addLogs(new Log('s2', 'shop', 'info', 'Later', $this->now - 5, Source::Sentry));
+        $fiber->resume();
+
+        Assert::true($fiber->isTerminated());
+        Assert::same($fiber->getReturn()['id'], 's2');
+    }
+
+    #[DataSet(['limit=2', 'limit: unknown parameter'])]
+    #[DataSet(['level=', 'level: empty, leave it out instead'])]
+    #[DataSet(['since=soon', 'since: not a cursor or a time'])]
+    #[DataSet(['count=101', 'count: a number from 1 to 100'])]
+    #[DataSet(['level=loud', 'level'])]
+    #[DataSet(['window=soon', 'window: a period as 15m, 1h or 7d, or all'])]
+    #[DataSet(['level=error&level=fatal', 'level: given more than once'])]
+    #[DataSet(['level=,', 'level: no value in it'])]
+    #[DataSet(['source=+,+', 'source: no value in it'])]
+    #[DataSet(['search=%22%22', 'search: no value in it'])]
+    #[DataSet(['window=1h&to=1000000000', 'window: leave it out with from or to'])]
+    public function testWaitForLinesRefusesWhatItCannotRead(string $query, string $message): void
+    {
+        $answer = $this->waitForLines($query);
+
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->httpCode(), 400);
+        Assert::string($answer->message)->contains($message);
+    }
+
     /**
      * @param non-empty-string $uuid
      */
@@ -348,6 +418,11 @@ final class LogsControllerTest
                 'share' => 0.00001,
             ],
         ));
+    }
+
+    private function waitForLines(string $query): array|Error
+    {
+        return $this->api->logsWait(new ServerRequest('GET', "/api/logs/wait?{$query}"));
     }
 
     private function addLogs(Log ...$logs): void

@@ -15,7 +15,6 @@ use Buggregator\Trap\Server\Event\FailureDetector;
 use Buggregator\Trap\Server\Event\ProvidesFailures;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
-use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as AssertSuccess;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
@@ -34,9 +33,6 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 final class TestingApi implements StoreListener
 {
-    public const DEFAULT_TIMEOUT = 15.0;
-    public const MAX_TIMEOUT = 60.0;
-    public const MAX_COUNT = 100;
     public const MAX_VIOLATIONS = 100;
 
     /** The failures of pushed-out events kept for `no-errors`; the oldest go first above it */
@@ -123,28 +119,37 @@ final class TestingApi implements StoreListener
         $query = $__request?->getUri()->getQuery() ?? '';
         $params = EventQuery::params($query);
         try {
-            self::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count'], self::FILTERS);
+            LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count'], self::FILTERS);
             $type = ($params['type'] ?? [])[0] ?? throw new \InvalidArgumentException(
                 'type: required, an event type or * for any',
             );
             $since = isset($params['since']) ? $this->streams->since($params['since'][0]) : null;
-            $timeout = self::timeout(($params['timeout'] ?? [])[0] ?? null);
-            $count = self::count(($params['count'] ?? [])[0] ?? null);
+            $timeout = LongPoll::timeout(($params['timeout'] ?? [])[0] ?? null);
+            $count = LongPoll::count(($params['count'] ?? [])[0] ?? null);
         } catch (\InvalidArgumentException $e) {
             return new Error($e->getMessage(), 400);
         }
 
         $filter = EventQuery::fromQueryString($query, $since);
         $type === '*' and $filter = $filter->anyType();
-        $events = $this->wait($filter, $count ?? 1, $timeout, $__request);
+        $events = LongPoll::wait(
+            // Nothing new without a change of the store: an event added, updated, deleted
+            fn(): string => $this->events->cursor() . '/' . \count($this->events),
+            function (int $count) use ($filter): array {
+                $found = [];
+                foreach ($this->events->changedSince(0) as $record) {
+                    $filter->matches($record->event) and $found[] = $record->event;
+                }
+
+                return \array_slice($found, -$count);
+            },
+            $count ?? 1,
+            $timeout,
+            $__request,
+        );
 
         if (\count($events) < ($count ?? 1)) {
-            return new Error(\sprintf(
-                'timeout: %d of %d matching events after %ss',
-                \count($events),
-                $count ?? 1,
-                \rtrim(\rtrim(\sprintf('%.3F', $timeout), '0'), '.'),
-            ), 408);
+            return LongPoll::timedOut(\count($events), $count ?? 1, $timeout, 'events');
         }
 
         $events = \array_map(fn(Event $event): UiEvent => UiEvent::of($event, $this->events), $events);
@@ -165,7 +170,7 @@ final class TestingApi implements StoreListener
         $params = EventQuery::params($__request?->getUri()->getQuery() ?? '');
         $one = static fn(string $name): ?string => ($params[$name] ?? [])[0] ?? null;
         try {
-            self::check($params, ['since', 'until', 'project', 'include', 'fail_status'], []);
+            LongPoll::check($params, ['since', 'until', 'project', 'include', 'fail_status'], []);
             $since = $one('since') === null ? null : $this->streams->since((string) $one('since'));
             $until = $one('until') === null ? null : $this->streams->until((string) $one('until'));
             if ($since !== null && $until !== null && ($since->exact && $until->exact
@@ -235,30 +240,6 @@ final class TestingApi implements StoreListener
     }
 
     /**
-     * @param array<non-empty-string, list<string>> $params
-     * @param list<non-empty-string> $names
-     * @param list<non-empty-string> $filters Names that also take `not.` before them.
-     *
-     * @throws \InvalidArgumentException
-     */
-    private static function check(array $params, array $names, array $filters): void
-    {
-        foreach ($params as $name => $values) {
-            $filter = \str_starts_with($name, 'not.') ? \substr($name, 4) : $name;
-            \in_array($name, $names, true) || \in_array($filter, $filters, true)
-                or throw new \InvalidArgumentException("{$name}: unknown parameter");
-
-            foreach ($values as $value) {
-                \trim($value) === '' and throw new \InvalidArgumentException("{$name}: empty, leave it out instead");
-                $filter === 'tag' && \preg_match('/^\s*[^:\s][^:]*:\s*\S/', $value) !== 1
-                    and throw new \InvalidArgumentException(\sprintf('%s: "%s" is not name:value', $name, $value));
-                // Else no word of it would be searched for
-                \preg_match('//u', $value) === 1 or throw new \InvalidArgumentException("{$name}: not UTF-8");
-            }
-        }
-    }
-
-    /**
      * The first 500 characters and `…` after them, as Buggregator Server cuts the message of a violation to 500.
      *
      * @param non-empty-string $message
@@ -268,44 +249,6 @@ final class TestingApi implements StoreListener
     private static function cut(string $message): string
     {
         return \preg_match('/^.{500}(?=.)/su', $message, $m) === 1 ? $m[0] . '…' : $message;
-    }
-
-    /**
-     * @return float Seconds: `15s`, `500ms`, `1m` or plain seconds, at most {@see self::MAX_TIMEOUT}.
-     *
-     * @throws \InvalidArgumentException
-     */
-    private static function timeout(?string $value): float
-    {
-        if ($value === null) {
-            return self::DEFAULT_TIMEOUT;
-        }
-
-        $units = ['ms' => 0.001, 's' => 1.0, 'm' => 60.0, 'h' => 3600.0];
-        if (\preg_match('/^(\d+(?:\.\d+)?|\.\d+)(ms|s|m|h)?$/D', \trim($value), $m) !== 1 || (float) $m[1] <= 0.0) {
-            throw new \InvalidArgumentException('timeout: a duration like "15s" or "500ms"');
-        }
-
-        return \min((float) $m[1] * $units[$m[2] ?? 's'], self::MAX_TIMEOUT);
-    }
-
-    /**
-     * @return int<1, 100>|null Null when not given: the answer is the one event.
-     *
-     * @throws \InvalidArgumentException
-     */
-    private static function count(?string $value): ?int
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $count = \ctype_digit($value) ? (int) $value : 0;
-        if ($count < 1 || $count > self::MAX_COUNT) {
-            throw new \InvalidArgumentException(\sprintf('count: a number from 1 to %d', self::MAX_COUNT));
-        }
-
-        return $count;
     }
 
     /**
@@ -397,44 +340,5 @@ final class TestingApi implements StoreListener
             $this->pushedOut,
             static fn(array $failure): bool => $failure[0]->event->uuid !== $uuid,
         ));
-    }
-
-    /**
-     * @param int<1, 100> $count
-     *
-     * @return list<Event> The newest matching events, at most `$count`, the first stored first; fewer on the timeout
-     *         or when the client is gone.
-     */
-    private function wait(EventQuery $filter, int $count, float $timeout, ?ServerRequestInterface $request): array
-    {
-        /** @var mixed $disconnected */
-        $disconnected = $request?->getAttribute(Middleware::DISCONNECTED);
-        $deadline = \hrtime(true) + (int) ($timeout * 1e9);
-        $seen = null;
-        $found = [];
-        while (true) {
-            // Nothing new without a change of the store: an event added, updated, deleted
-            $state = $this->events->cursor() . '/' . \count($this->events);
-            if ($state !== $seen) {
-                $seen = $state;
-                $found = [];
-                foreach ($this->events->changedSince(0) as $record) {
-                    $filter->matches($record->event) and $found[] = $record->event;
-                }
-                $found = \array_slice($found, -$count);
-                if (\count($found) >= $count) {
-                    return $found;
-                }
-            }
-
-            if (\Fiber::getCurrent() === null
-                || \hrtime(true) >= $deadline
-                || $disconnected instanceof \Closure && $disconnected() === true
-            ) {
-                return $found;
-            }
-
-            \Fiber::suspend();
-        }
     }
 }

@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend;
 
+use Buggregator\Trap\Module\Frontend\EventQuery;
+use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\Json;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogStream;
+use Buggregator\Trap\Module\Sentry\Frontend\Api\Scope;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as AssertSuccess;
 use Buggregator\Trap\Server\Handler\Router\Attribute\QueryParam;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Stream\Streams;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * The one {@see LogStream} of the Logs page, as buggregator/server answers it, with one level vocabulary,
@@ -87,6 +91,84 @@ final class LogsController
         $result['meta']['cursor'] = $cursor;
 
         return $result;
+    }
+
+    /**
+     * Waits for the log lines of the filters of {@see self::logs()} after `since`: the newest `count` of them by time,
+     * the oldest first, as lines of the list. Without `count` the answer is the one line, with it `{"data": [...]}`.
+     * `timeout` is `15s` by default, `60s` at most; on it the answer is `408`. A parameter it does not know, an empty
+     * one, one given twice, a period no bound reads, `window` with `from` or `to` or a filter of no value is `400`:
+     * read as absent, it would widen the wait.
+     */
+    #[StaticRoute(Method::Get, 'api/logs/wait')]
+    #[AssertSuccess(Method::Get, 'api/logs/wait?level=error&count=2'),
+        AssertFail(Method::Post, 'api/logs/wait'),]
+    public function logsWait(?ServerRequestInterface $__request = null): array|Error
+    {
+        $params = EventQuery::params($__request?->getUri()->getQuery() ?? '');
+        $one = static fn(string $name): ?string => ($params[$name] ?? [])[0] ?? null;
+        try {
+            LongPoll::check($params, [
+                'project', 'window', 'from', 'to', 'source', 'level', 'channel', 'service', 'trace_id', 'span_id',
+                'search', 'since', 'count', 'timeout',
+            ]);
+            LongPoll::once($params);
+            Scope::check($one('window'), $one('from'), $one('to'));
+            $after = $one('since') === null ? null : $this->streams->since((string) $one('since'));
+            $timeout = LongPoll::timeout($one('timeout'));
+            $count = LongPoll::count($one('count'));
+        } catch (\InvalidArgumentException $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        // Made again for each look: the window slides with the clock
+        $filter = static fn(): LogFilter|string => LogFilter::fromQuery(
+            $one('project'),
+            $one('window'),
+            $one('from'),
+            $one('to'),
+            $one('source'),
+            $one('level'),
+            $one('channel'),
+            $one('service'),
+            $one('trace_id'),
+            $one('span_id'),
+            $one('search'),
+        );
+        $first = $filter();
+        if (\is_string($first)) {
+            return new Error($first, 400);
+        }
+
+        // A list of commas or a search of no word filters nothing
+        foreach (['source' => $first->sources, 'level' => $first->levels, 'search' => $first->terms] as $name => $parsed) {
+            if ($one($name) !== null && $parsed === []) {
+                return new Error("{$name}: no value in it", 400);
+            }
+        }
+
+        $lines = LongPoll::wait(
+            fn(): string => (string) $this->streams->cursor()->logs,
+            function (int $count) use ($filter, $after): array {
+                $current = $filter();
+                \assert(!\is_string($current));
+
+                // The newest first
+                return \array_reverse(\array_map(
+                    static fn(LogLine $line): array => $line->json(),
+                    \array_slice($this->stream->lines($current, after: $after), 0, $count),
+                ));
+            },
+            $count ?? 1,
+            $timeout,
+            $__request,
+        );
+
+        if (\count($lines) < ($count ?? 1)) {
+            return LongPoll::timedOut(\count($lines), $count ?? 1, $timeout, 'log lines');
+        }
+
+        return $count === null ? $lines[0] : ['data' => $lines];
     }
 
     /**
