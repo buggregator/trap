@@ -9,10 +9,10 @@ use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\ToolResult;
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TextCache;
 use Buggregator\Trap\Support\Json;
 
 /**

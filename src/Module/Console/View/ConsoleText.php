@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\View;
+namespace Buggregator\Trap\Module\Console\View;
 
 use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Console\Renderer;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventView;
 use Buggregator\Trap\Server\Proto\Frame;
 use Internal\Container\Container;
 use Symfony\Component\Console\Formatter\OutputFormatter;

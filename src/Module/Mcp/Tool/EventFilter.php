@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\ToolError;
-use Buggregator\Trap\Module\Mcp\View\EventViews;
-use Buggregator\Trap\Module\Mcp\View\TextCache;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
+use Buggregator\Trap\Server\Event\View\TextCache;
 
 /**
  * Which events a tool takes, read by {@see EventFilterArguments} from the arguments. The cheap conditions are

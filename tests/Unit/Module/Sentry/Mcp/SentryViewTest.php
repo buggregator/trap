@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Sentry\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
-use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Module\Sentry\EventMessage;
 use Buggregator\Trap\Module\Sentry\Frame\EnvelopeItem;
 use Buggregator\Trap\Module\Sentry\Frame\SentryEnvelope;
@@ -15,6 +14,7 @@ use Buggregator\Trap\Module\Sentry\Mcp\SentryText;
 use Buggregator\Trap\Module\Sentry\Mcp\SentryView;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Nyholm\Psr7\Stream;

@@ -23,8 +23,6 @@ return $architecture
         'Support' => [],
         'Server' => ['Support'],
         ...\array_fill_keys($channels, ['Server', 'Support']),
-        // The MCP tools show events as the console prints them.
-        'Mcp' => ['Server', 'Support', 'Console'],
         ...\array_fill_keys($sources, ['Server', 'Support', ...$channels]),
     ])
 

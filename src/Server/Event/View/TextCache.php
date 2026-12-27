@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\View;
+namespace Buggregator\Trap\Server\Event\View;
 
 use Buggregator\Trap\Server\Config\Events as Config;
 use Buggregator\Trap\Server\Event\EventStore;

@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\View;
+namespace Buggregator\Trap\Server\Event\View;
 
-use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
@@ -14,7 +13,8 @@ use Buggregator\Trap\Support\Json;
 use Internal\Container\Container;
 
 /**
- * The views of the modules, in the module list order, then {@see PayloadSummary} and {@see ConsoleText}.
+ * The views of the modules, in the module list order, then {@see PayloadSummary} and the views of
+ * {@see ProvidesDefaultViews}.
  * The views that implement {@see EventFields} give the fields of the events, in the same order, those that
  * implement {@see TraceErrors} the error events of traces, and those that implement {@see EventPayload} the
  * payloads of `event_get`.
@@ -45,7 +45,11 @@ final class EventViews
         }
 
         $views[] = $container->get(PayloadSummary::class);
-        $views[] = $container->get(ConsoleText::class);
+        foreach ($modules->implementing(ProvidesDefaultViews::class) as $module) {
+            foreach ($module->defaultViews() as $class) {
+                $views[] = $container->get($class);
+            }
+        }
         $this->views = $views;
     }
 

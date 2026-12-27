@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Stub;
 
-use Buggregator\Trap\Module\Mcp\View\EventFields;
-use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventFields;
+use Buggregator\Trap\Server\Event\View\EventView;
 
 /**
  * Knows the `fixed` events only, and fails on the `broken` ones.

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Ray\Frontend;
 
-use Buggregator\Trap\Module\Mcp\View\PayloadSummary;
 use Buggregator\Trap\Module\Ray\Frontend\LockEvents;
 use Buggregator\Trap\Module\Ray\Frontend\Payload;
 use Buggregator\Trap\Module\Ray\Lock\LockState;
@@ -12,6 +11,7 @@ use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\StoreListener;
+use Buggregator\Trap\Server\Event\View\PayloadSummary;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Test;

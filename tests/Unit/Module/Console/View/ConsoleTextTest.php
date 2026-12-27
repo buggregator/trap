@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Mcp\View;
+namespace Buggregator\Trap\Tests\Unit\Module\Console\View;
 
-use Buggregator\Trap\Module\Mcp\View\ConsoleText;
+use Buggregator\Trap\Module\Console\Module;
+use Buggregator\Trap\Module\Console\View\ConsoleText;
 use Buggregator\Trap\Module\VarDumper\Frame as VarDumperFrame;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventViews;
 use Buggregator\Trap\Server\Proto\Frame\Binary;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\BinaryRendererModule;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
@@ -18,6 +20,7 @@ use Testo\Test;
 
 #[Test]
 #[Covers(ConsoleText::class)]
+#[Covers(Module::class)]
 final class ConsoleTextTest
 {
     public function testDumpIsRenderedAsPlainText(): void
@@ -34,6 +37,16 @@ final class ConsoleTextTest
             ->notContains("\e[")
             ->notContains('<fg=')
             ->endsWith("]\n");
+    }
+
+    public function testConsoleModuleGivesTheTextOfEveryEventLast(): void
+    {
+        $trap = new Trap();
+        $record = $trap->add(Trap::dump(['marker' => 'default-view']));
+
+        Assert::string($trap->get(EventViews::class)->text($record))
+            ->startsWith('DUMP')
+            ->contains('"marker" => "default-view"');
     }
 
     public function testFramesAreJoined(): void

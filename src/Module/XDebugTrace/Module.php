@@ -6,7 +6,6 @@ namespace Buggregator\Trap\Module\XDebugTrace;
 
 use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Frontend\ProvidesUi;
-use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Module\Mcp\ProvidesMcpTools;
 use Buggregator\Trap\Module\XDebugTrace\Config\TraceDirectory;
 use Buggregator\Trap\Module\XDebugTrace\Console\Renderer;
@@ -18,6 +17,7 @@ use Buggregator\Trap\Module\XDebugTrace\Mcp\TraceCalls;
 use Buggregator\Trap\Module\XDebugTrace\Mcp\TraceSummary;
 use Buggregator\Trap\Module\XDebugTrace\Mcp\TraceView;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\View\ProvidesEventViews;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 use Buggregator\Trap\Server\Service\FilesObserver\ProvidesFileObservers;

@@ -6,7 +6,6 @@ namespace Buggregator\Trap\Module\Sentry;
 
 use Buggregator\Trap\Module\Console\ProvidesRenderers;
 use Buggregator\Trap\Module\Frontend\ProvidesUi;
-use Buggregator\Trap\Module\Mcp\ProvidesEventViews;
 use Buggregator\Trap\Module\Mcp\ProvidesMcpTools;
 use Buggregator\Trap\Module\Sentry\Console\SentryEnvelope as EnvelopeRenderer;
 use Buggregator\Trap\Module\Sentry\Console\SentryStore as StoreRenderer;
@@ -31,6 +30,7 @@ use Buggregator\Trap\Module\Sentry\Mcp\SentryView;
 use Buggregator\Trap\Module\Sentry\Mcp\WaitForLogs;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
 use Buggregator\Trap\Server\Event\ProvidesFailures;
+use Buggregator\Trap\Server\Event\View\ProvidesEventViews;
 use Buggregator\Trap\Server\Handler\Http\ProvidesHttpMiddlewares;
 use Buggregator\Trap\Server\Proto\ProvidesFrameTypes;
 

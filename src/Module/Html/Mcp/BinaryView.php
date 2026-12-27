@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Html\Mcp;
 
 use Buggregator\Trap\Module\Html\Binary\Payload;
-use Buggregator\Trap\Module\Mcp\View\EventFields;
-use Buggregator\Trap\Module\Mcp\View\EventPayload;
-use Buggregator\Trap\Module\Mcp\View\EventView;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventFields;
+use Buggregator\Trap\Server\Event\View\EventPayload;
+use Buggregator\Trap\Server\Event\View\EventView;
 use Buggregator\Trap\Support\BinaryFormat;
 use Buggregator\Trap\Support\Hexdump;
 use Buggregator\Trap\Support\Measure;

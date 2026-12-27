@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool;
-use Buggregator\Trap\Module\Mcp\View\EventViews;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\View\EventViews;
 
 /**
  * The values of the fields of the matching events with their counts, the most frequent first: what `where` of
