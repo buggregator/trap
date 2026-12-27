@@ -26,6 +26,7 @@ use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Support\Match\PatternFailed;
 use Internal\Container\Container;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -51,6 +52,7 @@ final class Service
         private readonly Container $container,
         private readonly TelemetryStore $telemetry = new TelemetryStore(),
         ?Streams $streams = null,
+        private ?EventViewApi $views = null,
     ) {
         $this->streams = $streams ?? new Streams($eventsStorage, $telemetry, new LogJournal($eventsStorage, $telemetry));
         /** @var array<non-empty-string, class-string> $owners Who declared each event type */
@@ -98,7 +100,9 @@ final class Service
     {
         $this->debug('Show event %s', $uuid);
         $event = $this->event($uuid);
-        return $event === null ? Error::notFound('Event not found') : UiEvent::of($event, $this->eventsStorage);
+        return $event === null
+            ? Error::notFound('Event not found')
+            : UiEvent::of($event, $this->eventsStorage, view: $this->views()->describe($event));
     }
 
     /**
@@ -236,10 +240,12 @@ final class Service
         \parse_str($__request?->getUri()->getQuery() ?? '', $params);
         /** @var mixed $since */
         $since = $params['since'] ?? null;
+        $conditions = EventQuery::params($__request?->getUri()->getQuery() ?? '');
         try {
             // Not a string, as `since[]=`: read as absent, it would widen the list
             $since === null or \is_string($since) or throw new \InvalidArgumentException('since: a cursor or a time');
             $since = $since === null ? null : $this->streams->since($since);
+            $match = $this->views()->take($conditions);
         } catch (\InvalidArgumentException $e) {
             return new Error($e->getMessage(), 400);
         }
@@ -247,14 +253,25 @@ final class Service
         $cursor = $this->streams->cursor()->encode();
         $query = $__request === null
             ? $this->query(null, $project, $window, $limit)
-            : EventQuery::fromQueryString($__request->getUri()->getQuery(), $since);
-        $this->debug('List events of project %s', $query->project ?? 'any');
+            : EventQuery::fromQueryString($__request->getUri()->getQuery(), $since, $match);
         $preview = $__request !== null && \str_ends_with($__request->getUri()->getPath(), '/preview');
+        // The feed's list and the WebSocket RPC go without them: the UI shows none, and they cost a render of each event
+        $describe = $__request !== null && !$preview;
+        try {
+            $events = $query->select($this->eventsStorage);
+        } catch (PatternFailed $e) {
+            return new Error($e->getMessage(), 400);
+        }
 
         return new EventCollection(
             events: \array_map(
-                fn(Event $event): UiEvent => UiEvent::of($event, $this->eventsStorage, $preview),
-                $query->select($this->eventsStorage),
+                fn(Event $event): UiEvent => UiEvent::of(
+                    $event,
+                    $this->eventsStorage,
+                    $preview,
+                    $describe ? $this->views()->describe($event) : null,
+                ),
+                $events,
             ),
             meta: ['cursor' => $cursor],
         );
@@ -355,7 +372,7 @@ final class Service
     ): EventQuery {
         return $request === null
             ? new EventQuery(
-                project: $project === '' ? null : $project,
+                projects: $project === null || $project === '' ? [] : [$project],
                 since: EventQuery::since($window),
                 limit: \max(0, (int) $limit),
             )
@@ -389,6 +406,14 @@ final class Service
         }
 
         return $ports;
+    }
+
+    /**
+     * The container's own, created on first use: a test that builds the service passes its own.
+     */
+    private function views(): EventViewApi
+    {
+        return $this->views ??= $this->container->get(EventViewApi::class);
     }
 
     private function debug(string $pattern, string ...$args): void

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
 use Buggregator\Trap\Module\Frontend\Config\Frontend;
+use Buggregator\Trap\Module\Frontend\EventViewApi;
 use Buggregator\Trap\Module\Frontend\Http\Router;
 use Buggregator\Trap\Module\Frontend\Message\Error;
+use Buggregator\Trap\Module\Frontend\Message\UiEvent;
 use Buggregator\Trap\Module\Frontend\Service;
 use Buggregator\Trap\Module\Frontend\UiControllers;
 use Buggregator\Trap\Module\HttpDump\Frame as HttpFrame;
@@ -32,6 +34,7 @@ use Testo\Codecov\Covers;
 use Testo\Test;
 
 #[Covers(Service::class)]
+#[Covers(UiEvent::class)]
 #[Covers(Event::class)]
 #[Test]
 final class ServiceTest
@@ -152,6 +155,53 @@ final class ServiceTest
             'cursor' => "2001-09-09T01:46:40.123457Z~{$streams->process}.0.0.0",
             'timestamp' => 1_000_000_000.123457,
         ]);
+    }
+
+    public function testListAnswersTheSummaryAndFieldsAndTakesTrapsOwnConditions(): void
+    {
+        $storage = new EventStore();
+        $storage->add(self::monolog('disk', 'ERROR', 'Disk full'));
+        $storage->add(self::monolog('cache', 'WARNING', 'Cache miss'));
+        $storage->add(new Event('mail', 'smtp', ['subject' => 'Order confirmed'], 1.0));
+        $service = self::withViews($storage);
+        $list = static fn(string $query, string $path = '/api/events'): array => self::json(
+            $service->eventsList(__request: new ServerRequest('GET', "{$path}?{$query}")),
+        );
+
+        $disk = $list('where%5Blevel%5D=error')['data'];
+        Assert::same(\array_column($disk, 'uuid'), ['disk']);
+        Assert::same($disk[0]['fields'], ['level' => 'ERROR', 'channel' => 'app']);
+        Assert::string($disk[0]['summary'])->contains('Disk full');
+        Assert::same(\array_column($list('search=cache')['data'], 'uuid'), ['cache']);
+        Assert::same(\array_column($list('match=disk%5Cs%2Bfull')['data'], 'uuid'), ['disk']);
+        $all = \array_column($list('type=smtp&type=monolog&project=default&project=shop')['data'], 'uuid');
+        \sort($all);
+        Assert::same($all, ['cache', 'disk', 'mail']);
+        Assert::false(isset($list('', '/api/events/preview')['data'][0]['summary']));
+        Assert::false(isset(self::json($service->eventsList())['data'][0]['summary']));
+        Assert::string(self::json($service->eventShow('disk'))['summary'])->contains('Disk full');
+    }
+
+    public function testListRefusesConditionsItCannotRead(): void
+    {
+        $storage = new EventStore();
+        $storage->add(self::monolog('long', 'ERROR', \str_repeat('a', 40) . 'b'));
+        $service = self::withViews($storage);
+        $list = static fn(string $query): object => $service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}"));
+
+        Assert::same($list('where%5Bcolour%5D=red')->httpCode(), 400);
+        Assert::same($list('search=a&match=b')->httpCode(), 400);
+        $limit = \ini_get('pcre.backtrack_limit');
+        $jit = \ini_get('pcre.jit');
+        \ini_set('pcre.backtrack_limit', '1000');
+        \ini_set('pcre.jit', '0');
+        try {
+            $failed = $list('match=(a%2B)%2B$');
+        } finally {
+            \ini_set('pcre.backtrack_limit', (string) $limit);
+            \ini_set('pcre.jit', (string) $jit);
+        }
+        Assert::same($failed->httpCode(), 400);
     }
 
     public function testListRefusesSinceItCannotRead(): void
@@ -443,6 +493,36 @@ final class ServiceTest
         $storage->add(new Event('d2', 'var-dump', [], 3.0));
 
         return [self::create($storage), $storage];
+    }
+
+    private static function monolog(string $uuid, string $level, string $message): Event
+    {
+        return new Event($uuid, 'monolog', [
+            'message' => $message,
+            'level_name' => $level,
+            'channel' => 'app',
+            'context' => [],
+            'extra' => [],
+        ], 1.0);
+    }
+
+    /**
+     * The views of the store are passed: those of the container would read another store.
+     */
+    private static function withViews(EventStore $storage): Service
+    {
+        $views = new ObjectContainer();
+        $views->set($storage);
+
+        return new Service(
+            new Logger(),
+            $storage,
+            self::modules(),
+            new Frontend(),
+            new TcpPorts(),
+            new ObjectContainer(),
+            views: $views->get(EventViewApi::class),
+        );
     }
 
     private static function create(EventStore $storage): Service

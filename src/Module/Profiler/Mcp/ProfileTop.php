@@ -6,7 +6,7 @@ namespace Buggregator\Trap\Module\Profiler\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
-use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
+use Buggregator\Trap\Support\Match\Wildcard;
 
 /**
  * The heaviest functions of a profile by a metric.

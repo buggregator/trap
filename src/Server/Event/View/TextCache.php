@@ -135,7 +135,7 @@ final class TextCache implements StoreListener
 
     /**
      * Renders the summaries and the texts not cached yet, oldest change first, so that a search finds them ready.
-     * Skips the events larger than {@see self::MAX_WARMED_BYTES}: they are rendered when a tool reads them.
+     * Skips the events larger than {@see self::MAX_WARMED_BYTES}: they are rendered when a tool or a request reads them.
      *
      * @param float $seconds Time to render for; at least one event is taken.
      *

@@ -19,6 +19,13 @@ opaque; `since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events`
 stores, exactly; another one, as after a restart, or a plain time compares the time Trap stored an item at, an item
 changed later included. An empty or unreadable `since`, or a time later than Trap's clock, is `400`.
 
+Each event of `/api/events`, `/api/event/{uuid}` and `/api/events/wait` has Trap's own `summary` and `fields`, as
+`events_list` gives them. `/api/events` and `/api/events/wait` take Trap's own conditions: `where[field]=value`
+(whole value, any case, `*` for any characters; repeated for any of the values), `search` (words in the summary or
+the text of the event) or `match` (a regular expression there), and a repeated `type` or `project` for any of its
+values. An `where` without a field in brackets, an unknown field, an empty value, a search of no word, a pattern
+that does not compile or hits a PCRE limit, both `search` and `match`, or either given twice is `400`.
+
 `GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
 at most, and answers `408` on it. Trap's own `GET /api/traces/wait` and `GET /api/logs/wait` wait the same way with

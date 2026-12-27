@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp;
 
+use Buggregator\Trap\Support\Match\PatternFailed;
+
 /**
  * The kind of a failed tool call, in `_meta` of its result: code branches on it, the agent reads the message.
  *
@@ -26,6 +28,7 @@ enum ErrorKind: string
     {
         return match (true) {
             $e instanceof ToolError => $e->kind,
+            $e instanceof PatternFailed => self::LimitExceeded,
             $e instanceof \InvalidArgumentException => self::InvalidArgument,
             default => self::Internal,
         };

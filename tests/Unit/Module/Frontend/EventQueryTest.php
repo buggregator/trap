@@ -25,8 +25,8 @@ final class EventQueryTest
             . '&q=Order+Failed&limit=5&offset=2&foo=bar&tag=broken',
         );
 
-        Assert::same($query->type, 'monolog');
-        Assert::same($query->project, 'shop');
+        Assert::same($query->types, ['monolog']);
+        Assert::same($query->projects, ['shop']);
         Assert::same($query->filters, [
             ['key' => 'level', 'values' => ['error', 'warning'], 'not' => false],
             ['key' => 'channel', 'values' => ['doctrine'], 'not' => true],
@@ -104,6 +104,43 @@ final class EventQueryTest
 
         Assert::same($uuids('from=1000000002&to=1000000004'), ['e4', 'e3', 'e2']);
         Assert::same($uuids('to=1000000002'), ['e2', 'e1']);
+    }
+
+    public function testRepeatedTypeAndProjectTakeAnyOfTheirValues(): void
+    {
+        $events = [
+            new Event('a', 'smtp', [], 3.0, 'shop'),
+            new Event('b', 'monolog', [], 2.0),
+            new Event('c', 'var-dump', [], 1.0, 'shop'),
+        ];
+        $uuids = static fn(EventQuery $query): array => \array_column(
+            \array_map(static fn(Event $event): array => ['uuid' => $event->uuid], $query->select($events)),
+            'uuid',
+        );
+
+        Assert::same($uuids(EventQuery::fromQueryString('type=smtp&type=monolog&type=smtp&type=')), ['a', 'b']);
+        Assert::same(EventQuery::fromQueryString('type=smtp&type=monolog&type=smtp&type=')->types, ['smtp', 'monolog']);
+        Assert::same(EventQuery::fromQueryString('type=smtp&type=smtp&type=monolog')->types, ['smtp', 'monolog']);
+        Assert::same($uuids(EventQuery::fromQueryString('project=shop&project=default')), ['a', 'b', 'c']);
+        Assert::same($uuids(EventQuery::fromQueryString('project=shop&type=var-dump&type=monolog')), ['c']);
+    }
+
+    public function testConditionOfTheCallerIsCheckedLastAndKeptForAnyType(): void
+    {
+        $events = [new Event('a', 'smtp', [], 2.0), new Event('b', 'monolog', [], 1.0, 'shop')];
+        $asked = [];
+        $match = static function (Event $event) use (&$asked): bool {
+            $asked[] = $event->uuid;
+            return $event->uuid === 'b';
+        };
+
+        $query = EventQuery::fromQueryString('type=monolog&project=shop', match: $match);
+        Assert::same(\array_map(static fn(Event $event): string => $event->uuid, $query->select($events)), ['b']);
+        Assert::same($asked, ['b']);
+        $any = $query->anyType();
+        Assert::same($any->types, []);
+        Assert::same($any->projects, ['shop']);
+        Assert::same($any->match, $match);
     }
 
     public function testWindowOfQuerySetsSinceUpToHundredYears(): void

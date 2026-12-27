@@ -21,6 +21,7 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Stream\Since;
 use Buggregator\Trap\Server\Stream\Streams;
+use Buggregator\Trap\Support\Match\PatternFailed;
 use Internal\Container\Container;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -73,6 +74,7 @@ final class TestingApi implements StoreListener
         private readonly Streams $streams,
         Container $container,
         Modules $modules,
+        private readonly EventViewApi $views,
     ) {
         $detectors = [];
         foreach ($modules->implementing(ProvidesFailures::class) as $module) {
@@ -107,7 +109,8 @@ final class TestingApi implements StoreListener
     public function cleared(): void {}
 
     /**
-     * Waits for the events of `type` (`*` for any) with the filters of the feed and `q`, after `since`: the newest
+     * Waits for the events of `type` (`*` for any; Trap's own: a repeated one for any of them) with the filters of
+     * the feed and `q`, after `since`, and Trap's own `where`, `search` and `match` of {@see EventViewApi}: the newest
      * `count` of them, the first stored first. Without `count` the answer is the one event, with it `{"data": [...]}`.
      * `timeout` is `15s` by default, `60s` at most; on it the answer is `408`.
      */
@@ -119,8 +122,9 @@ final class TestingApi implements StoreListener
         $query = $__request?->getUri()->getQuery() ?? '';
         $params = EventQuery::params($query);
         try {
+            $match = $this->views->take($params);
             LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count'], self::FILTERS);
-            $type = ($params['type'] ?? [])[0] ?? throw new \InvalidArgumentException(
+            $types = $params['type'] ?? throw new \InvalidArgumentException(
                 'type: required, an event type or * for any',
             );
             $since = isset($params['since']) ? $this->streams->since($params['since'][0]) : null;
@@ -130,29 +134,36 @@ final class TestingApi implements StoreListener
             return new Error($e->getMessage(), 400);
         }
 
-        $filter = EventQuery::fromQueryString($query, $since);
-        $type === '*' and $filter = $filter->anyType();
-        $events = LongPoll::wait(
-            // Nothing new without a change of the store: an event added, updated, deleted
-            fn(): string => $this->events->cursor() . '/' . \count($this->events),
-            function (int $count) use ($filter): array {
-                $found = [];
-                foreach ($this->events->changedSince(0) as $record) {
-                    $filter->matches($record->event) and $found[] = $record->event;
-                }
+        $filter = EventQuery::fromQueryString($query, $since, $match);
+        \in_array('*', $types, true) and $filter = $filter->anyType();
+        try {
+            $events = LongPoll::wait(
+                // Nothing new without a change of the store: an event added, updated, deleted
+                fn(): string => $this->events->cursor() . '/' . \count($this->events),
+                function (int $count) use ($filter): array {
+                    $found = [];
+                    foreach ($this->events->changedSince(0) as $record) {
+                        $filter->matches($record->event) and $found[] = $record->event;
+                    }
 
-                return \array_slice($found, -$count);
-            },
-            $count ?? 1,
-            $timeout,
-            $__request,
-        );
+                    return \array_slice($found, -$count);
+                },
+                $count ?? 1,
+                $timeout,
+                $__request,
+            );
+        } catch (PatternFailed $e) {
+            return new Error($e->getMessage(), 400);
+        }
 
         if (\count($events) < ($count ?? 1)) {
             return LongPoll::timedOut(\count($events), $count ?? 1, $timeout, 'events');
         }
 
-        $events = \array_map(fn(Event $event): UiEvent => UiEvent::of($event, $this->events), $events);
+        $events = \array_map(
+            fn(Event $event): UiEvent => UiEvent::of($event, $this->events, view: $this->views->describe($event)),
+            $events,
+        );
 
         return $count === null ? $events[0] : new Answer(['data' => $events]);
     }

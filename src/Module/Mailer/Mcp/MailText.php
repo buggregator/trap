@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mailer\Mcp;
 
-use Buggregator\Trap\Module\Mcp\Tool\Pattern;
 use Buggregator\Trap\Module\Mcp\ToolError;
+use Buggregator\Trap\Support\Match\Pattern;
 
 /**
  * The links and the codes, such as one-time passwords, of a mail: what a test reads to confirm an address or log in.

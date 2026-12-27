@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mailer\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool;
-use Buggregator\Trap\Module\Mcp\Tool\Pattern;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Support\Match\Pattern;
 
 /**
  * The links and codes of one caught mail, by {@see MailText}.

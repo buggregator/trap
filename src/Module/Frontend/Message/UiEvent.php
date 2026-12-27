@@ -17,16 +17,21 @@ final class UiEvent implements \JsonSerializable
 {
     /**
      * @param bool $preview For a list or the live feed: a {@see Previewable} payload gives its preview.
+     * @param array{summary: string, fields: object}|null $view The summary and the fields of the event, for the API.
      */
     public function __construct(
         public readonly Event $event,
         public readonly bool $pinned = false,
         public readonly bool $preview = false,
+        public readonly ?array $view = null,
     ) {}
 
-    public static function of(Event $event, EventStore $store, bool $preview = false): self
+    /**
+     * @param array{summary: string, fields: object}|null $view
+     */
+    public static function of(Event $event, EventStore $store, bool $preview = false, ?array $view = null): self
     {
-        return new self($event, $store->isPinned($event->uuid), $preview);
+        return new self($event, $store->isPinned($event->uuid), $preview, $view);
     }
 
     #[\Override]
@@ -41,6 +46,7 @@ final class UiEvent implements \JsonSerializable
             + ['is_pinned' => $this->pinned]
             + ($this->event->facets === [] ? [] : ['facets' => $this->event->facets])
             + ($this->event->replaceKey === null ? [] : ['replace_key' => $this->event->replaceKey])
-            + ($this->event->sticky ? ['is_sticky' => true] : []);
+            + ($this->event->sticky ? ['is_sticky' => true] : [])
+            + ($this->view ?? []);
     }
 }

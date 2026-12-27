@@ -8,10 +8,11 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
-use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Support\Match\PatternFailed;
+use Buggregator\Trap\Support\Match\TextMatch;
 
 /**
  * Which log lines `logs_list` and `logs_wait` take: the log filter of the MCP contract. A condition that takes
@@ -41,7 +42,7 @@ final class LogLineFilter
         private readonly ?string $spanId,
         private readonly array $projects,
         private readonly TimeRange $time,
-        private readonly ?TextSearch $search,
+        private readonly ?TextMatch $search,
     ) {}
 
     /**
@@ -133,7 +134,7 @@ final class LogLineFilter
     /**
      * @param float|null $time The time of the line, null when it has none in the years 1970 to 9999.
      *
-     * @throws ToolError When the regular expression of the search fails on the line.
+     * @throws PatternFailed When the regular expression of the search fails on the line.
      */
     public function matches(LogLine $line, ?float $time): bool
     {
