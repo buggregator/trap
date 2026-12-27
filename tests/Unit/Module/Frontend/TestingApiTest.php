@@ -20,6 +20,7 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Cursor;
 use Buggregator\Trap\Server\Stream\Since;
 use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
@@ -192,11 +193,53 @@ final class TestingApiTest
     #[DataSet(['type=smtp&timeout=soon', 'timeout: a duration like "15s" or "500ms"'])]
     #[DataSet(["type=smtp&q=%E4", 'q: not UTF-8'])]
     #[DataSet(['type=smtp&since=soon', 'since: not a cursor or a time: "soon" (a cursor, RFC 3339 or Unix seconds)'])]
+    #[DataSet(['type=smtp&order=first', 'order: newest or oldest'])]
+    #[DataSet(['type=smtp&order=oldest&order=oldest', 'order: newest or oldest'])]
     public function testWaitRefusesWhatItCannotRead(string $query, string $message): void
     {
         $answer = $this->api->eventsWait(self::request("/api/events/wait?{$query}"));
 
         Assert::same(self::json($answer), ['message' => $message, 'code' => 400]);
+    }
+
+    public function testWaitForTheOldestChangesGoesOnFromTheLastEventOfTheAnswer(): void
+    {
+        $this->events->add(new Event('before', 'smtp', [], 9.0));
+        $cursor = \rawurlencode($this->streams->cursor()->encode());
+        foreach (['late' => 3.0, 'dump' => 2.0, 'early' => 1.0, 'mid' => 2.0] as $uuid => $time) {
+            $this->events->add(new Event($uuid, $uuid === 'dump' ? 'var-dump' : 'smtp', [], $time));
+        }
+        $wait = fn(string $query): array => self::json($this->api->eventsWait(self::request("/api/events/wait?type=smtp&order=oldest&{$query}")));
+
+        $first = $wait("since={$cursor}&count=2");
+        Assert::same(\array_column($first['data'], 'uuid'), ['late', 'early']);
+        Assert::same(\array_keys($first['data'][0]), \array_keys(self::json($this->api->eventsWait(self::request('/api/events/wait?type=smtp')))));
+        Assert::true($first['meta']['has_more']);
+        $second = $wait('since=' . \rawurlencode($first['meta']['cursor']));
+        Assert::same(\array_column($second['data'], 'uuid'), ['mid']);
+        Assert::false($second['meta']['has_more']);
+        Assert::same($wait('count=3')['meta']['has_more'], true);
+    }
+
+    public function testWaitForTheOldestChangesCarriesTheEventsThatCameIntoIts408(): void
+    {
+        $cursor = \rawurlencode($this->streams->cursor()->encode());
+        $this->events->add(new Event('one', 'smtp', [], 1.0));
+        $this->events->add(new Event('gone', 'smtp', [], 1.0));
+        $fiber = new \Fiber(fn(): object => $this->api->eventsWait(self::request("/api/events/wait?type=smtp&order=oldest&count=3&timeout=10ms&since={$cursor}")));
+        $fiber->start();
+        $this->events->delete('gone');
+        \usleep(20_000);
+        $fiber->resume();
+        $answer = $fiber->getReturn();
+
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->httpCode(), 408);
+        $body = self::json($answer);
+        Assert::same([$body['message'], $body['code']], ['timeout: 1 of 3 matching events after 0.01s', 408]);
+        Assert::same(\array_column($body['data'], 'uuid'), ['one']);
+        Assert::false($body['meta']['has_more']);
+        Assert::same(Cursor::parse($body['meta']['cursor'])->events, $this->events->cursor());
     }
 
     public function testWaitTellsTheMatchingEventsLeftAtTheTimeout(): void

@@ -15,6 +15,9 @@ final class TrTest extends Base
     /** The `%f` placeholder of PHPUnit's `assertStringMatchesFormat()`. */
     private const FLOAT = '[+-]?\.?\d+\.?\d*(?:[Ee][+-]?\d+)?';
 
+    /** Megabytes with `_` between the thousands, as `1_004.62` */
+    private const MEMORY = '\d{1,3}(?:_\d{3})*\.\d{2}';
+
     public function testLabel(): void
     {
         tr(FooName: 'foo-value');
@@ -34,7 +37,7 @@ final class TrTest extends Base
         // 3 Stack Trace items
         Assert::count(self::$lastData->getValue(), 3);
         $type = self::$lastData->getType();
-        Assert::string($type)->matchesRegex('/^Trace #\d+  (?:-\.---|\+' . self::FLOAT . 'ms)  ' . self::FLOAT . 'M$/');
+        Assert::string($type)->matchesRegex('/^Trace #\d+  (?:-\.---|\+' . self::FLOAT . 'ms)  ' . self::MEMORY . 'M$/');
         $tick = (int) \substr($type, \strlen('Trace #'));
         $firstLineKey = \array_key_first(self::$lastData->getValue());
         Assert::string($firstLineKey)->contains('tr()');
@@ -42,7 +45,7 @@ final class TrTest extends Base
         tr();
 
         Assert::count(self::$lastData->getValue(), 3);
-        Assert::string(self::$lastData->getType())->matchesRegex('/^Trace #' . ($tick + 1) . '  \+' . self::FLOAT . 'ms  ' . self::FLOAT . 'M$/');
+        Assert::string(self::$lastData->getType())->matchesRegex('/^Trace #' . ($tick + 1) . '  \+' . self::FLOAT . 'ms  ' . self::MEMORY . 'M$/');
         $firstLineKey = \array_key_first(self::$lastData->getValue());
         Assert::string($firstLineKey)->contains('tr()');
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Server\Stream;
 
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
@@ -50,6 +51,21 @@ final class Streams
             ($this->clock)(),
             $this->process,
             $this->events->cursor(),
+            $this->telemetry->cursor(),
+            $this->journal->cursor(),
+        );
+    }
+
+    /**
+     * The cursor right after an event, for a reader that took the events up to it: the next read by it goes on
+     * from the event. Its traces and log lines are those of now, as of {@see self::cursor()}.
+     */
+    public function cursorAfter(Record $record): Cursor
+    {
+        return new Cursor(
+            $record->storedAt,
+            $this->process,
+            $record->seq,
             $this->telemetry->cursor(),
             $this->journal->cursor(),
         );

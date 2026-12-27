@@ -17,6 +17,7 @@ use Buggregator\Trap\Server\Config\TcpPorts;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteSuccess as AssertSuccess;
 use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
@@ -218,7 +219,12 @@ final class Service
     /**
      * The HTTP request gives the whole {@see EventQuery}; the WebSocket RPC, which has none, the arguments.
      * `/api/events/preview`, the feed's list, has the previews of the large payloads; `/api/events` the payloads.
-     * `meta.cursor` is the cursor of the answer, for `since` of the next call.
+     * `meta.has_more` of `/api/events` tells that the limit left out more events. `meta.cursor` is the cursor of the
+     * answer, for `since` of the next call.
+     *
+     * Trap's own `order=oldest` lists the events changed after `since` in the order of their changes, as a reader by
+     * cursor takes them, without `offset` and `page`: when the limit leaves out more, `meta.cursor` goes on right
+     * after the last event listed.
      *
      * @param string|null $project Project key; all the events when null.
      * @param string|null $window Period of the events till now, as `1h` or `7d`; all the events when null or `all`.
@@ -246,11 +252,12 @@ final class Service
             $since === null or \is_string($since) or throw new \InvalidArgumentException('since: a cursor or a time');
             $since = $since === null ? null : $this->streams->since($since);
             $match = $this->views()->take($conditions);
+            $oldest = self::oldest($conditions);
         } catch (\InvalidArgumentException $e) {
             return new Error($e->getMessage(), 400);
         }
 
-        $cursor = $this->streams->cursor()->encode();
+        $cursor = $this->streams->cursor();
         $query = $__request === null
             ? $this->query(null, $project, $window, $limit)
             : EventQuery::fromQueryString($__request->getUri()->getQuery(), $since, $match);
@@ -258,7 +265,15 @@ final class Service
         // The feed's list and the WebSocket RPC go without them: the UI shows none, and they cost a render of each event
         $describe = $__request !== null && !$preview;
         try {
-            $events = $query->select($this->eventsStorage);
+            if ($oldest) {
+                [$records, $hasMore] = $query->oldest($this->eventsStorage->inChangeOrder());
+                $last = \end($records);
+                $hasMore && $last !== false and $cursor = $this->streams->cursorAfter($last);
+                $events = \array_map(static fn(Record $record): Event => $record->event, $records);
+            } else {
+                // The feed and the RPC tell of no more: else a full list would check every other event for one more
+                [$events, $hasMore] = $query->page($this->eventsStorage, $describe);
+            }
         } catch (PatternFailed $e) {
             return new Error($e->getMessage(), 400);
         }
@@ -273,7 +288,7 @@ final class Service
                 ),
                 $events,
             ),
-            meta: ['cursor' => $cursor],
+            meta: ['cursor' => $cursor->encode()] + ($describe || $oldest ? ['has_more' => $hasMore] : []),
         );
     }
 
@@ -335,6 +350,27 @@ final class Service
         $this->debug('List settings');
 
         return new Settings($this->eventTypes, $this->ports());
+    }
+
+    /**
+     * Reads Trap's own `order` of a list: `newest`, as buggregator/server lists, or `oldest`.
+     *
+     * @param array<non-empty-string, list<string>> $params Of {@see EventQuery::params()}.
+     *
+     * @throws \InvalidArgumentException For another order, or `oldest` with a page, which the cursor takes the place of.
+     */
+    private static function oldest(array $params): bool
+    {
+        $order = $params['order'] ?? ['newest'];
+        $order === ['newest'] || $order === ['oldest'] or throw new \InvalidArgumentException('order: newest or oldest');
+        if ($order === ['newest']) {
+            return false;
+        }
+
+        isset($params['offset']) || isset($params['page'])
+            and throw new \InvalidArgumentException('order=oldest goes on by `since` with `meta.cursor`, not by offset or page');
+
+        return true;
     }
 
     /**

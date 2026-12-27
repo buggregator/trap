@@ -113,6 +113,11 @@ final class TestingApi implements StoreListener
      * the feed and `q`, after `since`, and Trap's own `where`, `search` and `match` of {@see EventViewApi}: the newest
      * `count` of them, the first stored first. Without `count` the answer is the one event, with it `{"data": [...]}`.
      * `timeout` is `15s` by default, `60s` at most; on it the answer is `408`.
+     *
+     * Trap's own `order=oldest` waits for the first `count` events changed after `since`, in the order of their changes,
+     * as a reader by cursor takes them, and always answers `{"data": [...], "meta": {"cursor", "has_more"}}`: the
+     * cursor goes on right after the last event of `data` when more matching events are left, `has_more`. The `408`
+     * of such a wait carries the events that came, with `data` and `meta` too.
      */
     #[StaticRoute(Method::Get, 'api/events/wait')]
     #[AssertSuccess(Method::Get, 'api/events/wait?type=smtp'),
@@ -123,7 +128,10 @@ final class TestingApi implements StoreListener
         $params = EventQuery::params($query);
         try {
             $match = $this->views->take($params);
-            LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count'], self::FILTERS);
+            LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count', 'order'], self::FILTERS);
+            $order = $params['order'] ?? ['newest'];
+            $order === ['newest'] || $order === ['oldest'] or throw new \InvalidArgumentException('order: newest or oldest');
+            $oldest = $order === ['oldest'];
             $types = $params['type'] ?? throw new \InvalidArgumentException(
                 'type: required, an event type or * for any',
             );
@@ -136,6 +144,10 @@ final class TestingApi implements StoreListener
 
         $filter = EventQuery::fromQueryString($query, $since, $match);
         \in_array('*', $types, true) and $filter = $filter->anyType();
+        if ($oldest) {
+            return $this->waitOldest($filter, $count ?? 1, $timeout, $__request);
+        }
+
         try {
             $events = LongPoll::wait(
                 // Nothing new without a change of the store: an event added, updated, deleted
@@ -273,6 +285,52 @@ final class TestingApi implements StoreListener
         }
 
         return $value === null ? 200 : $status;
+    }
+
+    /**
+     * @param int<1, 100> $count
+     */
+    private function waitOldest(EventQuery $filter, int $count, float $timeout, ?ServerRequestInterface $request): Answer|Error
+    {
+        // One more than `count`: whether more are left
+        $filter = $filter->limited($count + 1);
+        try {
+            $records = LongPoll::wait(
+                fn(): string => $this->events->cursor() . '/' . \count($this->events),
+                fn(): array => $filter->oldest($this->events->inChangeOrder())[0],
+                $count,
+                $timeout,
+                $request,
+            );
+        } catch (PatternFailed $e) {
+            return new Error($e->getMessage(), 400);
+        }
+
+        $hasMore = \count($records) > $count;
+        $records = \array_slice($records, 0, $count);
+        $last = \end($records);
+        $body = [
+            'data' => \array_map(
+                fn(Record $record): UiEvent => UiEvent::of(
+                    $record->event,
+                    $this->events,
+                    view: $this->views->describe($record->event),
+                ),
+                $records,
+            ),
+            'meta' => [
+                'cursor' => ($hasMore && $last !== false ? $this->streams->cursorAfter($last) : $this->streams->cursor())->encode(),
+                'has_more' => $hasMore,
+            ],
+        ];
+
+        if (\count($records) < $count) {
+            $timedOut = LongPoll::timedOut(\count($records), $count, $timeout, 'events');
+
+            return new Error($timedOut->message, 408, ['message' => $timedOut->message, 'code' => 408, ...$body]);
+        }
+
+        return new Answer($body);
     }
 
     /**

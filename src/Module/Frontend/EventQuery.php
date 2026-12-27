@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Frontend;
 
 use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Previewable;
+use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\Searchable;
 use Buggregator\Trap\Server\Stream\Cursor;
 use Buggregator\Trap\Server\Stream\Since;
@@ -187,10 +189,41 @@ final class EventQuery
     }
 
     /**
+     * The same query with another limit.
+     *
+     * @param int<0, max> $limit
+     */
+    public function limited(int $limit): self
+    {
+        return new self(
+            types: $this->types,
+            projects: $this->projects,
+            since: $this->since,
+            filters: $this->filters,
+            words: $this->words,
+            limit: $limit,
+            offset: $this->offset,
+            until: $this->until,
+            after: $this->after,
+            match: $this->match,
+        );
+    }
+
+    /**
      * @param iterable<Event> $events From the newest to the oldest one.
      * @return list<Event> The events of the query, in the same order, from the offset and up to the limit.
      */
     public function select(iterable $events): array
+    {
+        return $this->page($events, false)[0];
+    }
+
+    /**
+     * @param iterable<Event> $events From the newest to the oldest one.
+     * @param bool $tell Whether to look past the limit for one more event; else the answer never tells of more.
+     * @return array{list<Event>, bool} The events of {@see self::select()}, and whether the limit left out more.
+     */
+    public function page(iterable $events, bool $tell = true): array
     {
         $result = [];
         $skip = $this->offset;
@@ -208,13 +241,42 @@ final class EventQuery
                 continue;
             }
 
+            if ($this->limit > 0 && \count($result) === $this->limit) {
+                return [$result, true];
+            }
+
             $result[] = $event;
-            if ($this->limit > 0 && \count($result) >= $this->limit) {
+            if (!$tell && \count($result) === $this->limit) {
                 break;
             }
         }
 
-        return $result;
+        return [$result, false];
+    }
+
+    /**
+     * The events of the query in the order of their changes, the oldest change first, as a reader by cursor takes
+     * them; the offset is not for it.
+     *
+     * @param iterable<Record> $records In the order of the changes, as {@see EventStore::inChangeOrder()} gives them.
+     * @return array{list<Record>, bool} Up to the limit, and whether the limit left out more.
+     */
+    public function oldest(iterable $records): array
+    {
+        $result = [];
+        foreach ($records as $record) {
+            if (!$this->matches($record->event)) {
+                continue;
+            }
+
+            if ($this->limit > 0 && \count($result) === $this->limit) {
+                return [$result, true];
+            }
+
+            $result[] = $record;
+        }
+
+        return [$result, false];
     }
 
     /**
