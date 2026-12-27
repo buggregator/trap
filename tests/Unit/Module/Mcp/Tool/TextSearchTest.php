@@ -6,7 +6,9 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
-use Buggregator\Trap\Module\Mcp\ToolError;
+use Buggregator\Trap\Support\Match\Pattern;
+use Buggregator\Trap\Support\Match\PatternFailed;
+use Buggregator\Trap\Support\Match\TextMatch;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -15,6 +17,8 @@ use Testo\Test;
 
 #[Test]
 #[Covers(TextSearch::class)]
+#[Covers(TextMatch::class)]
+#[Covers(Pattern::class)]
 final class TextSearchTest
 {
     public function testSchema(): void
@@ -57,6 +61,14 @@ final class TextSearchTest
 
         Assert::true($search?->matches('Payment declined', 'card 4242'));
         Assert::false($search?->matches('Payment declined', 'no such word'));
+    }
+
+    public function testPatternMayMatchALaterText(): void
+    {
+        $search = TextSearch::fromArguments(['search' => 'card\s+declined', 'regex' => true]);
+
+        Assert::true($search?->matches('Payment', 'card declined'));
+        Assert::false($search?->matches('Payment', 'card accepted'));
     }
 
     public function testLaterTextIsReadOnlyWhenNeeded(): void
@@ -142,8 +154,8 @@ final class TextSearchTest
         try {
             $search?->matches(\str_repeat('a', 40) . 'b');
             Assert::fail('The match must fail.');
-        } catch (ToolError $e) {
-            Assert::same($e->kind, ErrorKind::LimitExceeded);
+        } catch (PatternFailed $e) {
+            Assert::same(ErrorKind::of($e), ErrorKind::LimitExceeded);
             Assert::same($e->getMessage(), 'The regular expression in `search` failed: Backtrack limit exhausted. Simplify it, as by avoiding nested quantifiers.');
         } finally {
             \ini_set('pcre.backtrack_limit', (string) $limit);

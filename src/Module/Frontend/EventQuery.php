@@ -33,6 +33,8 @@ final class EventQuery
     private const MAX_SPAN = 100 * 366 * 24 * 3600;
 
     /**
+     * @param list<non-empty-string> $types Any type when empty.
+     * @param list<non-empty-string> $projects Project keys; any project when empty.
      * @param float|null $since Events since this Unix time; all when null.
      * @param float|null $until Events till this Unix time, inclusive; all when null.
      * @param list<array{key: non-empty-string, values: list<string>, not: bool}> $filters
@@ -40,10 +42,11 @@ final class EventQuery
      * @param int<0, max> $limit The number of events; all when 0.
      * @param int<0, max> $offset
      * @param Since|null $after Only the events after a cursor.
+     * @param \Closure(Event): bool|null $match The conditions on the fields and the text, see {@see EventViewApi}.
      */
     public function __construct(
-        public readonly ?string $type = null,
-        public readonly ?string $project = null,
+        public readonly array $types = [],
+        public readonly array $projects = [],
         public readonly ?float $since = null,
         public readonly array $filters = [],
         public readonly array $words = [],
@@ -51,14 +54,16 @@ final class EventQuery
         public readonly int $offset = 0,
         public readonly ?float $until = null,
         public readonly ?Since $after = null,
+        public readonly ?\Closure $match = null,
     ) {}
 
     /**
      * @param string $query A raw query string: PHP's own parsing keeps one value of a repeated key
      *        and turns the dot of `not.level` into an underscore.
      * @param Since|null $after The `since` of the query, read by the caller.
+     * @param \Closure(Event): bool|null $match The `where`, `search` and `match` of the query, read by the caller.
      */
-    public static function fromQueryString(string $query, ?Since $after = null): self
+    public static function fromQueryString(string $query, ?Since $after = null, ?\Closure $match = null): self
     {
         $params = self::params($query);
         $one = static fn(string $key): string => ($params[$key] ?? [])[0] ?? '';
@@ -91,8 +96,11 @@ final class EventQuery
             }
         }
 
-        $type = $one('type');
-        $project = $one('project');
+        // Trap's own: a repeated one takes any of the values, buggregator/server the first
+        $list = static fn(string $key): array => \array_values(\array_unique(\array_filter(
+            $params[$key] ?? [],
+            static fn(string $value): bool => $value !== '',
+        )));
         $from = self::time($one('from'));
         $until = self::time($one('to'));
         // Bounded so that the offset of a page stays an int
@@ -103,8 +111,8 @@ final class EventQuery
             : \max(0, (int) $one('offset'));
 
         return new self(
-            type: $type === '' ? null : $type,
-            project: $project === '' ? null : $project,
+            types: $list('type'),
+            projects: $list('project'),
             // The window only without bounds of its own, as in buggregator/server
             since: $from === null && $until === null ? self::since($one('window')) : $from,
             filters: \array_values($filters),
@@ -113,6 +121,7 @@ final class EventQuery
             offset: $offset,
             until: $until,
             after: $after,
+            match: $match,
         );
     }
 
@@ -165,7 +174,7 @@ final class EventQuery
     public function anyType(): self
     {
         return new self(
-            project: $this->project,
+            projects: $this->projects,
             since: $this->since,
             filters: $this->filters,
             words: $this->words,
@@ -173,6 +182,7 @@ final class EventQuery
             offset: $this->offset,
             until: $this->until,
             after: $this->after,
+            match: $this->match,
         );
     }
 
@@ -212,8 +222,8 @@ final class EventQuery
      */
     public function matches(Event $event, ?string $skipKey = null): bool
     {
-        if ($this->type !== null && $event->type !== $this->type
-            || $this->project !== null && $event->projectKey() !== $this->project
+        if ($this->types !== [] && !\in_array($event->type, $this->types, true)
+            || $this->projects !== [] && !\in_array($event->projectKey(), $this->projects, true)
             || $this->since !== null && $event->timestamp < $this->since
             || $this->until !== null && $event->timestamp > $this->until
             || $this->after?->takesEvent($event) === false
@@ -236,18 +246,15 @@ final class EventQuery
             }
         }
 
-        if ($this->words === []) {
-            return true;
-        }
-
-        $text = self::searchText($event);
+        $text = $this->words === [] ? '' : self::searchText($event);
         foreach ($this->words as $word) {
             if (!\str_contains($text, $word)) {
                 return false;
             }
         }
 
-        return true;
+        // Last: it may render the text view of the event
+        return $this->match === null || ($this->match)($event);
     }
 
     /**

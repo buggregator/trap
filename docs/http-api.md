@@ -49,6 +49,8 @@ the pages shifts them, so an older one may come twice.
   `not.host=web-1` (see [Logs and feed filters](web-ui.md#logs-and-feed-filters)), `q`, the period as `window`
   (`1h`, `7d`, `all`) or `from` and `to` (Unix seconds, RFC 3339 or `2026-12-25`; either one turns `window` off),
   and the page as `limit` with `offset` or `page` (`offset` wins; without `limit` every page has all the events).
+  Trap's own: a repeated `type` or `project` takes any of its values, and the conditions of
+  [Event summary, fields and conditions](#event-summary-fields-and-conditions).
 - `GET /api/event/{uuid}`: one event; `DELETE` deletes it, `POST` and `DELETE /api/event/{uuid}/pin` pin and unpin it.
 - `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
@@ -56,6 +58,33 @@ the pages shifts them, so an older one may come twice.
   root transaction.
 - `GET /api/logs`: the Monolog records and the Sentry and OpenTelemetry logs in one stream, see
   [Logs and feed filters](web-ui.md#logs-and-feed-filters).
+
+## Event summary, fields and conditions
+
+Trap's own, as the [MCP tools](mcp.md) give them: each event of `GET /api/events`, `GET /api/event/{uuid}` and
+`GET /api/events/wait` has
+
+- `summary`: one line about the event, as `events_list` shows it;
+- `fields`: the fields Trap filters the events of each type by, as `{"level": "ERROR", "channel": "app"}` of a Monolog
+  record or the `subject`, `from`, `to`, `cc` and `bcc` of a mail; `{}` for an event of no fields.
+
+`/api/events/preview`, the list of the feed, goes without them.
+
+`GET /api/events` and `GET /api/events/wait` take these conditions:
+
+- `where[field]=value`: the value of a field matches as a whole, in any case, with `*` for any characters, as
+  `where[to]=*@example.com`; a field of a list, as the recipients of a mail, matches when any of its values does.
+  A repeated `where` of one field takes any of its values, also written `where[field][]=value`; of several fields all
+  of them. An event without the field
+  does not match.
+- `search`: words that all occur in the summary or the text of the event, as `event_get` shows it, in any order, as
+  parts of words too, in any case of the Latin letters; `"quoted text"` is one phrase. Unlike `q`, which looks into
+  some fields of the payload as Buggregator Server does, it reads what the event shows.
+- `match`: a PCRE regular expression without delimiters, matched in any case in the summary or the text.
+
+A `where` without a field in brackets, a field no event type has, an empty value, a search of no word, a pattern
+that does not compile, both `search` and `match`, or either given twice is `400`; so is a pattern that hits a PCRE
+limit on an event, as with nested quantifiers.
 
 ## Waiting for events
 
@@ -68,10 +97,10 @@ CURSOR=$(curl -s localhost:8000/api/events/cursor | jq -r .cursor)
 curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | jq -r .payload.subject
 ```
 
-- `type`: an event type, or `*` for any; required.
+- `type`: an event type, or `*` for any; required. Trap's own: a repeated one takes any of its values.
 - `since`: a cursor or a time, as above. Without it, a stored event matches at once.
 - `project`, the feed filters as `level=error`, `not.channel=doctrine` or `tag=release:1.2` (a tag as `name:value`),
-  and `q`: as on `/api/events`.
+  `q`, and Trap's own `where`, `search` and `match`: as on `/api/events`.
 - `count`: how many matching events to wait for, 1 to 100. Without it the answer is the event itself, with it
   `{"data": [...]}`: the newest `count` matching events, the first stored first.
 - `timeout`: `15s` by default, at most `60s`, as `500ms`, `20s`, `1m` or plain seconds: one unit, not `1m30s`.

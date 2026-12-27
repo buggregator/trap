@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mailer\Mcp;
 
 use Buggregator\Trap\Module\Mailer\Mcp\MailText;
-use Buggregator\Trap\Module\Mcp\Tool\Pattern;
+use Buggregator\Trap\Support\Match\Pattern;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;

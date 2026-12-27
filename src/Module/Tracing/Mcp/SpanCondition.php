@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Tracing\Mcp;
 
-use Buggregator\Trap\Module\Mcp\Tool\EventFilterArguments;
+use Buggregator\Trap\Support\Match\FieldValue;
 
 /**
  * A condition of the `spans` argument of `traces_list`: the fields a span of `trace_get` must all match, a
@@ -229,6 +229,6 @@ final class SpanCondition
             "`$name` has an empty string, which takes nothing: match any value with `*`.",
         );
 
-        return \array_map(EventFilterArguments::check(...), $values);
+        return \array_map(FieldValue::check(...), $values);
     }
 }

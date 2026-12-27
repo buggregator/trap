@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\Tool;
-
-use Buggregator\Trap\Module\Mcp\ToolError;
+namespace Buggregator\Trap\Support\Match;
 
 /**
- * A PCRE pattern an MCP client sends without delimiters.
+ * A PCRE pattern a client sends without delimiters.
  *
  * @internal
  */
@@ -52,7 +50,7 @@ final class Pattern
      * @param non-empty-string $pattern From {@see self::compile()}.
      * @param non-empty-string $argument
      *
-     * @throws ToolError When the pattern hits a PCRE limit, as with nested quantifiers.
+     * @throws PatternFailed When the pattern hits a PCRE limit, as with nested quantifiers.
      */
     public static function matches(string $pattern, string $text, string $argument): bool
     {
@@ -72,7 +70,7 @@ final class Pattern
      *
      * @return list<string> The whole matches, in order.
      *
-     * @throws ToolError When the pattern hits a PCRE limit.
+     * @throws PatternFailed When the pattern hits a PCRE limit.
      */
     public static function matchAll(string $pattern, string $text, string $argument): array
     {
@@ -106,9 +104,9 @@ final class Pattern
         );
     }
 
-    private static function failed(string $argument): ToolError
+    private static function failed(string $argument): PatternFailed
     {
-        return ToolError::limitExceeded(\sprintf(
+        return new PatternFailed(\sprintf(
             'The regular expression in `%s` failed: %s. Simplify it, as by avoiding nested quantifiers.',
             $argument,
             \preg_last_error_msg(),

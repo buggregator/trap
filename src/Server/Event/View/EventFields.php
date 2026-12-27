@@ -16,7 +16,7 @@ use Buggregator\Trap\Server\Event\Event;
 interface EventFields
 {
     /**
-     * Shown to the agent in the tool descriptions.
+     * Shown in the descriptions of the MCP tools and in the errors of the HTTP API.
      *
      * @return array<non-empty-string, list<non-empty-string>> Event type => names of the fields it may have.
      */

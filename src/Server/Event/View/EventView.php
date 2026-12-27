@@ -8,7 +8,7 @@ use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Record;
 
 /**
- * How the MCP tools show an event to the agent: a summary line for the listings and a full text view.
+ * How the MCP tools and the HTTP API show an event: a summary line for the listings and a full text view.
  * The views are asked in turn, and the first answer that is not null wins.
  *
  * @internal

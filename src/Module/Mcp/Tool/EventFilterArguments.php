@@ -7,8 +7,10 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Server\Application\Module\Modules;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\ProvidesEvents;
+use Buggregator\Trap\Server\Event\View\EventMatch;
 use Buggregator\Trap\Server\Event\View\EventViews;
 use Buggregator\Trap\Server\Event\View\TextCache;
+use Buggregator\Trap\Support\Match\FieldValue;
 
 /**
  * The filter arguments the event tools share: `type`, `project`, `from`, `to`, `search`, `regex` and `where`.
@@ -31,28 +33,6 @@ final class EventFilterArguments
         }
 
         $this->types = \array_values(\array_unique($types));
-    }
-
-    /**
-     * A check of a value as `where` matches it: a string the whole value in any case, with `*` for any characters,
-     * a number an equal number.
-     *
-     * @return \Closure(scalar): bool
-     */
-    public static function check(int|float|string $expected): \Closure
-    {
-        if (!\is_string($expected)) {
-            return static fn(bool|int|float|string $value): bool => !\is_bool($value)
-                && \is_numeric($value)
-                && (float) $value === (float) $expected;
-        }
-
-        $pattern = Wildcard::compile($expected);
-
-        return static fn(bool|int|float|string $value): bool => $pattern->matches(match (true) {
-            \is_bool($value) => $value ? 'true' : 'false',
-            default => (string) $value,
-        });
     }
 
     /**
@@ -131,13 +111,10 @@ final class EventFilterArguments
         $projects = Arguments::strings($arguments, 'project', nonEmpty: true);
 
         return new EventFilter(
-            views: $this->views,
-            texts: $this->texts,
+            match: new EventMatch($this->views, $this->texts, $this->where($arguments), TextSearch::fromArguments($arguments)),
             types: $this->eventTypes($arguments),
             projects: \array_values(\array_unique($projects)),
             time: $time,
-            search: TextSearch::fromArguments($arguments),
-            where: $this->where($arguments),
         );
     }
 
@@ -191,7 +168,7 @@ final class EventFilterArguments
                 $name,
             ));
 
-            $result[$name] = \array_map(self::check(...), $values);
+            $result[$name] = \array_map(FieldValue::check(...), $values);
         }
 
         return $result;

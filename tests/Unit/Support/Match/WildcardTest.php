@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
+namespace Buggregator\Trap\Tests\Unit\Support\Match;
 
-use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
+use Buggregator\Trap\Support\Match\Wildcard;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;

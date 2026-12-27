@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Profiler\Mcp;
 
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
-use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
 use Buggregator\Trap\Module\Profiler\Frame\Payload;
 use Buggregator\Trap\Module\Profiler\Frontend\Message\TopFunctions\Func;
 use Buggregator\Trap\Module\Profiler\Struct\Edge;
 use Buggregator\Trap\Module\Profiler\Struct\Metric;
 use Buggregator\Trap\Module\Profiler\Struct\Profile;
 use Buggregator\Trap\Module\Profiler\Struct\Tree;
+use Buggregator\Trap\Support\Match\Wildcard;
 use Buggregator\Trap\Support\TimeSlice;
 
 /**

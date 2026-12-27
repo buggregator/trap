@@ -8,10 +8,11 @@ use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
-use Buggregator\Trap\Module\Mcp\Tool\Wildcard;
-use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Support\Json;
+use Buggregator\Trap\Support\Match\PatternFailed;
+use Buggregator\Trap\Support\Match\TextMatch;
+use Buggregator\Trap\Support\Match\Wildcard;
 
 /**
  * Which traces `traces_list` and `traces_wait` take: the trace filter of the MCP contract. The cheap conditions
@@ -50,7 +51,7 @@ final class TraceFilter
         private readonly array $spans,
         private readonly ?int $minSpans,
         private readonly ?bool $hasRoot,
-        private readonly ?TextSearch $search,
+        private readonly ?TextMatch $search,
         private readonly bool $failedOnly,
     ) {}
 
@@ -177,7 +178,7 @@ final class TraceFilter
     /**
      * @param \Closure(): int $nPlusOne The groups of repeated queries of the trace, asked only when needed.
      *
-     * @throws ToolError When the regular expression of the search fails on the trace.
+     * @throws PatternFailed When the regular expression of the search fails on the trace.
      */
     public function matches(TraceSummary $trace, TraceCounts $counts, \Closure $nPlusOne): bool
     {

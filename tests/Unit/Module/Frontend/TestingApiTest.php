@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
+use Buggregator\Trap\Module\Frontend\EventViewApi;
 use Buggregator\Trap\Module\Frontend\LongPoll;
 use Buggregator\Trap\Module\Frontend\Message\Answer;
 use Buggregator\Trap\Module\Frontend\Message\Error;
@@ -91,6 +92,36 @@ final class TestingApiTest
         Assert::same($uuid('type=monolog&not.level=info'), 'error');
         Assert::same($uuid('type=*&project=shop'), 'error');
         Assert::same($uuid('type=monolog&q=disk'), 'error');
+    }
+
+    public function testWaitTakesTrapsOwnConditionsAndAnswersTheView(): void
+    {
+        $this->events->add(self::monolog('disk', 'ERROR', 'Disk full'));
+        $this->events->add(self::monolog('cache', 'WARNING', 'Cache miss'));
+        $this->events->add(new Event('mail', 'smtp', ['subject' => 'Order confirmed'], 1.0));
+        $wait = fn(string $query): object => $this->api->eventsWait(self::request("/api/events/wait?{$query}"));
+
+        $answer = self::json($wait('type=smtp&type=monolog&where%5Blevel%5D=error'));
+        Assert::same($answer['uuid'], 'disk');
+        Assert::same($answer['fields'], ['level' => 'ERROR', 'channel' => 'app']);
+        Assert::string($answer['summary'])->contains('Disk full');
+        Assert::same(self::json($wait('type=smtp&type=monolog&search=cache'))['uuid'], 'cache');
+        Assert::same(self::json($wait('type=smtp&type=var-dump'))['uuid'], 'mail');
+        Assert::same(self::json($wait('type=*&match=disk%5Cs%2Bfull'))['uuid'], 'disk');
+        Assert::same($wait('type=monolog&where%5Bcolour%5D=red')->httpCode(), 400);
+        Assert::same($wait('type=monolog&search=a&match=b')->httpCode(), 400);
+    }
+
+    public function testWaitWithAPatternThatHitsALimitIsRefused(): void
+    {
+        $this->events->add(self::monolog('long', 'ERROR', \str_repeat('a', 40) . 'b'));
+
+        $answer = self::withBacktrackLimit(fn(): object => $this->api->eventsWait(
+            self::request('/api/events/wait?type=monolog&match=(a%2B)%2B$'),
+        ));
+
+        Assert::same($answer->httpCode(), 400);
+        Assert::string(self::json($answer)['message'])->contains('Backtrack limit exhausted');
     }
 
     public function testWaitTakesOnlyTheEventsAfterTheCursor(): void
@@ -485,7 +516,44 @@ final class TestingApiTest
 
     private static function api(EventStore $events, Streams $streams, Modules $modules): TestingApi
     {
-        return new TestingApi($events, $streams, new ObjectContainer(), $modules);
+        return new TestingApi($events, $streams, new ObjectContainer(), $modules, self::views($events, $modules));
+    }
+
+    private static function monolog(string $uuid, string $level, string $message): Event
+    {
+        return new Event($uuid, 'monolog', [
+            'message' => $message,
+            'level_name' => $level,
+            'channel' => 'app',
+            'context' => [],
+            'extra' => [],
+        ], 1.0);
+    }
+
+    /**
+     * Without JIT the limit is of backtracking: the error is the same on every platform.
+     */
+    private static function withBacktrackLimit(\Closure $call): mixed
+    {
+        $limit = \ini_get('pcre.backtrack_limit');
+        $jit = \ini_get('pcre.jit');
+        \ini_set('pcre.backtrack_limit', '1000');
+        \ini_set('pcre.jit', '0');
+        try {
+            return $call();
+        } finally {
+            \ini_set('pcre.backtrack_limit', (string) $limit);
+            \ini_set('pcre.jit', (string) $jit);
+        }
+    }
+
+    private static function views(EventStore $events, Modules $modules): EventViewApi
+    {
+        $container = new ObjectContainer();
+        $container->set($events);
+        $container->set($modules);
+
+        return $container->get(EventViewApi::class);
     }
 
     private static function request(string $uri): ServerRequest

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\Tool;
+namespace Buggregator\Trap\Support\Match;
 
 /**
  * A case-insensitive pattern for a whole value, where `*` stands for any characters.
