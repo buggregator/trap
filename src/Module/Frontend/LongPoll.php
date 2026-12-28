@@ -36,13 +36,24 @@ final class LongPoll
                 or throw new \InvalidArgumentException("{$name}: unknown parameter");
 
             foreach ($values as $value) {
-                \trim($value) === '' and throw new \InvalidArgumentException("{$name}: empty, leave it out instead");
-                $filter === 'tag' && \preg_match('/^\s*[^:\s][^:]*:\s*\S/', $value) !== 1
-                    and throw new \InvalidArgumentException(\sprintf('%s: "%s" is not name:value', $name, $value));
                 // Else no word of it would be searched for
                 \preg_match('//u', $value) === 1 or throw new \InvalidArgumentException("{$name}: not UTF-8");
+                self::blank($value) and throw new \InvalidArgumentException("{$name}: empty, leave it out instead");
+                [$tag, $tagValue] = \explode(':', $value, 2) + [1 => ''];
+                $filter === 'tag' && (self::blank($tag) || self::blank($tagValue))
+                    and throw new \InvalidArgumentException(\sprintf('%s: "%s" is not name:value', $name, $value));
             }
         }
+    }
+
+    /**
+     * Whether a value is blank as a filter reads it: of no character but spaces of any script and NUL bytes, which
+     * the reading drops.
+     */
+    public static function blank(string $value): bool
+    {
+        // `\s` takes a line break, at the end too
+        return \preg_match('/^[\s\x00]*$/u', $value) === 1;
     }
 
     /**

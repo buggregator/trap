@@ -15,7 +15,7 @@ final class StaticState
     /** @var array<array-key, mixed> */
     public array $dataContext = [];
 
-    private static ?StaticState $value = null;
+    private static ?self $value = null;
 
     /**
      * @param SimpleStackTrace $stackTrace Simple stack trace without arguments and objects.
@@ -47,7 +47,7 @@ final class StaticState
         self::$value = $state;
     }
 
-    public static function getValue(): ?StaticState
+    public static function getValue(): ?self
     {
         return self::$value;
     }

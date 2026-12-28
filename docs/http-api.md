@@ -67,7 +67,8 @@ curl -s "localhost:8000/api/events?order=oldest&limit=50&since=$CURSOR" | jq '.m
   [Event summary, fields and conditions](#event-summary-fields-and-conditions).
 - `GET /api/event/{uuid}`: one event; `DELETE` deletes it, `POST` and `DELETE /api/event/{uuid}/pin` pin and unpin it.
   Trap's own text, object and asset bytes of an event: see [One event](#one-event).
-- `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one.
+- `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one. See
+  [Changing events](#changing-events) for Trap's own filters and answers.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
   got a span or a transaction after the cursor, while `from` and `to` filter by the start of the
   root transaction.
@@ -100,6 +101,31 @@ Trap's own, as the [MCP tools](mcp.md) give them: each event of `GET /api/events
 A `where` without a field in brackets, a field no event type has, an empty value, a search of no word, a pattern
 that does not compile, both `search` and `match`, or either given twice is `400`; so is a pattern that hits a PCRE
 limit on an event, as with nested quantifiers.
+
+## Changing events
+
+The answers of buggregator/server, `{code, status}`, with Trap's own fields:
+
+- `POST` and `DELETE /api/event/{uuid}/pin`: `uuid`, the UUID the store keeps the event under, and `is_pinned`. The path
+  may name the event by the UUID of an event that replaced it by its replace key, or a Sentry error by its
+  `event_id`. An event that is not there is `404`.
+- `DELETE /api/event/{uuid}`: `deleted`, `1`, or `0` for an event that was not there, as buggregator/server answers
+  `200` then too.
+- `DELETE /api/events`: `removed`, the number of deleted events, and `kept_pinned`, the matching pinned events that
+  `keep_pinned: true` kept; `keep_pinned` keeps them with `uuids` too. Over HTTP, its query takes Trap's own filters,
+  the ones of `GET /api/events`: `type` and `project` (repeated for any), the feed filters (with `not.`), `q`,
+  `window` (`all` or a period of more than zero) or `from` and `to`, `where`, `search`, `match` and `since`, as
+  `DELETE /api/events?where[level]=error&since=<cursor>`; the body then narrows them by its `type` and `project`.
+  A delete refuses with `400` and deletes nothing, as read as absent any of these would widen it:
+  - a page or an order (`limit`, `offset`, `page`, `order`), a parameter it does not know, `not.` before one that is
+    no feed filter, an empty value or one that is not UTF-8, a `tag` that is no `name:value`;
+  - `q`, `window`, `from`, `to` or `since` given twice, or a value of them it can't read, as a `q` of no word;
+    a `window` other than `all` with `from` or `to`, which a list takes over it;
+  - `uuids` with filters of the query; a field of the body other than these four, or of another type. With `uuids`,
+    the `type` and `project` of the body are not read, as buggregator/server does; `keep_pinned` goes in the body.
+    An empty or null `type` or `project` of the body is any, as buggregator/server reads it.
+
+  The WebSocket of the UI reads the four fields of the body only and drops any other.
 
 ## One event
 

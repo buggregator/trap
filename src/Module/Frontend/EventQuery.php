@@ -87,7 +87,8 @@ final class EventQuery
                     $filterKey = $key;
                 }
 
-                $value = Facets::normalize($filterKey, $value);
+                // As the event keeps it
+                $value = Facets::cut(Facets::normalize($filterKey, $value));
                 if ($value === '' || !Facets::isKey($filterKey)) {
                     continue;
                 }
@@ -168,6 +169,29 @@ final class EventQuery
 
         /** @var array<non-empty-string, list<string>> */
         return $params;
+    }
+
+    /**
+     * A bound of `from` or `to`, as buggregator/server reads it: Unix seconds, RFC 3339, or a date with or without
+     * a time in UTC; none for another value, a date that does not exist, or a time before 1970.
+     */
+    public static function time(string $value): ?float
+    {
+        $value = \trim($value);
+        if (\is_numeric($value)) {
+            $time = (float) $value;
+
+            return $time > 0 && \is_finite($time) ? $time : null;
+        }
+
+        $date = '/^(\d{4}-\d\d-\d\d)(?:(T\d\d:\d\d:\d\d(?:\.\d+)?)(Z|[+-]\d\d:\d\d)?)?$/';
+        try {
+            return \preg_match($date, $value, $m, \PREG_UNMATCHED_AS_NULL) === 1
+                ? Cursor::parse(\implode('', [$m[1], $m[2] ?? 'T00:00:00', $m[3] ?? 'Z']))->time
+                : null;
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**
@@ -396,29 +420,6 @@ final class EventQuery
                 $buckets,
             )),
         ];
-    }
-
-    /**
-     * A bound of `from` or `to`, as buggregator/server reads it: Unix seconds, RFC 3339, or a date with or without
-     * a time in UTC; none for another value, a date that does not exist, or a time before 1970.
-     */
-    private static function time(string $value): ?float
-    {
-        $value = \trim($value);
-        if (\is_numeric($value)) {
-            $time = (float) $value;
-
-            return $time > 0 && \is_finite($time) ? $time : null;
-        }
-
-        $date = '/^(\d{4}-\d\d-\d\d)(?:(T\d\d:\d\d:\d\d(?:\.\d+)?)(Z|[+-]\d\d:\d\d)?)?$/';
-        try {
-            return \preg_match($date, $value, $m, \PREG_UNMATCHED_AS_NULL) === 1
-                ? Cursor::parse(\implode('', [$m[1], $m[2] ?? 'T00:00:00', $m[3] ?? 'Z']))->time
-                : null;
-        } catch (\InvalidArgumentException) {
-            return null;
-        }
     }
 
     /**

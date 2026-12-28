@@ -15,11 +15,33 @@ use Testo\Test;
 #[Test]
 final class LongPollTest
 {
-    public function testRefusesABlankParameter(): void
+    #[DataSet([' '])]
+    #[DataSet(["\f"], 'a form feed')]
+    #[DataSet(["\u{00A0}\u{3000}"], 'spaces of other scripts')]
+    #[DataSet(["\0"], 'a NUL byte')]
+    public function testRefusesABlankParameter(string $value): void
     {
         Expect::exception(\InvalidArgumentException::class)->withMessageContaining('a: empty, leave it out instead');
 
-        LongPoll::check(['a' => [' ']], ['a']);
+        LongPoll::check(['a' => [$value]], ['a']);
+    }
+
+    #[DataSet(['checkout'], 'no colon')]
+    #[DataSet([':x'], 'no name')]
+    #[DataSet(["\0:x"], 'a name of a NUL byte')]
+    #[DataSet(["a:\u{00A0}"], 'a value of a space')]
+    public function testRefusesATagOfNoNameOrValue(string $value): void
+    {
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('is not name:value');
+
+        LongPoll::check(['tag' => [$value]], [], ['tag']);
+    }
+
+    public function testTakesATagOfNameAndValue(): void
+    {
+        LongPoll::check(['not.tag' => ['feature: checkout', 'url:https://x', 'a::']], [], ['tag']);
+
+        Assert::true(true);
     }
 
     public function testRefusesAParameterGivenTwice(): void

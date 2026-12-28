@@ -64,4 +64,14 @@ final class FacetsTest
         Assert::false(Facets::isKey('tag:'));
         Assert::false(Facets::isKey('type'));
     }
+
+    public function testCutKeepsAShortValueAndCutsALongOneAtACharacter(): void
+    {
+        Assert::same(Facets::cut("short \xFF"), "short \xFF");
+        Assert::same(Facets::cut(\str_repeat('h', 200)), \str_repeat('h', 200));
+        Assert::same(Facets::cut(\str_repeat('h', 199) . ' tail'), \str_repeat('h', 199));
+        Assert::same(Facets::cut('h' . \str_repeat('é', 150)), 'h' . \str_repeat('é', 99));
+        // Bytes that are no UTF-8: at most three of them go
+        Assert::same(\strlen(Facets::cut(\str_repeat("\xFF", 250))), 197);
+    }
 }
