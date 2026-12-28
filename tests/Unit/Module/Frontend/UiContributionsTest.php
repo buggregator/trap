@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
 use Buggregator\Trap\Module\Frontend\Config\Frontend;
+use Buggregator\Trap\Module\Frontend\EventFiles;
 use Buggregator\Trap\Module\Frontend\Service;
 use Buggregator\Trap\Module\Frontend\TestingApi;
 use Buggregator\Trap\Module\Frontend\UiControllers;
@@ -44,7 +45,7 @@ final class UiContributionsTest
         $controllers = (self::container())->get(UiControllers::class);
 
         Assert::same(self::classes($controllers->api()), [Service::class, TestingApi::class, ApiController::class]);
-        Assert::same(self::classes($controllers->assets()), [AssetsController::class]);
+        Assert::same(self::classes($controllers->assets()), [EventFiles::class, AssetsController::class]);
     }
 
     public function testMapsFramesWithMappersOfModules(): void

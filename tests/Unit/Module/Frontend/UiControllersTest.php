@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 
+use Buggregator\Trap\Module\Frontend\EventFiles;
 use Buggregator\Trap\Module\Frontend\Http\Pipeline;
 use Buggregator\Trap\Module\Frontend\RPC;
 use Buggregator\Trap\Module\Frontend\Service;
@@ -88,7 +89,7 @@ final class UiControllersTest
         );
         Assert::same(
             \array_map(static fn(object $c): string => $c::class, $controllers->assets()),
-            [MailerAssetsController::class, BinaryAssetsController::class, HttpDumpAssetsController::class],
+            [EventFiles::class, MailerAssetsController::class, BinaryAssetsController::class, HttpDumpAssetsController::class],
         );
     }
 

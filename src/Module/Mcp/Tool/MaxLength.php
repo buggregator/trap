@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
+use Buggregator\Trap\Server\Event\View\EventText;
+
 /**
  * The `max_length` argument of the tools that return a long text.
  *
@@ -12,9 +14,9 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 final class MaxLength
 {
     /** Characters of the text when the client sets no limit. */
-    public const DEFAULT = 50_000;
+    public const DEFAULT = EventText::DEFAULT_LENGTH;
 
-    public const MIN = 100;
+    public const MIN = EventText::MIN_LENGTH;
 
     /**
      * @param int<100, max> $default
@@ -62,13 +64,6 @@ final class MaxLength
      */
     public static function cut(string $text, int $maxLength, ?int $length = null, bool $more = false): string
     {
-        $length ??= \mb_strlen($text);
-        if ($length <= $maxLength && !$more) {
-            return $text;
-        }
-
-        $total = $more ? "at least $length" : (string) $length;
-        return \mb_substr($text, 0, $maxLength)
-            . "\n\n[Truncated: $maxLength of $total characters shown. Call again with a larger `max_length` for more.]";
+        return EventText::cut($text, $maxLength, $length, $more);
     }
 }

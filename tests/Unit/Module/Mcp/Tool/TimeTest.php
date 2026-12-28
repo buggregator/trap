@@ -6,12 +6,14 @@ namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
+use Buggregator\Trap\Server\Event\View\EventText;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
+#[Covers(EventText::class)]
 #[Test]
 #[Covers(Time::class)]
 #[Covers(TimeRange::class)]

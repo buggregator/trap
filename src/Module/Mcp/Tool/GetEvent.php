@@ -9,27 +9,30 @@ use Buggregator\Trap\Module\Mcp\RenamedTool;
 use Buggregator\Trap\Module\Mcp\Resource\EventAssets;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\ToolResult;
+use Buggregator\Trap\Server\Event\AssetFiles;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\View\EventAnswer;
+use Buggregator\Trap\Server\Event\View\EventText;
 use Buggregator\Trap\Server\Event\View\EventViews;
-use Buggregator\Trap\Server\Event\View\TextCache;
-use Buggregator\Trap\Support\Json;
 
 /**
  * One event: as plain text, a header line, then the text of its {@see EventViews}; or with `format: payload` as
  * the object of its fields and the payload the web UI gets, its bytes as {@see EventAssets}.
+ *
+ * @psalm-import-type AssetMeta from AssetFiles
  *
  * @internal
  */
 final class GetEvent implements RenamedTool
 {
     /** Bytes of the JSON of a payload `format: payload` returns; a larger one is left out. */
-    public const MAX_PAYLOAD_BYTES = 1024 * 1024;
+    public const MAX_PAYLOAD_BYTES = EventAnswer::MAX_PAYLOAD_BYTES;
 
     public function __construct(
         private readonly EventStore $store,
-        private readonly TextCache $texts,
-        private readonly EventViews $views,
+        private readonly EventText $texts,
+        private readonly EventAnswer $answers,
     ) {}
 
     #[\Override]
@@ -122,37 +125,7 @@ final class GetEvent implements RenamedTool
             "No event with UUID `$uuid`: it may have been deleted. Call `events_list` for the current UUIDs.",
         );
 
-        return $payload ? $this->payload($record) : $this->text($record, $maxLength);
-    }
-
-    /**
-     * @param int<0, max> $maxLength
-     */
-    private function text(Record $record, int $maxLength): string
-    {
-        $event = $record->event;
-        $state = \implode('', [
-            // A key from a log context or a JSON body may hold line breaks or backticks: the header stays one line
-            $event->replaceKey === null ? '' : \sprintf(
-                ', updated in place by replace key `%s`',
-                (string) \preg_replace('/[\x00-\x1F\x7F`]+/', ' ', $event->replaceKey),
-            ),
-            $event->sticky ? ', sticky' : '',
-            $this->store->isPinned($event->uuid) ? ', pinned' : '',
-        ]);
-        $header = \sprintf(
-            "%s event %s at %s, project %s%s\n%s\n\n",
-            $event->type,
-            $event->uuid,
-            Time::format($event->timestamp),
-            $event->projectKey(),
-            $state,
-            $this->texts->summary($record),
-        );
-        $headerLength = \mb_strlen($header);
-        [$text, $length] = $this->texts->prefix($record, \max(0, $maxLength - $headerLength));
-
-        return MaxLength::cut($header . $text, $maxLength, $headerLength + $length);
+        return $payload ? $this->payload($record) : $this->texts->of($record, $maxLength);
     }
 
     /**
@@ -160,35 +133,9 @@ final class GetEvent implements RenamedTool
      */
     private function payload(Record $record): ToolResult
     {
-        $event = $record->event;
-        $result = [
-            'uuid' => $event->uuid,
-            'type' => $event->type,
-            'project' => $event->projectKey(),
-            'timestamp' => $event->timestamp,
-            'is_pinned' => $this->store->isPinned($event->uuid),
-        ];
-        $event->sticky and $result['is_sticky'] = true;
-        $event->replaceKey === null or $result['replace_key'] = $event->replaceKey;
-        $result['summary'] = $this->texts->summary($record);
-        $fields = $this->views->fields($event);
-        // An empty array is encoded as a JSON list, not as an object
-        $fields === [] or $result['fields'] = $fields;
-
-        $json = EventAssets::linked($event, Json::encode($this->views->payload($event)));
-        $size = \strlen($json);
-        if ($size > self::MAX_PAYLOAD_BYTES) {
-            $result['payload_omitted'] = ['reason' => 'too_large', 'size' => $size, 'limit' => self::MAX_PAYLOAD_BYTES];
-        } else {
-            // Decoded as objects: an empty object of the payload stays one, not a list
-            /** @var mixed $decoded */
-            $decoded = \json_decode($json, false, 512, \JSON_THROW_ON_ERROR);
-            /** @psalm-suppress MixedAssignment A payload is any JSON */
-            $result['payload'] = $decoded === [] ? new \stdClass() : $decoded;
-        }
-
-        $assets = EventAssets::of($event);
-        $assets === [] or $result['assets'] = $assets;
+        $result = $this->answers->of($record, EventAssets::uri(...));
+        /** @var list<AssetMeta> $assets */
+        $assets = $result['assets'] ?? [];
 
         return new ToolResult($result, EventAssets::links($assets));
     }

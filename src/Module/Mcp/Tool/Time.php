@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
+use Buggregator\Trap\Server\Event\View\EventText;
+
 /**
  * Times in the arguments and the results of the tools.
  *
@@ -34,13 +36,7 @@ final class Time
      */
     public static function format(float $timestamp): string
     {
-        $micros = self::micros($timestamp);
-        $time = \DateTimeImmutable::createFromFormat(
-            'U.u',
-            \sprintf('%d.%06d', \intdiv($micros, 1_000_000), $micros % 1_000_000),
-        );
-
-        return $time === false ? '' : $time->format('Y-m-d\TH:i:s.vP');
+        return EventText::time($timestamp);
     }
 
     /**

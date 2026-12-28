@@ -44,7 +44,7 @@ final class UiControllers
      */
     public function assets(): array
     {
-        $classes = [];
+        $classes = [EventFiles::class];
         foreach ($this->modules() as $module) {
             $classes = [...$classes, ...$module->uiAssetsControllers()];
         }

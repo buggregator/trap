@@ -11,8 +11,11 @@ use Buggregator\Trap\Module\Mcp\ErrorKind;
 use Buggregator\Trap\Module\Mcp\Tool\GetEvent;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\ToolResult;
+use Buggregator\Trap\Server\Event\AssetFiles;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\ReplaceKey;
+use Buggregator\Trap\Server\Event\View\EventAnswer;
+use Buggregator\Trap\Server\Event\View\EventText;
 use Buggregator\Trap\Server\Proto\Frame\Binary;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\Field;
 use Buggregator\Trap\Server\Traffic\Message\Multipart\File;
@@ -28,6 +31,9 @@ use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
+#[Covers(EventText::class)]
+#[Covers(EventAnswer::class)]
+#[Covers(AssetFiles::class)]
 #[Test]
 #[Covers(GetEvent::class)]
 final class GetEventTest
