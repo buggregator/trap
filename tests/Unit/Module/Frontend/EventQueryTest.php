@@ -7,6 +7,8 @@ namespace Buggregator\Trap\Tests\Unit\Module\Frontend;
 use Buggregator\Trap\Module\Frontend\EventQuery;
 use Buggregator\Trap\Module\Html\Frontend\Payload as HtmlPayload;
 use Buggregator\Trap\Server\Event\Event;
+use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Record;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -141,6 +143,69 @@ final class EventQueryTest
         Assert::same($any->types, []);
         Assert::same($any->projects, ['shop']);
         Assert::same($any->match, $match);
+    }
+
+    public function testPageTellsWhetherTheLimitLeftOutMore(): void
+    {
+        $events = \array_map(static fn(int $i): Event => new Event("e{$i}", 'smtp', [], (float) $i), [3, 2, 1]);
+        $page = static fn(string $query): array => \array_map(
+            static fn(array|bool $item): mixed => \is_array($item) ? \array_column(\array_map(
+                static fn(Event $event): array => ['uuid' => $event->uuid],
+                $item,
+            ), 'uuid') : $item,
+            EventQuery::fromQueryString($query)->page($events),
+        );
+
+        Assert::same($page('limit=2'), [['e3', 'e2'], true]);
+        Assert::same($page('limit=3'), [['e3', 'e2', 'e1'], false]);
+        Assert::same($page('limit=2&offset=1'), [['e2', 'e1'], false]);
+        Assert::same($page(''), [['e3', 'e2', 'e1'], false]);
+    }
+
+    public function testSelectStopsAtTheLimit(): void
+    {
+        $events = (static function (): \Generator {
+            yield new Event('e3', 'smtp', [], 3.0);
+            yield new Event('e2', 'smtp', [], 2.0);
+            throw new \LogicException('Read past the limit');
+        })();
+
+        Assert::same(
+            \array_map(static fn(Event $event): string => $event->uuid, EventQuery::fromQueryString('limit=2')->select($events)),
+            ['e3', 'e2'],
+        );
+    }
+
+    public function testOldestTakesTheMatchingChangesInTheirOrder(): void
+    {
+        $store = new EventStore();
+        $store->add(new Event('late', 'smtp', [], 3.0));
+        $store->add(new Event('dump', 'var-dump', [], 2.0));
+        $store->add(new Event('early', 'smtp', [], 1.0));
+        $store->add(new Event('mid', 'smtp', [], 2.0));
+        $oldest = static fn(string $query): array => [
+            \array_map(
+                static fn(Record $record): string => $record->event->uuid,
+                EventQuery::fromQueryString($query)->oldest($store->changedSince(0))[0],
+            ),
+            EventQuery::fromQueryString($query)->oldest($store->changedSince(0))[1],
+        ];
+
+        Assert::same($oldest('type=smtp&limit=2'), [['late', 'early'], true]);
+        Assert::same($oldest('type=smtp&limit=3'), [['late', 'early', 'mid'], false]);
+        Assert::same($oldest('type=smtp'), [['late', 'early', 'mid'], false]);
+    }
+
+    public function testLimitedKeepsTheRestOfTheQuery(): void
+    {
+        $query = EventQuery::fromQueryString('type=smtp&type=sentry&project=shop&from=5&to=9&level=error&q=disk&limit=2&offset=1');
+        $limited = $query->limited(7);
+
+        Assert::same($limited->limit, 7);
+        Assert::same(
+            [$limited->types, $limited->projects, $limited->since, $limited->until, $limited->filters, $limited->words, $limited->offset],
+            [$query->types, $query->projects, $query->since, $query->until, $query->filters, $query->words, $query->offset],
+        );
     }
 
     public function testWindowOfQuerySetsSinceUpToHundredYears(): void

@@ -339,6 +339,20 @@ final class EventStore implements \IteratorAggregate, \Countable
     }
 
     /**
+     * The stored events in the order of their changes, the oldest change first, as a reader by cursor takes them.
+     *
+     * @return list<Record>
+     */
+    public function inChangeOrder(): array
+    {
+        // A sorted list: `usort()` drops the keys
+        $records = $this->records;
+        \usort($records, static fn(Record $a, Record $b): int => $a->seq <=> $b->seq);
+
+        return $records;
+    }
+
+    /**
      * Events from the newest to the oldest one.
      *
      * @return \Traversable<non-empty-string, Event>

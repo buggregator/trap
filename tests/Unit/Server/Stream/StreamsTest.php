@@ -122,6 +122,25 @@ final class StreamsTest
         Assert::same(\count($this->taken($since)), 4);
     }
 
+    public function testCursorAfterAnEventGoesOnFromIt(): void
+    {
+        $this->store('before');
+        $record = $this->events->record('before');
+        \assert($record !== null);
+        $this->now += 10.0;
+        $this->store('after');
+        $now = $this->streams->cursor();
+
+        $cursor = $this->streams->cursorAfter($record);
+
+        Assert::same(
+            [$cursor->time, $cursor->process, $cursor->events, $cursor->traces, $cursor->logs],
+            [self::NOW, $this->streams->process, $record->seq, $now->traces, $now->logs],
+        );
+        // The traces and log lines of now: only the events go on from the event
+        Assert::same($this->taken($this->streams->since($cursor->encode())), ['after']);
+    }
+
     public function testLineOutOfTheStoresIsAfterNoCursor(): void
     {
         $gone = new Event('gone', 'monolog', [], self::NOW);

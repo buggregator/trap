@@ -43,7 +43,21 @@ The lists of events, traces and log lines take `since`, Trap's own on all three,
 of the answer in `meta.cursor`. The lists are pages, the newest first: read every page with the same `since` until a
 page is short, then pass the `meta.cursor` of the first page as `since` of the next round, to read only what came
 since. Moving on after the first page would skip the older items of a longer page; an item that comes while you read
-the pages shifts them, so an older one may come twice.
+the pages shifts them, so an older one may come twice. `meta.has_more` of `/api/events` tells that the limit left out
+more events.
+
+To read the events as they come, none read twice, use Trap's own `order=oldest` instead of pages: it lists the
+events changed after `since` in the order of their changes, the oldest change first, up to `limit`. When
+`meta.has_more` is true, `meta.cursor` goes on right after the last event listed: pass it as `since` until
+`has_more` is false. An event updated in place, as a Ray event that got more payloads, is listed again after its
+change. An event deleted, or pushed out by the [`maxEvents`](configuration.md) limit, before you read it is never
+listed. `order=oldest` with `offset` or `page` is `400`, and so is an `order` other than `newest` or `oldest`, or
+given twice. The traces and log lines of its `meta.cursor` are of the moment of the answer: as `since` of
+`/api/traces` or `/api/logs`, it takes what came after the answer.
+
+```bash
+curl -s "localhost:8000/api/events?order=oldest&limit=50&since=$CURSOR" | jq '.meta'
+```
 
 - `GET /api/events`: the events, the newest first. Filters: `type`, `project`, the feed filters as `level=error` or
   `not.host=web-1` (see [Logs and feed filters](web-ui.md#logs-and-feed-filters)), `q`, the period as `window`
@@ -103,8 +117,13 @@ curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | 
   `q`, and Trap's own `where`, `search` and `match`: as on `/api/events`.
 - `count`: how many matching events to wait for, 1 to 100. Without it the answer is the event itself, with it
   `{"data": [...]}`: the newest `count` matching events, the first stored first.
+- `order=oldest`, Trap's own: the first `count` events changed after `since` instead, in the order of their changes,
+  and the answer is always `{"data": [...], "meta": {"cursor": "...", "has_more": false}}`. With `has_more` true,
+  more matching events came than `count`, and `meta.cursor` goes on right after the last event of `data`; else it is
+  the cursor of the answer. Pass it as `since` of the next wait or list to miss nothing. Its `408` carries the events
+  that came, with `data` and `meta` beside `message` and `code`.
 - `timeout`: `15s` by default, at most `60s`, as `500ms`, `20s`, `1m` or plain seconds: one unit, not `1m30s`.
-  On it the answer is `408` with how many matching events came:
+  On it the answer is `408` with how many matching events came (with `order=oldest`, also `data` and `meta`):
   `{"message": "timeout: 1 of 2 matching events after 20s", "code": 408}`.
 
 A parameter it does not know, an empty one (`since=$CURSOR` with the variable unset) or one not in UTF-8 is `400`:

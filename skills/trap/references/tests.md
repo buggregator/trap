@@ -13,11 +13,14 @@ a test doesn't call them.
 A test in another language, or a CI script, reads the same data over the HTTP API of the web UI, with `--ui`: take
 `GET /api/events/cursor` before the code runs, then pass its `cursor` as `since` to `/api/events`, `/api/traces` or
 `/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
-`since` until one is short, then use the `meta.cursor` of the first page as the next `since`. Treat the cursor as
-opaque; `since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events` also takes Server's `from`, `to`
-(Unix seconds or a date) and `page` with `limit`. A cursor of the same Trap process compares the place in the
-stores, exactly; another one, as after a restart, or a plain time compares the time Trap stored an item at, an item
-changed later included. An empty or unreadable `since`, or a time later than Trap's clock, is `400`.
+`since` until one is short, then use the `meta.cursor` of the first page as the next `since`. To read events as they
+come, Trap's own `order=oldest` on `/api/events` and `/api/events/wait` takes the changes after `since` oldest
+first, with no `offset` or `page` (`400`); pass `meta.cursor` on while `meta.has_more` is true, which `/api/events`
+also answers for its newest-first pages. Treat the cursor as opaque; `since` also takes RFC 3339, Unix seconds or
+milliseconds. `/api/events` also takes Server's `from`, `to` (Unix seconds or a date) and `page` with `limit`. A
+cursor of the same Trap process compares the place in the stores, exactly; another one, as after a restart, or a
+plain time compares the time Trap stored an item at, an item changed later included. An empty or unreadable `since`,
+or a time later than Trap's clock, is `400`.
 
 Each event of `/api/events`, `/api/event/{uuid}` and `/api/events/wait` has Trap's own `summary` and `fields`, as
 `events_list` gives them. `/api/events` and `/api/events/wait` take Trap's own conditions: `where[field]=value`
@@ -28,14 +31,16 @@ that does not compile or hits a PCRE limit, both `search` and `match`, or either
 
 `GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
-at most, and answers `408` on it. Trap's own `GET /api/traces/wait` and `GET /api/logs/wait` wait the same way with
-the filters of `/api/traces` and `/api/logs` (no page or sort): a trace that got a span or a transaction after
-`since`, the log lines after it; the answer is a row of the list, or `{data}` with `count`; a parameter given twice,
-an unreadable `window`, `from` or `to`, `window` with `from` or `to`, or a filter of no value (`level=,`) is `400`
-there. `GET /api/assert/no-errors?since=<cursor>` answers `{ok, error_count, violations}` for `include=sentry` (the
-default) and `monolog_error`; `proxy_5xx` is `400`, Trap has no proxy; `fail_status` sets the status of an answer
-with failures. Failures of events the `maxEvents` limit pushed out still count, the last 1000, until a clear of all
-the events or of all those not pinned; past that, `409` when dropped ones may be in the period: raise `maxEvents` or
+at most, and answers `408` on it. With Trap's own `order=oldest` it waits for the first `count` events after `since`
+instead and always answers `{data, meta: {cursor, has_more}}`, its `408` too, with the events that came. Trap's own
+`GET /api/traces/wait` and `GET /api/logs/wait` wait the same way with the filters of `/api/traces` and `/api/logs`
+(no page or sort): a trace that got a span or a transaction after `since`, the log lines after it; the answer is a
+row of the list, or `{data}` with `count`; a parameter given twice, an unreadable `window`, `from` or `to`, `window`
+with `from` or `to`, or a filter of no value (`level=,`) is `400` there. `GET /api/assert/no-errors?since=<cursor>`
+answers `{ok, error_count, violations}` for `include=sentry` (the default) and `monolog_error`; `proxy_5xx` is
+`400`, Trap has no proxy; `fail_status` sets the status of an answer with failures. Failures of events the
+`maxEvents` limit pushed out still count, the last 1000, until a clear of all the events or of all those not pinned;
+past that, `409` when dropped ones may be in the period: raise `maxEvents` or
 check a shorter period. The waits and the assert refuse an unknown or empty parameter with `400`. Full docs:
 <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 

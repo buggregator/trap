@@ -22,6 +22,7 @@ use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Previewable;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Cursor;
 use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Cron\CheckInMessage;
@@ -31,6 +32,7 @@ use Internal\Container\ObjectContainer;
 use Nyholm\Psr7\ServerRequest;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(Service::class)]
@@ -202,6 +204,70 @@ final class ServiceTest
             \ini_set('pcre.jit', (string) $jit);
         }
         Assert::same($failed->httpCode(), 400);
+    }
+
+    public function testListOfTheOldestChangesGoesOnFromTheLastListedEvent(): void
+    {
+        $storage = new EventStore();
+        foreach (['late' => 3.0, 'early' => 1.0, 'mid' => 2.0] as $uuid => $time) {
+            $storage->add(new Event($uuid, 'smtp', [], $time));
+        }
+        $service = self::create($storage);
+        $list = static fn(string $query): array => self::json($service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}")));
+
+        $first = $list('order=oldest&limit=2');
+        Assert::same(\array_column($first['data'], 'uuid'), ['late', 'early']);
+        Assert::true($first['meta']['has_more']);
+        $second = $list('order=oldest&limit=2&since=' . \rawurlencode($first['meta']['cursor']));
+        Assert::same(\array_column($second['data'], 'uuid'), ['mid']);
+        Assert::false($second['meta']['has_more']);
+
+        $storage->add(new Event('late', 'smtp', ['updated' => true], 3.0));
+        $third = $list('order=oldest&since=' . \rawurlencode($second['meta']['cursor']));
+        Assert::same(\array_column($third['data'], 'uuid'), ['late']);
+    }
+
+    public function testListOfTheOldestChangesThatTakesThemAllAnswersTheCursorOfNow(): void
+    {
+        $storage = new EventStore();
+        $storage->add(new Event('mail', 'smtp', [], 1.0));
+        $storage->add(new Event('dump', 'var-dump', [], 2.0));
+        $service = self::create($storage);
+        $list = static fn(string $query): array => self::json($service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}")));
+
+        $all = $list('order=oldest&type=smtp&limit=5');
+        Assert::same(\array_column($all['data'], 'uuid'), ['mail']);
+        Assert::same(Cursor::parse($all['meta']['cursor'])->events, $storage->cursor());
+        $none = $list('order=oldest&since=' . \rawurlencode($all['meta']['cursor']));
+        Assert::same([$none['data'], $none['meta']['has_more']], [[], false]);
+        Assert::same(Cursor::parse($none['meta']['cursor'])->events, $storage->cursor());
+    }
+
+    public function testListTellsWhetherTheLimitLeftOutMore(): void
+    {
+        [$service] = self::service();
+        $list = static fn(string $query): array => self::json($service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}")))['meta'];
+
+        Assert::true($list('limit=2')['has_more']);
+        Assert::false($list('limit=3')['has_more']);
+        Assert::false($list('order=newest')['has_more']);
+        // The feed tells of no more: it would check every other event for one
+        Assert::same(\array_keys(self::json($service->eventsList(__request: new ServerRequest('GET', '/api/events/preview?limit=1')))['meta']), ['cursor', 'grid']);
+        Assert::same(self::uuids($service->eventsList(__request: new ServerRequest('GET', '/api/events/preview?limit=2'))), ['d2', 's1']);
+    }
+
+    #[DataSet(['order=first', 'order: newest or oldest'])]
+    #[DataSet(['order=oldest&order=newest', 'order: newest or oldest'])]
+    #[DataSet(['order=oldest&page=2', 'not by offset or page'])]
+    #[DataSet(['order=oldest&offset=0', 'not by offset or page'])]
+    public function testListRefusesAnOrderItCannotTake(string $query, string $message): void
+    {
+        [$service] = self::service();
+        $answer = $service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}"));
+
+        Assert::instanceOf($answer, Error::class);
+        Assert::same($answer->httpCode(), 400);
+        Assert::string($answer->message)->contains($message);
     }
 
     public function testListRefusesSinceItCannotRead(): void

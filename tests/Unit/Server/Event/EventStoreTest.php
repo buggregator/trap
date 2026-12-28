@@ -30,6 +30,18 @@ use Testo\Test;
 #[Covers(EventStore::class)]
 final class EventStoreTest
 {
+    public function testGivesTheEventsInTheOrderOfTheirChanges(): void
+    {
+        $store = new EventStore();
+        $store->add(new Event('a', 'smtp', [], 3.0));
+        $store->add(new Event('b', 'smtp', [], 1.0));
+        $store->add(new Event('c', 'smtp', [], 2.0));
+        $store->add(new Event('a', 'smtp', ['updated' => true], 3.0));
+        $store->delete('c');
+
+        Assert::same(\array_map(static fn(Record $record): string => $record->event->uuid, $store->inChangeOrder()), ['b', 'a']);
+    }
+
     public function testMaxEventsLimit(): void
     {
         $storage = self::store(maxEvents: 2);

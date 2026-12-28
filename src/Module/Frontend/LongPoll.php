@@ -107,12 +107,12 @@ final class LongPoll
      * @template T
      *
      * @param \Closure(): string $state What changes with every change of the stores the items come from.
-     * @param \Closure(int<1, 100>): list<T> $find The newest matching items, at most as many as it is given, the
-     *        oldest first.
+     * @param \Closure(int<1, 100>): list<T> $find The matching items, as many as it is given or more; the wait ends
+     *        once there are that many.
      * @param int<1, 100> $count
      * @param \Closure(): int|null $clock Nanoseconds of a monotonic clock; `hrtime()` by default.
      *
-     * @return list<T> The newest `$count` items, the oldest first; fewer on the timeout or when the client is gone.
+     * @return list<T> What `$find` gave last: `$count` items or more; fewer on the timeout or when the client is gone.
      */
     public static function wait(
         \Closure $state,
