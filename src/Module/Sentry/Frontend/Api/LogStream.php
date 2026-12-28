@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Stream\Since;
+use Buggregator\Trap\Server\Telemetry\Log;
+use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Support\Match\PatternFailed;
 
 /**
  * The one log stream of every source, which `/api/logs` reads: Monolog records of the feed, and the Sentry and
@@ -19,7 +23,50 @@ final class LogStream
     public function __construct(
         private readonly EventStore $events,
         private readonly TelemetryStore $telemetry,
+        private readonly LogJournal $journal,
     ) {}
+
+    /**
+     * What changes with every change of the lines: one added or updated in place moves the journal, one gone, as a
+     * deleted record or a log pushed out of its store, changes a count.
+     */
+    public function state(): string
+    {
+        return \sprintf('%d/%d/%d', $this->journal->cursor(), \count($this->events), \count($this->telemetry->logs()));
+    }
+
+    /**
+     * The lines added or changed after a cursor in the order of the {@see LogJournal}, the first added first, as a
+     * reader by cursor takes them.
+     *
+     * @param Since|null $after Only the lines after a cursor; all of them when null.
+     * @return list<array{int<1, max>, Event|Log, LogLine}> The number of each line in the journal, its entry and the line.
+     *
+     * @throws PatternFailed When the regular expression of the filter fails on a line.
+     */
+    public function oldest(LogFilter $filter, ?Since $after = null): array
+    {
+        $lines = [];
+        foreach ($this->journal->entries() as $seq => $entry) {
+            if ($entry instanceof Log) {
+                if (!$filter->wants($entry->source->value)) {
+                    continue;
+                }
+                $line = LogLine::fromLog($entry);
+            } else {
+                $line = LogLine::fromEvent($entry);
+                if ($line === null) {
+                    continue;
+                }
+            }
+
+            if ($after?->takesLog($entry) !== false && $filter->matches($line)) {
+                $lines[] = [$seq, $entry, $line];
+            }
+        }
+
+        return $lines;
+    }
 
     /**
      * @param LogFilter::FACET_*|null $skip The facet whose own filter is left out.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
+use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Telemetry\Log;
@@ -149,6 +150,25 @@ final class LogLine
             'project' => $this->project,
             'attributes' => $this->attributes,
         ];
+    }
+
+    /**
+     * The line of {@see self::json()} with Trap's own `time` of the HTTP API: {@see self::unixTime()}.
+     *
+     * @return array<non-empty-string, mixed>
+     */
+    public function jsonWithTime(): array
+    {
+        return $this->json() + ['time' => $this->unixTime()];
+    }
+
+    /**
+     * The time of the line in Unix seconds; null for a line without a time, and for one that no time argument takes,
+     * before 1970 or past the year 9999, so that a listed time passed back as `from` or `to` never fails.
+     */
+    public function unixTime(): ?float
+    {
+        return $this->time === null || $this->time < 0.0 || $this->time > Time::MAX_TIMESTAMP ? null : $this->time;
     }
 
     /**

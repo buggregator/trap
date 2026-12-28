@@ -44,7 +44,7 @@ of the answer in `meta.cursor`. The lists are pages, the newest first: read ever
 page is short, then pass the `meta.cursor` of the first page as `since` of the next round, to read only what came
 since. Moving on after the first page would skip the older items of a longer page; an item that comes while you read
 the pages shifts them, so an older one may come twice. `meta.has_more` of `/api/events` tells that the limit left out
-more events.
+more events, and that of `/api/logs` that pages follow.
 
 To read the events as they come, none read twice, use Trap's own `order=oldest` instead of pages: it lists the
 events changed after `since` in the order of their changes, the oldest change first, up to `limit`. When
@@ -58,6 +58,14 @@ given twice. The traces and log lines of its `meta.cursor` are of the moment of 
 ```bash
 curl -s "localhost:8000/api/events?order=oldest&limit=50&since=$CURSOR" | jq '.meta'
 ```
+
+`/api/logs` takes Trap's own `order=oldest` the same way: the log lines added after `since` in the order Trap added
+them, up to `limit` (100 by default; a `limit` out of 1–500 reads as 100). A Monolog record updated in place by
+its replace key is listed again after its change; a line deleted, or pushed out of its store, before you read it is
+never listed. Its `meta` is `{total, limit, cursor, has_more}`: `total` counts the matching lines after `since`, and
+`meta.cursor` goes on right after the last line listed when `has_more` is true; its events and traces parts are of
+the moment of the answer. `order=oldest` with `offset` or `page` is `400`, and so is an `order` other than `newest`
+or `oldest`, or given twice.
 
 - `GET /api/events`: the events, the newest first. Filters: `type`, `project`, the feed filters as `level=error` or
   `not.host=web-1` (see [Logs and feed filters](web-ui.md#logs-and-feed-filters)), `q`, the period as `window`
@@ -73,7 +81,14 @@ curl -s "localhost:8000/api/events?order=oldest&limit=50&since=$CURSOR" | jq '.m
   got a span or a transaction after the cursor, while `from` and `to` filter by the start of the
   root transaction.
 - `GET /api/logs`: the Monolog records and the Sentry and OpenTelemetry logs in one stream, see
-  [Logs and feed filters](web-ui.md#logs-and-feed-filters).
+  [Logs and feed filters](web-ui.md#logs-and-feed-filters). Trap's own:
+  - each line has `time`: when it was made, Unix seconds as a float, beside Buggregator Server's `timestamp` string;
+    null when the line has no time, or one before 1970 or past the year 9999;
+  - a repeated `project` takes any of its values;
+  - `match`: a PCRE regular expression without delimiters, matched in any case in the texts `search` reads: the
+    message and the string and number values of context, extra or the attributes. A pattern given twice, empty or
+    not compiling, `match` with `search`, or a pattern that hits a PCRE limit on a line is `400`;
+  - `order=oldest`, see above.
 
 ## Event summary, fields and conditions
 
@@ -188,14 +203,18 @@ curl -sf "localhost:8000/api/logs/wait?level=error&count=2&since=$CURSOR" | jq -
 
 - They take the filters of their list, without its page and sort: `project`, `window` or `from` and `to`, `source`,
   `service`, `name`, `min_duration`, `has_errors` for traces; `project`, `window` or `from` and `to`, `source`,
-  `level`, `channel`, `service`, `trace_id`, `span_id`, `search` for log lines.
+  `level`, `channel`, `service`, `trace_id`, `span_id`, `search` for log lines, and Trap's own `match` and repeated
+  `project` of `/api/logs`.
 - `since`, `count` and `timeout` as for events. The answer is a row of the list, or `{"data": [...]}` with `count`.
 - A trace matches when it got a span or a transaction after `since`; `count` takes the newest by that change. Log
   lines are taken by their time, the newest `count` of them; both answers list the oldest first.
+- `GET /api/logs/wait?order=oldest` waits for the first `count` lines added after `since` instead, in the order Trap
+  added them, and answers `{"data": [...], "meta": {"cursor": "...", "has_more": false}}` as `order=oldest` of
+  `/api/events/wait` does, its `408` with the lines that came.
 - On the timeout the answer is `408`, as `timeout: 0 of 2 matching traces after 15s` or `... log lines ...`.
-- A parameter it does not know, an empty one, one given twice, a period no bound reads (`window=24hours`,
-  `to=soon`), `window` with `from` or `to`, or a `source`, `level` or `search` of no value (`level=,`) is `400`:
-  the lists read such a parameter as absent, a wait would widen.
+- A parameter it does not know, an empty one, one given twice (but a `project` of log lines), a period no bound
+  reads (`window=24hours`, `to=soon`), `window` with `from` or `to`, or a `source`, `level` or `search` of no value
+  (`level=,`) is `400`: the lists read such a parameter as absent, a wait would widen.
 
 ## Asserting no errors
 

@@ -137,10 +137,14 @@ its severity there too. It takes these filters:
   only. `"quoted text"` is one phrase;
 - `page` and `limit`: 100 lines by default, 500 at most;
 - `since`, Trap's own: the lines after a cursor, see [HTTP API](http-api.md#cursors). `meta.cursor` of the answer is
-  the next one.
+  the next one;
+- Trap's own: a repeated `project` for any of its values, `match` for a regular expression and `order=oldest` to read
+  the lines by cursor in the order Trap added them, see [HTTP API](http-api.md#lists). Each line has Trap's own
+  `time`, Unix seconds as a float.
 
-`GET /api/logs/facets` counts the lines under the same filters by `source`, `level`, `channel` and `service`. The
-counts of a facet leave out its own filter, and `source` and `level` list every value, zero included.
+`GET /api/logs/facets` counts the lines under the same filters, but for Trap's own repeated `project` and `match`,
+by `source`, `level`, `channel` and `service`. The counts of a facet leave out its own filter, and `source` and
+`level` list every value, zero included.
 `GET /api/logs/histogram?bucket=60` counts them per bucket as `{bucket, data: [{t, total, error}]}`, where `error`
 counts the `error` and `fatal` lines; empty buckets are left out, and more than 1440 buckets get wider ones.
 AI agents read the same stream, with the same filters and search but the period only as `from` and `to`, with the

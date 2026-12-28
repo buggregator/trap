@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
+use Buggregator\Trap\Support\Match\PatternFailed;
+use Buggregator\Trap\Support\Match\TextMatch;
 use Buggregator\Trap\Support\SearchWords;
 
 /**
@@ -24,6 +26,8 @@ final class LogFilter
      * @param list<non-empty-string> $sources
      * @param list<non-empty-string> $levels
      * @param list<string> $terms Words and phrases of the search, in ASCII lower case.
+     * @param list<non-empty-string> $projects Trap's own projects of any of which a line is; any when empty.
+     * @param TextMatch|null $match Trap's own regular expression over the texts {@see self::$terms} look in.
      */
     private function __construct(
         public readonly Scope $scope,
@@ -34,6 +38,8 @@ final class LogFilter
         public readonly ?string $traceId,
         public readonly ?string $spanId,
         public readonly array $terms,
+        private readonly array $projects = [],
+        private readonly ?TextMatch $match = null,
     ) {}
 
     /**
@@ -110,6 +116,51 @@ final class LogFilter
     }
 
     /**
+     * The same filter for the lines of any of the projects, Trap's own repeated `project`, in place of the one
+     * project of the scope.
+     *
+     * @param list<non-empty-string> $projects Any project when empty: the filter stays as it is.
+     */
+    public function inProjects(array $projects): self
+    {
+        if ($projects === []) {
+            return $this;
+        }
+
+        return new self(
+            new Scope(null, $this->scope->from, $this->scope->to),
+            $this->sources,
+            $this->levels,
+            $this->channel,
+            $this->service,
+            $this->traceId,
+            $this->spanId,
+            $this->terms,
+            $projects,
+            $this->match,
+        );
+    }
+
+    /**
+     * The same filter with Trap's own `match`: a regular expression one of the texts of a line matches.
+     */
+    public function matching(TextMatch $match): self
+    {
+        return new self(
+            $this->scope,
+            $this->sources,
+            $this->levels,
+            $this->channel,
+            $this->service,
+            $this->traceId,
+            $this->spanId,
+            $this->terms,
+            $this->projects,
+            $match,
+        );
+    }
+
+    /**
      * Whether a line of this source may pass, before the line is read: by its source, and by the span filter,
      * which no Monolog record carries.
      *
@@ -126,11 +177,14 @@ final class LogFilter
 
     /**
      * @param self::FACET_*|null $skip The facet whose own filter is left out: its counts list the other values too.
+     *
+     * @throws PatternFailed When the regular expression of `match` hits a PCRE limit on the line.
      */
     public function matches(LogLine $line, ?string $skip = null): bool
     {
         if (!$this->wants($line->source, $skip)
             || !$this->scope->contains($line->project, $line->time)
+            || ($this->projects !== [] && !\in_array($line->project, $this->projects, true))
             || ($skip !== self::FACET_LEVEL && $this->levels !== [] && !\in_array($line->level, $this->levels, true))
             || ($skip !== self::FACET_CHANNEL && $this->channel !== null && $line->channel !== $this->channel)
             || ($skip !== self::FACET_SERVICE && $this->service !== null && $line->service !== $this->service)
@@ -139,6 +193,10 @@ final class LogFilter
             || ($this->spanId !== null && $line->spanId !== $this->spanId)
         ) {
             return false;
+        }
+
+        if ($this->match !== null) {
+            return $this->match->matches(...$line->texts());
         }
 
         if ($this->terms === []) {
