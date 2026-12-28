@@ -178,7 +178,8 @@ both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs`
 Monolog's `WARNING` is `warn`, `CRITICAL` and above `fatal`) and the filters `source`, `level` (comma lists; an
 unknown value is `400`), `channel`, `service`, `trace_id`, `span_id`, `search` (all words in the message or a string
 or number value of context, extra or attributes, not keys; `"quoted phrase"`), `project`, `window`, and Trap's own
-`since` (a cursor of `GET /api/events/cursor`, see [tests.md](tests.md));
+`since` (a cursor of `GET /api/events/cursor`, see [tests.md](tests.md)), repeated `project`, `match` and
+`order=oldest`; each line has Trap's own float `time`;
 `/api/logs/facets` and `/api/logs/histogram` count them. Read the same stream yourself with `logs_list`, see
 [mcp.md](mcp.md#logs).
 A filter bar narrows every feed by the values Trap takes from the events; the MCP tools filter by event fields

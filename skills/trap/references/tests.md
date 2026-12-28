@@ -14,10 +14,10 @@ A test in another language, or a CI script, reads the same data over the HTTP AP
 `GET /api/events/cursor` before the code runs, then pass its `cursor` as `since` to `/api/events`, `/api/traces` or
 `/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
 `since` until one is short, then use the `meta.cursor` of the first page as the next `since`. To read events as they
-come, Trap's own `order=oldest` on `/api/events` and `/api/events/wait` takes the changes after `since` oldest
-first, with no `offset` or `page` (`400`); pass `meta.cursor` on while `meta.has_more` is true, which `/api/events`
-also answers for its newest-first pages. Treat the cursor as opaque; `since` also takes RFC 3339, Unix seconds or
-milliseconds. `/api/events` also takes Server's `from`, `to` (Unix seconds or a date) and `page` with `limit`. A
+come, Trap's own `order=oldest` on `/api/events`, `/api/events/wait`, `/api/logs` and `/api/logs/wait` takes the
+changes after `since` oldest first, with no `offset` or `page` (`400`); pass `meta.cursor` on while `meta.has_more`
+is true, which `/api/events` and `/api/logs` also answer for their newest-first pages. Treat the cursor as opaque;
+`since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events` also takes Server's `from`, `to` (Unix seconds or a date) and `page` with `limit`. A
 cursor of the same Trap process compares the place in the stores, exactly; another one, as after a restart, or a
 plain time compares the time Trap stored an item at, an item changed later included. An empty or unreadable `since`,
 or a time later than Trap's clock, is `400`.
@@ -28,6 +28,10 @@ Each event of `/api/events`, `/api/event/{uuid}` and `/api/events/wait` has Trap
 the text of the event) or `match` (a regular expression there), and a repeated `type` or `project` for any of its
 values. An `where` without a field in brackets, an unknown field, an empty value, a search of no word, a pattern
 that does not compile or hits a PCRE limit, both `search` and `match`, or either given twice is `400`.
+
+Each line of `/api/logs` and `/api/logs/wait` has Trap's own `time`, Unix seconds as a float (null without a time in
+the years 1970–9999), beside `timestamp`. Both take Trap's own `match` (a regular expression over the message and the
+values of context, extra and attributes; `400` as for events) and a repeated `project` for any of its values.
 
 Changes answer Trap's own fields after `{code, status}`: `POST`/`DELETE /api/event/{uuid}/pin` gives `uuid` and
 `is_pinned` (`404` for no event), `DELETE /api/event/{uuid}` gives `deleted` (`1` or `0`), `DELETE /api/events` gives
@@ -48,8 +52,9 @@ at most, and answers `408` on it. With Trap's own `order=oldest` it waits for th
 instead and always answers `{data, meta: {cursor, has_more}}`, its `408` too, with the events that came. Trap's own
 `GET /api/traces/wait` and `GET /api/logs/wait` wait the same way with the filters of `/api/traces` and `/api/logs`
 (no page or sort): a trace that got a span or a transaction after `since`, the log lines after it; the answer is a
-row of the list, or `{data}` with `count`; a parameter given twice, an unreadable `window`, `from` or `to`, `window`
-with `from` or `to`, or a filter of no value (`level=,`) is `400` there. `GET /api/assert/no-errors?since=<cursor>`
+row of the list, or `{data}` with `count`, or with `order=oldest` on `/api/logs/wait` `{data, meta: {cursor,
+has_more}}` as for events; a parameter given twice but a `project` of log lines, an unreadable `window`, `from` or
+`to`, `window` with `from` or `to`, or a filter of no value (`level=,`) is `400` there. `GET /api/assert/no-errors?since=<cursor>`
 answers `{ok, error_count, violations}` for `include=sentry` (the default) and `monolog_error`; `proxy_5xx` is
 `400`, Trap has no proxy; `fail_status` sets the status of an answer with failures. Failures of events the
 `maxEvents` limit pushed out still count, the last 1000, until a clear of all the events or of all those not pinned;

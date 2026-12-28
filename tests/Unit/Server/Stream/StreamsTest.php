@@ -141,6 +141,46 @@ final class StreamsTest
         Assert::same($this->taken($this->streams->since($cursor->encode())), ['after']);
     }
 
+    public function testCursorAfterALogLineGoesOnFromItWithTheEventsAndTracesOfNow(): void
+    {
+        $this->store('before');
+        $this->now += 5.0;
+        $this->store('after');
+        $this->now += 5.0;
+        $this->store('later');
+        $now = $this->streams->cursor();
+        // before-record 1, before-log 2, after-record 3, after-log 4, later-record 5, later-log 6
+        $record = $this->events->get('after-record');
+        $log = $this->telemetry->logs()[1];
+        \assert($record !== null);
+
+        $afterRecord = $this->streams->cursorAfterLog(3, $record);
+        $afterLog = $this->streams->cursorAfterLog(4, $log);
+
+        Assert::same(
+            [$afterRecord->time, $afterRecord->process, $afterRecord->events, $afterRecord->traces, $afterRecord->logs],
+            [self::NOW + 5.0, $this->streams->process, $now->events, $now->traces, 3],
+        );
+        Assert::same([$afterLog->time, $afterLog->logs], [self::NOW + 5.0, 4]);
+        Assert::same($this->taken($this->streams->since($afterRecord->encode())), ['after-log', 'later', 'later-log']);
+        Assert::same($this->taken($this->streams->since($afterLog->encode())), ['later', 'later-log']);
+    }
+
+    public function testCursorAfterALogLineGoneTakesTheTimeOfNow(): void
+    {
+        $this->now += 7.0;
+
+        $cursors = [
+            $this->streams->cursorAfterLog(1, new Event('gone', 'monolog', [], self::NOW)),
+            $this->streams->cursorAfterLog(2, new Log('gone-log', 'default', 'info', 'Hello', 1.0, Source::Sentry)),
+        ];
+
+        Assert::same(\array_map(static fn(Cursor $c): array => [$c->time, $c->logs], $cursors), [
+            [self::NOW + 7.0, 1],
+            [self::NOW + 7.0, 2],
+        ]);
+    }
+
     public function testLineOutOfTheStoresIsAfterNoCursor(): void
     {
         $gone = new Event('gone', 'monolog', [], self::NOW);

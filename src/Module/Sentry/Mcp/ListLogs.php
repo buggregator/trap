@@ -8,7 +8,6 @@ use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\Cursor;
 use Buggregator\Trap\Module\Mcp\Tool\Scan;
-use Buggregator\Trap\Module\Mcp\Tool\Time;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
@@ -350,14 +349,11 @@ final class ListLogs implements Tool
     }
 
     /**
-     * The timestamp of a line; null for a line without a time, and for one that no time argument takes, before
-     * 1970 or past the year 9999, so that a listed timestamp passed back as `from` or `to` never fails.
+     * The timestamp of a line: {@see LogLine::unixTime()}.
      */
     private static function time(LogLine $line): ?float
     {
-        return $line->time === null || $line->time < 0.0 || $line->time > Time::MAX_TIMESTAMP
-            ? null
-            : $line->time;
+        return $line->unixTime();
     }
 
     /**

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Server\Stream;
 
+use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 
@@ -68,6 +70,33 @@ final class Streams
             $record->seq,
             $this->telemetry->cursor(),
             $this->journal->cursor(),
+        );
+    }
+
+    /**
+     * The cursor right after a log line, for a reader that took the lines up to it in the order of the
+     * {@see LogJournal}: the next read by it goes on from the line. Its time is when the line was stored; its events
+     * and traces are those of now, as of {@see self::cursor()}.
+     *
+     * @param int<0, max> $seq The number of the line in the journal.
+     * @param Event|Log $line A Monolog event or a log of the {@see TelemetryStore}.
+     */
+    public function cursorAfterLog(int $seq, Event|Log $line): Cursor
+    {
+        $record = $line instanceof Event ? $this->events->record($line->uuid) : null;
+        $stored = match (true) {
+            $record !== null => $record->storedAt,
+            $line instanceof Log => $this->telemetry->received($line),
+            default => null,
+        };
+
+        return new Cursor(
+            // A line gone meanwhile has no time of its own any more
+            $stored ?? ($this->clock)(),
+            $this->process,
+            $this->events->cursor(),
+            $this->telemetry->cursor(),
+            $seq,
         );
     }
 
