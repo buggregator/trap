@@ -66,6 +66,7 @@ curl -s "localhost:8000/api/events?order=oldest&limit=50&since=$CURSOR" | jq '.m
   Trap's own: a repeated `type` or `project` takes any of its values, and the conditions of
   [Event summary, fields and conditions](#event-summary-fields-and-conditions).
 - `GET /api/event/{uuid}`: one event; `DELETE` deletes it, `POST` and `DELETE /api/event/{uuid}/pin` pin and unpin it.
+  Trap's own text, object and asset bytes of an event: see [One event](#one-event).
 - `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
   got a span or a transaction after the cursor, while `from` and `to` filter by the start of the
@@ -99,6 +100,26 @@ Trap's own, as the [MCP tools](mcp.md) give them: each event of `GET /api/events
 A `where` without a field in brackets, a field no event type has, an empty value, a search of no word, a pattern
 that does not compile, both `search` and `match`, or either given twice is `400`; so is a pattern that hits a PCRE
 limit on an event, as with nested quantifiers.
+
+## One event
+
+Trap's own, as the MCP tool `event_get` gives them; an event replaced by its replace key is read by the UUID of the
+event that replaced it too:
+
+- `GET /api/event/{uuid}/text`: the event as text to read, `text/plain`: a header line with its type, UUID, time,
+  project and state, its summary, then the dumped value, the log record with its context, the exception with its
+  stack trace, the mail with its headers and body, the HTTP request or the profile. `max_length` (100 or more,
+  50 000 by default) cuts a longer text with a notice.
+- `GET /api/event/{uuid}/payload`: the event as an object for code, as `event_get` with `format: payload`: `uuid`,
+  `type`, `project`, `timestamp`, `is_pinned`, `is_sticky` and `replace_key` when set, `summary`, `fields` when the
+  event has some, the `payload` the web UI gets (a binary event gives its title, size, guessed format and entropy
+  instead of its bytes), left out as `payload_omitted: {reason, size, limit}` past 1 MiB of JSON, and `assets`: the
+  attachments, uploaded files and raw bytes as `{uri, name, mime_type, size}`, when it has some. The links of the
+  payload to its assets are their `uri`s too.
+- `GET /api/event/{uuid}/assets/{asset}`: the bytes of an asset, the `uri` of `assets`, for every event type. It comes
+  as a download that runs nothing in the origin of the UI.
+
+An event or an asset that is not there is `404`; a `max_length` that is no whole number of 100 or more is `400`.
 
 ## Waiting for events
 

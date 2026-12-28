@@ -29,6 +29,12 @@ the text of the event) or `match` (a regular expression there), and a repeated `
 values. An `where` without a field in brackets, an unknown field, an empty value, a search of no word, a pattern
 that does not compile or hits a PCRE limit, both `search` and `match`, or either given twice is `400`.
 
+Trap's own reads of one event, as `event_get` gives them: `GET /api/event/{uuid}/text` (`text/plain`, `max_length`
+from 100, 50 000 by default), `GET /api/event/{uuid}/payload` (the fields, `summary`, `fields` and `assets` when there
+are some, `payload` or `payload_omitted` past 1 MiB; an asset is `{uri, name, mime_type, size}`) and
+`GET /api/event/{uuid}/assets/{asset}` (the bytes, the `uri` of `assets`, for every event type). A missing event or
+asset is `404`, a `max_length` that is no whole number of 100 or more `400`.
+
 `GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
 at most, and answers `408` on it. With Trap's own `order=oldest` it waits for the first `count` events after `since`

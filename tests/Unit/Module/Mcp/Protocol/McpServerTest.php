@@ -15,6 +15,7 @@ use Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\ToolError;
 use Buggregator\Trap\Module\Mcp\Tools;
+use Buggregator\Trap\Server\Event\AssetFiles;
 use Buggregator\Trap\Server\Event\AttachedFile;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Info;
@@ -37,6 +38,7 @@ use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
+#[Covers(AssetFiles::class)]
 #[Test]
 #[Covers(McpServer::class)]
 #[Covers(Arguments::class)]

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Frontend\Http;
 
+use Buggregator\Trap\Module\Frontend\BadRouteArgument;
+use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Frontend\UiControllers;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Handler\Router\Router as CommonRouter;
+use Buggregator\Trap\Support\Json;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -44,8 +47,20 @@ final class EventAssets implements Middleware
             return $refusal;
         }
 
-        /** @var ResponseInterface $response */
-        $response = $handler() ?? new Response(404);
+        try {
+            /** @var ResponseInterface $response */
+            $response = $handler() ?? new Response(404);
+        } catch (\Throwable $e) {
+            // A bad parameter, as `?max_length[]=1`, is the client's
+            BadRouteArgument::isOf($e, $this->router->resolve(Method::fromString($method), (string) $request->getUri()))
+                or throw $e;
+
+            return new Response(
+                400,
+                ['Content-Type' => 'application/json', 'Cache-Control' => 'no-cache'],
+                Json::encode(new Error($e->getMessage(), 400)),
+            );
+        }
 
         return $response;
     }

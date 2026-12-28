@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Resource;
 
 use Buggregator\Trap\Module\Mcp\Protocol\RpcError;
-use Buggregator\Trap\Server\Event\Asset;
-use Buggregator\Trap\Server\Event\AttachedFile;
-use Buggregator\Trap\Server\Event\EmbeddedFile;
+use Buggregator\Trap\Server\Event\AssetFiles;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Nyholm\Psr7\Stream;
 use Psr\Http\Message\StreamInterface;
-use Psr\Http\Message\UploadedFileInterface;
 
 /**
  * The assets of the stored events as MCP resources: the files of {@see Event::$assets}, read by their URI with
  * `resources/read`. Outputs give their metadata and URI, never their bytes.
  *
- * @psalm-type AssetMeta = array{uri: non-empty-string, name: string, mime_type: string|null, size: int<0, max>}
+ * @psalm-import-type AssetMeta from AssetFiles
  *
  * @internal
  */
@@ -76,18 +73,7 @@ final class EventAssets
      */
     public static function of(Event $event): array
     {
-        $assets = [];
-        foreach ($event->assets ?? [] as $id => $asset) {
-            $file = self::file($asset);
-            $file === null or $assets[] = [
-                'uri' => self::uri($event->uuid, $id),
-                'name' => $file->getClientFilename() ?? ($asset instanceof EmbeddedFile ? $asset->name : $id),
-                'mime_type' => $file->getClientMediaType(),
-                'size' => \max(0, (int) ($file->getSize() ?? $file->getStream()->getSize())),
-            ];
-        }
-
-        return $assets;
+        return AssetFiles::of($event, self::uri(...));
     }
 
     /**
@@ -115,22 +101,7 @@ final class EventAssets
      */
     public static function linked(Event $event, string $json): string
     {
-        $ids = [];
-        foreach ($event->assets ?? [] as $id => $asset) {
-            self::file($asset) === null or $ids[] = \preg_quote($id, '~');
-        }
-        if ($ids === []) {
-            return $json;
-        }
-
-        $pattern = '~(?:https?://[^/"\s]+)?/api/[a-z0-9/-]*?/[A-Za-z0-9-]+/(' . \implode('|', $ids)
-            . ')(?![A-Za-z0-9-])~';
-
-        return (string) \preg_replace_callback(
-            $pattern,
-            static fn(array $match): string => self::uri($event->uuid, $match[1]),
-            $json,
-        );
+        return AssetFiles::linked($event, $json, self::uri(...));
     }
 
     /**
@@ -152,7 +123,7 @@ final class EventAssets
         );
         /** @var non-empty-string $id Decoded from a non-empty one */
         $id = \rawurldecode($match[2]);
-        $file = self::file($event->assets[$id] ?? null) ?? throw RpcError::resourceNotFound(
+        $file = AssetFiles::file($event->assets[$id] ?? null) ?? throw RpcError::resourceNotFound(
             $uri,
             "The event has no asset `$id`. Call `event_get` with `format: payload` for its assets.",
         );
@@ -171,11 +142,6 @@ final class EventAssets
             'mimeType' => $file->getClientMediaType() ?? 'application/octet-stream',
             'blob' => \base64_encode($bytes),
         ]]];
-    }
-
-    private static function file(?Asset $asset): ?UploadedFileInterface
-    {
-        return $asset instanceof AttachedFile || $asset instanceof EmbeddedFile ? $asset->file : null;
     }
 
     /**
