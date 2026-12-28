@@ -29,6 +29,13 @@ the text of the event) or `match` (a regular expression there), and a repeated `
 values. An `where` without a field in brackets, an unknown field, an empty value, a search of no word, a pattern
 that does not compile or hits a PCRE limit, both `search` and `match`, or either given twice is `400`.
 
+Changes answer Trap's own fields after `{code, status}`: `POST`/`DELETE /api/event/{uuid}/pin` gives `uuid` and
+`is_pinned` (`404` for no event), `DELETE /api/event/{uuid}` gives `deleted` (`1` or `0`), `DELETE /api/events` gives
+`removed` and `kept_pinned`. That delete takes the filters of `GET /api/events` in its query, `since` and `where`
+included, and buggregator/server's body `{type, project, uuids, keep_pinned}`; a page, an unknown parameter or body
+field, an empty or unreadable value, `q`, `window`, `from`, `to` or `since` given twice, or `uuids` with query filters
+is `400` and deletes nothing.
+
 Trap's own reads of one event, as `event_get` gives them: `GET /api/event/{uuid}/text` (`text/plain`, `max_length`
 from 100, 50 000 by default), `GET /api/event/{uuid}/payload` (the fields, `summary`, `fields` and `assets` when there
 are some, `payload` or `payload_omitted` past 1 MiB; an asset is `{uri, name, mime_type, size}`) and

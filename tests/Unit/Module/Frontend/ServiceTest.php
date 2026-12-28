@@ -20,6 +20,8 @@ use Buggregator\Trap\Server\Config\TcpPorts;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Previewable;
+use Buggregator\Trap\Server\Event\Record;
+use Buggregator\Trap\Server\Event\StoreListener;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Logger;
 use Buggregator\Trap\Server\Stream\Cursor;
@@ -432,6 +434,208 @@ final class ServiceTest
         Assert::same(\array_keys(\iterator_to_array($storage)), ['s1']);
     }
 
+    public function testPinAndUnpinTellTheEventAsTheStoreKeepsIt(): void
+    {
+        [$service] = self::service();
+
+        Assert::same(self::json($service->eventPin('d1')), ['code' => 200, 'status' => true, 'uuid' => 'd1', 'is_pinned' => true]);
+        Assert::same(self::json($service->eventUnpin('d1'))['is_pinned'], false);
+        Assert::same($service->eventPin('gone')->httpCode(), 404);
+    }
+
+    public function testDeleteOfAnEventTellsWhetherItWasThere(): void
+    {
+        [$service] = self::service();
+
+        Assert::same(self::json($service->eventDelete('d1')), ['code' => 200, 'status' => true, 'deleted' => 1]);
+        Assert::same(self::json($service->eventDelete('d1'))['deleted'], 0);
+    }
+
+    public function testDeleteOfEventsTellsTheRemovedAndTheKeptPinned(): void
+    {
+        [$service, $storage] = self::service();
+        $service->eventPin('d1');
+
+        Assert::same(self::cleared($service->eventsDelete(project: 'default', keep_pinned: true)), [1, 1]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['s1', 'd1']);
+        Assert::same(self::cleared($service->eventsDelete()), [2, 0]);
+        Assert::same(\count($storage), 0);
+    }
+
+    public function testDeleteOfListedEventsKeepsThePinnedWhenAsked(): void
+    {
+        [$service, $storage] = self::service();
+        $service->eventPin('d1');
+
+        Assert::same(self::cleared($service->eventsDelete(['d1', 's1', 'gone'], keep_pinned: true)), [1, 1]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['d2', 'd1']);
+    }
+
+    public function testDeleteOfEventsTakesTheFiltersOfTheQuery(): void
+    {
+        $storage = new EventStore();
+        $storage->add(new Event('info', 'monolog', [], 1.0, facets: ['level' => ['info']]));
+        $storage->add(new Event('error', 'monolog', [], 2.0, facets: ['level' => ['error']]));
+        $storage->add(new Event('mail', 'smtp', [], 3.0));
+        $service = self::create($storage);
+        $delete = static fn(string $query, string $body = ''): mixed => $service->eventsDelete(
+            __request: new ServerRequest('DELETE', "/api/events?{$query}", [], $body),
+        );
+
+        Assert::same(self::cleared($delete('level=error')), [1, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['mail', 'info']);
+
+        $cursor = $service->eventsCursor()['cursor'];
+        $storage->add(new Event('later', 'smtp', [], 0.5));
+        Assert::same(self::cleared($delete('since=' . \rawurlencode($cursor))), [1, 0]);
+        Assert::same(self::cleared($delete('type=smtp&type=monolog', '{"keep_pinned":true}')), [2, 0]);
+        Assert::same(\count($storage), 0);
+    }
+
+    public function testDeleteOfEventsOverHttpReadsTheBody(): void
+    {
+        $request = static fn(string $body): ServerRequest => new ServerRequest('DELETE', '/api/events', [], $body);
+        [$service, $storage] = self::service();
+
+        Assert::same(self::cleared($service->eventsDelete(__request: $request('{"type":"smtp"}'))), [2, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['d2']);
+
+        [$service, $storage] = self::service();
+        $service->eventPin('d1');
+        Assert::same(self::cleared($service->eventsDelete(__request: $request(" {}\n"))), [3, 0]);
+
+        [$service] = self::service();
+        Assert::same(self::cleared($service->eventsDelete(__request: $request(" \n"))), [3, 0]);
+    }
+
+    public function testDeleteOfAllClearsTheStoreAndOfTheRestDeletesEachListedOneOnItsOwn(): void
+    {
+        [$service, $storage] = self::service();
+        $listener = new class implements StoreListener {
+            /** @var list<string> */
+            public array $calls = [];
+
+            public function added(Record $record): void {}
+
+            public function updated(Record $record, Record $previous): void {}
+
+            public function deleted(Record $record, bool $bulk = false): void
+            {
+                $this->calls[] = ($bulk ? 'bulk ' : 'one ') . $record->event->uuid;
+            }
+
+            public function cleared(): void
+            {
+                $this->calls[] = 'cleared';
+            }
+        };
+        $storage->listen($listener);
+        $forgot = 0;
+        $storage->watchPushOut(static function (): void {}, static function () use (&$forgot): void {
+            ++$forgot;
+        });
+
+        $service->eventsDelete(['s1']);
+        $service->eventsDelete(__request: new ServerRequest('DELETE', '/api/events?type=var-dump'));
+        Assert::same([$listener->calls, $forgot], [['one s1', 'bulk d2'], 0]);
+
+        $service->eventsDelete(keep_pinned: true);
+        Assert::same([$listener->calls, $forgot], [['one s1', 'bulk d2', 'bulk d1'], 1]);
+
+        $storage->add(new Event('d3', 'smtp', [], 4.0));
+        $service->eventsDelete();
+        Assert::same(\end($listener->calls), 'cleared');
+    }
+
+    public function testDeleteOfEventsRefusesAPatternThatHitsALimit(): void
+    {
+        $storage = new EventStore();
+        $storage->add(new Event('long', 'monolog', [
+            'message' => \str_repeat('a', 40) . 'b',
+            'level_name' => 'ERROR',
+            'channel' => 'app',
+            'context' => [],
+            'extra' => [],
+        ], 1.0));
+        $container = new ObjectContainer();
+        $container->set($storage);
+        $service = new Service(new Logger(), $storage, self::modules(), new Frontend(), new TcpPorts(), $container);
+        $limit = \ini_get('pcre.backtrack_limit');
+        $jit = \ini_get('pcre.jit');
+        \ini_set('pcre.backtrack_limit', '1000');
+        \ini_set('pcre.jit', '0');
+
+        try {
+            $answer = $service->eventsDelete(__request: new ServerRequest('DELETE', '/api/events?match=(a%2B)%2B$'));
+        } finally {
+            \ini_set('pcre.backtrack_limit', (string) $limit);
+            \ini_set('pcre.jit', (string) $jit);
+        }
+
+        Assert::same($answer->httpCode(), 400);
+        Assert::same(\count($storage), 1);
+    }
+
+    public function testDeleteOfEventsTakesAWindowAndExclusions(): void
+    {
+        $storage = new EventStore();
+        $storage->add(new Event('old', 'monolog', [], \microtime(true) - 7200, facets: ['level' => ['error']]));
+        $storage->add(new Event('new', 'monolog', [], \microtime(true), facets: ['level' => ['info']]));
+        $storage->add(new Event('mail', 'smtp', [], \microtime(true)));
+        $service = self::create($storage);
+        $delete = static fn(string $query): mixed => $service->eventsDelete(
+            __request: new ServerRequest('DELETE', "/api/events?{$query}"),
+        );
+
+        Assert::same(self::cleared($delete('window=1h&type=none')), [0, 0]);
+        Assert::same(self::cleared($delete('window=1h&not.level=info')), [1, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['new', 'old']);
+        Assert::same(self::cleared($delete('window=1h')), [1, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['old']);
+        Assert::same(self::cleared($delete('window=all')), [1, 0]);
+        Assert::same(\count($storage), 0);
+    }
+
+    #[DataSet(['limit=1', ''], 'a page')]
+    #[DataSet(['order=oldest', ''], 'an order')]
+    #[DataSet(['foo=bar', ''], 'an unknown filter')]
+    #[DataSet(['since=soon', ''], 'a since of no time')]
+    #[DataSet(['since=1&since=2', ''], 'since twice')]
+    #[DataSet(['', '{"since":"x"}'], 'a filter in the body')]
+    #[DataSet(['', '{"type":5}'], 'a type of a number')]
+    #[DataSet(['', '{"project":[]}'], 'a project of a list')]
+    #[DataSet(['', '{"uuids":"d1"}'], 'uuids of a string')]
+    #[DataSet(['', '{"uuids":[]}'], 'uuids of an empty list')]
+    #[DataSet(['', '{"uuids":{"a":"d1"}}'], 'uuids of an object')]
+    #[DataSet(['', '5'], 'a body of a number')]
+    #[DataSet(['not.type=smtp', ''], 'not. before no feed filter')]
+    #[DataSet(['not.since=1', ''], 'not. before since')]
+    #[DataSet(['level=', ''], 'an empty value')]
+    #[DataSet(['type=', ''], 'an empty type')]
+    #[DataSet(['tag=checkout', ''], 'a tag of no name:value')]
+    #[DataSet(['window=abc', ''], 'a window of no period')]
+    #[DataSet(['window=0d', ''], 'a window of nothing')]
+    #[DataSet(['from=yesterday', ''], 'a from of no time')]
+    #[DataSet(['to=-5', ''], 'a to before 1970')]
+    #[DataSet(['q=a&q=b', ''], 'q twice')]
+    #[DataSet(['0=d1&1=d2', ''], 'a list of http_build_query()')]
+    #[DataSet(['=x', ''], 'a parameter of no name')]
+    #[DataSet(['level=error', '{"uuids":["d1"]}'], 'uuids with a filter of the query')]
+    #[DataSet(['q=%0C', ''], 'q of a form feed')]
+    #[DataSet(['q=%C2%A0', ''], 'q of a no-break space')]
+    #[DataSet(['tag=a:%00', ''], 'a tag of a NUL value')]
+    #[DataSet(['not.tag=%00:b', ''], 'a tag of a NUL name')]
+    #[DataSet(['window=15m&to=2030-01-01', ''], 'a window with to')]
+    public function testDeleteOfEventsRefusesWhatItCannotReadAndDeletesNothing(string $query, string $body): void
+    {
+        [$service, $storage] = self::service();
+
+        $answer = $service->eventsDelete(__request: new ServerRequest('DELETE', "/api/events?{$query}", [], $body));
+
+        Assert::same($answer->httpCode(), 400);
+        Assert::same(\count($storage), 3);
+    }
+
     public function testSettingsNameTrapAfterItsVersion(): void
     {
         [$service] = self::service();
@@ -607,6 +811,16 @@ final class ServiceTest
     private static function uuids(\JsonSerializable $collection): array
     {
         return \array_column(self::json($collection)['data'], 'uuid');
+    }
+
+    /**
+     * @return array{int, int} `removed` and `kept_pinned`.
+     */
+    private static function cleared(mixed $answer): array
+    {
+        $json = self::json($answer);
+
+        return [$json['removed'], $json['kept_pinned']];
     }
 
     private static function json(\JsonSerializable|array $message): array

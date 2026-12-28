@@ -52,6 +52,26 @@ final class Facets
     }
 
     /**
+     * The value as it is kept: cut to {@see self::MAX_VALUE_LENGTH} bytes, not in the middle of a UTF-8 character nor
+     * after a space.
+     * A filter value is cut the same, else a long one would match no kept value.
+     */
+    public static function cut(string $value): string
+    {
+        $cut = \substr($value, 0, self::MAX_VALUE_LENGTH);
+        if ($cut === $value) {
+            return $value;
+        }
+
+        for ($i = 0; $i < 3 && \preg_match('//u', $cut) !== 1; ++$i) {
+            $cut = \substr($cut, 0, -1);
+        }
+
+        // Read again, a kept value is trimmed: a space the cut left at the end would make it another value
+        return \rtrim($cut);
+    }
+
+    /**
      * The trace ID of a request from the headers Sentry and OpenTelemetry SDKs add to outgoing calls.
      *
      * @param callable(non-empty-string): string $header A header line by its name, empty when absent.
@@ -88,15 +108,9 @@ final class Facets
             return $this;
         }
 
-        if (\strlen($value) > self::MAX_VALUE_LENGTH) {
-            $value = \substr($value, 0, self::MAX_VALUE_LENGTH);
-            // Not in the middle of a UTF-8 character
-            for ($i = 0; $i < 3 && \preg_match('//u', $value) !== 1; ++$i) {
-                $value = \substr($value, 0, -1);
-            }
-            if ($value === '') {
-                return $this;
-            }
+        $value = self::cut($value);
+        if ($value === '') {
+            return $this;
         }
 
         if (\in_array($value, $this->values[$key] ?? [], true)) {

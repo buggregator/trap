@@ -42,7 +42,8 @@ final class TestingApi implements StoreListener
     /** The kinds of failure Buggregator Server checks; Trap has no HTTP proxy for `proxy_5xx` */
     private const FAILURES = ['sentry', 'monolog_error', 'proxy_5xx'];
 
-    private const FILTERS = [
+    /** The feed filters, which take `not.` before them too. */
+    public const FILTERS = [
         Facets::HOST, Facets::ENV, Facets::USER, Facets::CHANNEL, Facets::LEVEL, Facets::RELEASE, Facets::TRACE, 'tag',
     ];
 

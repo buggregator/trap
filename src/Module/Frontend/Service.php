@@ -36,6 +36,9 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 final class Service
 {
+    /** The parameters of a delete of events besides the conditions and the feed filters. */
+    private const DELETE_PARAMS = ['type', 'project', 'q', 'window', 'from', 'to', 'since'];
+
     /** @var list<non-empty-string> UI event types the modules produce */
     private readonly array $eventTypes;
 
@@ -81,6 +84,9 @@ final class Service
         return new Version();
     }
 
+    /**
+     * An event that is not there is no error, as in buggregator/server: Trap's own `deleted` tells 1 or 0.
+     */
     #[RegexpRoute(Method::Delete, '#^api/event/(?<uuid>[a-f0-9-]++)$#i')]
     #[AssertSuccess(Method::Delete, 'api/event/0145a0e0-0b1a-4e4a-9b1a', ['uuid' => '0145a0e0-0b1a-4e4a-9b1a']),
         AssertFail(Method::Delete, 'api/event/foo-bar-baz'),
@@ -90,7 +96,8 @@ final class Service
         $this->debug('Delete event %s', $uuid);
         $event = $this->event($uuid);
         $event === null or $this->eventsStorage->delete($event->uuid);
-        return new Success();
+
+        return new Success(data: ['deleted' => $event === null ? 0 : 1]);
     }
 
     #[RegexpRoute(Method::Get, '#^api/event/(?<uuid>[a-f0-9-]++)$#i')]
@@ -108,6 +115,7 @@ final class Service
 
     /**
      * A pinned event stays on a clear that keeps the pinned ones, and the events limit pushes it out last.
+     * Trap's own `uuid` and `is_pinned` tell the event as the store keeps it now.
      */
     #[RegexpRoute(Method::Post, '#^api/event/(?<uuid>[a-f0-9-]++)/pin$#i')]
     #[AssertSuccess(Method::Post, 'api/event/0145a0e0-0b1a-4e4a-9b1a/pin', ['uuid' => '0145a0e0-0b1a-4e4a-9b1a']),
@@ -115,10 +123,8 @@ final class Service
     public function eventPin(string $uuid): Success|Error
     {
         $this->debug('Pin event %s', $uuid);
-        $event = $this->event($uuid);
-        return $event !== null && $this->eventsStorage->pin($event->uuid)
-            ? new Success()
-            : Error::notFound('Event not found');
+
+        return $this->pin($uuid, true);
     }
 
     #[RegexpRoute(Method::Delete, '#^api/event/(?<uuid>[a-f0-9-]++)/pin$#i')]
@@ -126,17 +132,21 @@ final class Service
     public function eventUnpin(string $uuid): Success|Error
     {
         $this->debug('Unpin event %s', $uuid);
-        $event = $this->event($uuid);
-        return $event !== null && $this->eventsStorage->pin($event->uuid, false)
-            ? new Success()
-            : Error::notFound('Event not found');
+
+        return $this->pin($uuid, false);
     }
 
     /**
-     * A value it can't read answers 400 and deletes nothing: read as absent, it would widen the delete.
+     * Deletes the events of the body of buggregator/server, `{type, project, uuids, keep_pinned}`, all without one,
+     * among the events of Trap's own filters of the query: the ones of {@see eventsList()} with `since`, as
+     * `?where[level]=error&since=<cursor>`. Answers Trap's own `removed`, the number of deleted events, and
+     * `kept_pinned`, the matching pinned events `keep_pinned` kept.
      *
-     * @param array|\stdClass $uuids Events to delete, a non-empty list of strings; when not given, the events
-     *        of the type and the project are deleted.
+     * A value it can't read answers 400 and deletes nothing: read as absent, it would widen the delete. So does a
+     * field of the body it does not take, and a page of the query: `limit`, `offset`, `page`, `order`.
+     *
+     * @param array|\stdClass $uuids Events to delete, a non-empty list of strings; the type and the project are not
+     *        read then.
      * @param string|null $type Event type; any when null.
      * @param string|null $project Project key; any when null.
      * @param mixed $keep_pinned Whether the pinned events stay; the UI sends a JSON boolean.
@@ -154,20 +164,16 @@ final class Service
         ?string $type = null,
         ?string $project = null,
         mixed $keep_pinned = false,
+        ?ServerRequestInterface $__request = null,
     ): Success|Error {
-        if (\is_array($uuids)) {
-            if ($uuids === [] || !\array_is_list($uuids) || \array_filter($uuids, static fn(mixed $uuid): bool => !\is_string($uuid)) !== []) {
-                return new Error('uuids: a non-empty list of event UUIDs', 400);
+        if ($__request !== null) {
+            // The fields of the body only: the query gives Trap's own filters, its `type` a list of any
+            try {
+                /** @var mixed $keep_pinned */
+                [$uuids, $type, $project, $keep_pinned] = self::deleteBody($__request);
+            } catch (\InvalidArgumentException $e) {
+                return new Error($e->getMessage(), 400);
             }
-
-            /** @var list<string> $uuids */
-            $this->debug('Delete %s events', (string) \count($uuids));
-            foreach ($uuids as $uuid) {
-                $event = $this->event($uuid);
-                $event === null or $this->eventsStorage->delete($event->uuid);
-            }
-
-            return new Success();
         }
 
         // FILTER_VALIDATE_BOOL reads a blank string as false
@@ -178,26 +184,48 @@ final class Service
             return new Error('keep_pinned: a boolean', 400);
         }
 
-        $type === '' and $type = null;
-        $project === '' and $project = null;
+        try {
+            $query = $this->deleteQuery($__request);
+            $query === null || !\is_array($uuids)
+                or throw new \InvalidArgumentException('uuids: the listed events, without filters of the query');
+            if (\is_array($uuids)) {
+                $events = $this->listed($uuids);
+            } else {
+                $type === '' and $type = null;
+                $project === '' and $project = null;
+                if ($query === null && $type === null && $project === null && !$keepPinned) {
+                    $removed = \count($this->eventsStorage);
+                    $this->eventsStorage->clear();
 
-        if ($type === null && $project === null && !$keepPinned) {
-            $this->debug('Delete all events');
-            $this->eventsStorage->clear();
-            return new Success();
+                    return self::cleared($removed, 0);
+                }
+
+                $events = \array_filter(
+                    $query?->select($this->eventsStorage) ?? \iterator_to_array($this->eventsStorage),
+                    static fn(Event $event): bool => ($type === null || $event->type === $type)
+                        && ($project === null || $event->projectKey() === $project),
+                );
+            }
+        } catch (\InvalidArgumentException|PatternFailed $e) {
+            return new Error($e->getMessage(), 400);
         }
 
-        $this->debug('Delete events of type %s in project %s', $type ?? 'any', $project ?? 'any');
-        foreach (\iterator_to_array($this->eventsStorage) as $event) {
-            ($type === null || $event->type === $type)
-            && ($project === null || $event->projectKey() === $project)
-            && !($keepPinned && $this->eventsStorage->isPinned($event->uuid))
-                and $this->eventsStorage->delete($event->uuid, bulk: true);
+        $removed = $kept = 0;
+        foreach ($events as $event) {
+            if ($keepPinned && $this->eventsStorage->isPinned($event->uuid)) {
+                ++$kept;
+                continue;
+            }
+
+            // Listed events are deleted each on its own, as one by its route; the others as by a clear
+            $this->eventsStorage->delete($event->uuid, bulk: !\is_array($uuids));
+            ++$removed;
         }
         // Only the pinned events are left
-        $type === null && $project === null and $this->eventsStorage->forgetPushedOut();
+        !\is_array($uuids) && $query === null && $type === null && $project === null
+            and $this->eventsStorage->forgetPushedOut();
 
-        return new Success();
+        return self::cleared($removed, $kept);
     }
 
     /**
@@ -371,6 +399,127 @@ final class Service
             and throw new \InvalidArgumentException('order=oldest goes on by `since` with `meta.cursor`, not by offset or page');
 
         return true;
+    }
+
+    /**
+     * The fields of the JSON body of a delete of events, the ones buggregator/server takes.
+     *
+     * @return array{array<array-key, mixed>|\stdClass, string|null, string|null, mixed} The UUIDs, a `\stdClass`
+     *         when not given; the type; the project; `keep_pinned`.
+     *
+     * @throws \InvalidArgumentException For another field, as a filter of Trap goes in the query; for a field of
+     *         another type.
+     */
+    private static function deleteBody(ServerRequestInterface $request): array
+    {
+        $json = \trim((string) $request->getBody());
+        /** @var mixed $body The router refuses a body of anything but an object */
+        $body = $json === '' ? [] : \json_decode($json, true);
+        \is_array($body) or throw new \InvalidArgumentException('The body must be a JSON object.');
+        foreach (\array_keys($body) as $key) {
+            \in_array($key, ['uuids', 'type', 'project', 'keep_pinned'], true) or throw new \InvalidArgumentException(
+                "{$key}: not a field of the body, which takes uuids, type, project and keep_pinned; Trap's own filters go in the query",
+            );
+        }
+
+        /** @var mixed $uuids */
+        $uuids = \array_key_exists('uuids', $body) ? $body['uuids'] : new \stdClass();
+        /** @var mixed $type */
+        $type = $body['type'] ?? null;
+        /** @var mixed $project */
+        $project = $body['project'] ?? null;
+        \is_array($uuids) || $uuids instanceof \stdClass or throw new \InvalidArgumentException('uuids: a non-empty list of event UUIDs');
+        $type === null || \is_string($type) or throw new \InvalidArgumentException('type: an event type');
+        $project === null || \is_string($project) or throw new \InvalidArgumentException('project: a project key');
+
+        // A null given is refused, not read as absent
+        return [$uuids, $type, $project, \array_key_exists('keep_pinned', $body) ? $body['keep_pinned'] : false];
+    }
+
+    /**
+     * @param int<0, max> $removed
+     * @param int<0, max> $kept
+     */
+    private static function cleared(int $removed, int $kept): Success
+    {
+        return new Success(data: ['removed' => $removed, 'kept_pinned' => $kept]);
+    }
+
+    /**
+     * Trap's own filters of a delete of events, in its query; null for none.
+     *
+     * @throws \InvalidArgumentException For a parameter it does not know, as a page; a value it can't read.
+     */
+    private function deleteQuery(?ServerRequestInterface $request): ?EventQuery
+    {
+        $query = $request?->getUri()->getQuery() ?? '';
+        foreach (\explode('&', $query) as $pair) {
+            // Names a list drops, as `0=<uuid>` of `http_build_query()` with a list
+            $name = \urldecode(\explode('=', $pair)[0]);
+            $pair === '' || ($name !== '' && !\is_numeric($name))
+                or throw new \InvalidArgumentException(\sprintf('"%s": not a filter of the events', $name));
+        }
+
+        $params = EventQuery::params($query);
+        // A list reads a value it can't as absent; a delete would widen to every event. A page or an order is a
+        // parameter it does not know: a delete takes all the matching events
+        $match = $this->views()->take($params);
+        LongPoll::check($params, self::DELETE_PARAMS, TestingApi::FILTERS);
+        foreach (['q', 'window', 'from', 'to', 'since'] as $key) {
+            \count($params[$key] ?? []) > 1 and throw new \InvalidArgumentException("{$key}: given more than once");
+        }
+        foreach (['from', 'to'] as $key) {
+            isset($params[$key]) && EventQuery::time($params[$key][0]) === null
+                and throw new \InvalidArgumentException("{$key}: Unix seconds, RFC 3339 or a date");
+        }
+        $window = ($params['window'] ?? [])[0] ?? null;
+        $window === null || $window === 'all' || EventQuery::since($window) !== null
+            or throw new \InvalidArgumentException('window: all, or a period as 15m, 1h or 7d');
+        // A list takes `from` and `to` over the window, as buggregator/server does
+        $window === null || $window === 'all' || !isset($params['from']) && !isset($params['to'])
+            or throw new \InvalidArgumentException('window: a period or from and to, not both');
+        $since = isset($params['since']) ? $this->streams->since($params['since'][0]) : null;
+
+        // No filter, as `window=all` alone: all the events, as without a query
+        unset($params['window']);
+        if ($params === [] && $match === null && ($window === null || $window === 'all')) {
+            return null;
+        }
+
+        // A value the check takes is no blank one: the reading drops nothing of it, a `q` has words
+        return EventQuery::fromQueryString($query, $since, $match);
+    }
+
+    /**
+     * @param array<array-key, mixed> $uuids
+     *
+     * @return array<array-key, Event> The stored events of the UUIDs, each once.
+     *
+     * @throws \InvalidArgumentException For no non-empty list of strings.
+     */
+    private function listed(array $uuids): array
+    {
+        $uuids === [] || !\array_is_list($uuids) || \array_filter($uuids, static fn(mixed $uuid): bool => !\is_string($uuid)) !== []
+            and throw new \InvalidArgumentException('uuids: a non-empty list of event UUIDs');
+
+        $events = [];
+        /** @var list<string> $uuids */
+        foreach ($uuids as $uuid) {
+            $event = $this->event($uuid);
+            // An event updated in place answers to two UUIDs: deleted once
+            $event === null or $events[$event->uuid] = $event;
+        }
+
+        return $events;
+    }
+
+    private function pin(string $uuid, bool $pinned): Success|Error
+    {
+        $event = $this->event($uuid);
+
+        return $event !== null && $this->eventsStorage->pin($event->uuid, $pinned)
+            ? new Success(data: ['uuid' => $event->uuid, 'is_pinned' => $pinned])
+            : Error::notFound('Event not found');
     }
 
     /**

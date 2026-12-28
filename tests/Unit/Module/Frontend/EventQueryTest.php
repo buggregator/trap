@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Frontend\EventQuery;
 use Buggregator\Trap\Module\Html\Frontend\Payload as HtmlPayload;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\EventStore;
+use Buggregator\Trap\Server\Event\Facets;
 use Buggregator\Trap\Server\Event\Record;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -206,6 +207,15 @@ final class EventQueryTest
             [$limited->types, $limited->projects, $limited->since, $limited->until, $limited->filters, $limited->words, $limited->offset],
             [$query->types, $query->projects, $query->since, $query->until, $query->filters, $query->words, $query->offset],
         );
+    }
+
+    public function testFilterValueIsCutAsTheEventKeepsIt(): void
+    {
+        $long = \str_repeat('h', 250);
+        $event = new Event('e1', 'monolog', [], 1.0, facets: (new Facets())->add(Facets::HOST, $long)->toArray());
+
+        Assert::true(EventQuery::fromQueryString("host={$long}")->matches($event));
+        Assert::false(EventQuery::fromQueryString("not.host={$long}")->matches($event));
     }
 
     public function testWindowOfQuerySetsSinceUpToHundredYears(): void
