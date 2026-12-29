@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Sentry\Frontend\Api;
 
 use Buggregator\Trap\Server\Telemetry\Trace;
+use Buggregator\Trap\Server\Telemetry\View\TraceCounts;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
+use Buggregator\Trap\Server\Telemetry\View\TraceSummary as Summary;
 
 /**
- * The counts of a trace, the same in its list row and on its page:
+ * The counts of a trace in the JSON of the web UI, the same in its list row and on its page, of the
+ * {@see Summary} of the trace and of its {@see TraceCounts}:
  *
  * - `span_count`: every node of the trace across its services: the spans, and every transaction whose span is not
  *   stored as a span too, the root included;
@@ -34,30 +38,15 @@ final class TraceSummary
 
     /**
      * @param non-empty-string|null $project Only the part of the trace sent to this project.
-     * @param int<0, max> $exceptions Exceptions with the trace ID, of the same project.
-     * @param int<0, max> $errorLogs Error and fatal log lines with the trace ID, of the same project.
+     * @param TraceCounts $counts Of the same trace and project, as {@see TraceEvents} keeps them.
      */
-    public static function of(Trace $trace, ?string $project, int $exceptions, int $errorLogs): self
+    public static function of(Trace $trace, ?string $project, TraceCounts $counts): self
     {
-        $spans = $failed = 0;
-        $spanIds = [];
-        foreach ($trace->spans($project) as $span) {
-            ++$spans;
-            $span->isError() and ++$failed;
-            $spanIds[$span->spanId] = true;
-        }
+        // None without a part in the project
+        $summary = Summary::of($trace, $project === null ? [] : [$project]);
+        [$spans, $failed] = $summary === null ? [0, 0] : [$summary->spanCount(), $summary->failedSpans];
 
-        // A transaction whose span is also a stored span is counted once, as the span.
-        foreach ($trace->transactions($project) as $transaction) {
-            if ($transaction->spanId !== null && isset($spanIds[$transaction->spanId])) {
-                continue;
-            }
-
-            ++$spans;
-            $transaction->isError() and ++$failed;
-        }
-
-        return new self($spans, $failed, $exceptions, $errorLogs);
+        return new self($spans, $failed, $counts->exceptions, $counts->errorLogs);
     }
 
     /**

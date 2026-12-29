@@ -2,23 +2,22 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Server\Telemetry\View;
 
 use Buggregator\Trap\Support\Match\FieldValue;
 
 /**
- * A condition of the `spans` argument of `traces_list`: the fields a span of `trace_get` must all match, a
- * string in any case with `*` for any characters, a number an equal number, a list any of its values.
+ * A condition of `spans` of a {@see TraceFilter}: the fields of a {@see SpanObject} a node of the trace must all match,
+ * a string in any case with `*` for any characters, a number an equal number, a list any of its values.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  *
  * @psalm-import-type SpanJson from SpanObject
  */
 final class SpanCondition
 {
     public const FIELDS = ['op', 'description', 'service_name', 'source', 'peer_type', 'is_error', 'attributes'];
-    private const CHOICES = [
+    public const CHOICES = [
         'source' => ['sentry', 'otel'],
         'peer_type' => ['db', 'http', 'cache', 'queue', 'unknown'],
     ];
@@ -32,49 +31,6 @@ final class SpanCondition
         private readonly ?bool $isError,
         private readonly array $attributes,
     ) {}
-
-    /**
-     * @return array<non-empty-string, mixed> The property of the input schema.
-     */
-    public static function schema(): array
-    {
-        $value = ['anyOf' => [['type' => 'string', 'minLength' => 1], ['type' => 'number']]];
-        $match = ['anyOf' => [$value, ['type' => 'array', 'items' => $value, 'minItems' => 1]]];
-        $choice = static fn(array $values): array => ['anyOf' => [
-            ['type' => 'string', 'enum' => $values],
-            ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $values], 'minItems' => 1],
-        ]];
-        $condition = [
-            'type' => 'object',
-            'properties' => [
-                'op' => $match,
-                'description' => $match,
-                'service_name' => $match,
-                'source' => $choice(self::CHOICES['source']),
-                'peer_type' => $choice(self::CHOICES['peer_type']),
-                'is_error' => ['type' => 'boolean'],
-                'attributes' => [
-                    'type' => 'object',
-                    'minProperties' => 1,
-                    'additionalProperties' => $match,
-                ],
-            ],
-            'minProperties' => 1,
-            'additionalProperties' => false,
-        ];
-
-        return [
-            'description' => 'Only the traces where each condition is met by a span, every transaction included, the root too; two '
-                . 'conditions may be met by the same span. A condition holds fields of a span of `trace_get`, all of '
-                . 'which the span must match: `op`, `description` (an OpenTelemetry span\'s name), `service_name`, '
-                . '`source` (`sentry`, `otel`), `peer_type` (`db`, `http`, `cache`, `queue`, `unknown`), `is_error` '
-                . 'and `attributes`, an object of attribute values. A string matches the whole value in any case, '
-                . 'with `*` for any characters; a number an equal number; a list any of its values. Such as '
-                . '`[{"op": "http.server", "description": "POST /checkout"}, {"op": "db*", "attributes": '
-                . '{"db.system": "mysql"}}]`.',
-            'anyOf' => [$condition, ['type' => 'array', 'items' => $condition, 'minItems' => 1]],
-        ];
-    }
 
     /**
      * Reads the `spans` argument.

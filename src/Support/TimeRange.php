@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Mcp\Tool;
+namespace Buggregator\Trap\Support;
 
 /**
  * The `from` and `to` arguments, in whole microseconds: a time compared as a float may land a fraction off the
@@ -21,6 +21,16 @@ final class TimeRange
         public readonly ?int $to = null,
     ) {}
 
+    /**
+     * @param float $timestamp Unix time in seconds.
+     *
+     * @return int Unix time in whole microseconds.
+     */
+    public static function micros(float $timestamp): int
+    {
+        return (int) \round($timestamp * 1e6);
+    }
+
     public function isUnbounded(): bool
     {
         return $this->from === null && $this->to === null;
@@ -31,7 +41,7 @@ final class TimeRange
      */
     public function contains(float $timestamp): bool
     {
-        $time = Time::micros($timestamp);
+        $time = self::micros($timestamp);
 
         return ($this->from === null || $time >= $this->from) && ($this->to === null || $time <= $this->to);
     }

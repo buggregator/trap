@@ -34,8 +34,11 @@ request or the connection that brought it.
 would let the test pass on the wrong events.
 
 An item changed after the cursor is after it, by place and by time: a Ray event that got more payloads, an event
-replaced by its replace key, a trace that got a span or a transaction. An exception or an error log line of a trace
-changes its error counts, not its place after a cursor.
+replaced by its replace key, a trace that got a span, a transaction, or a change of its errors: an exception or an
+error log line with its trace ID came, was deleted on its own, or a record replaced by its replace key went into or
+out of the error levels. An event is deleted on its own by `DELETE /api/event/{uuid}` or the `uuids` of
+`DELETE /api/events`; that route with filters or without a body is a clear. A clear, or a limit that pushes an error
+out, changes the counts of a trace, not its place.
 
 ## Lists
 
@@ -78,8 +81,8 @@ or `oldest`, or given twice.
 - `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one. See
   [Changing events](#changing-events) for Trap's own filters and answers.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
-  got a span or a transaction after the cursor, while `from` and `to` filter by the start of the
-  root transaction.
+  got a span, a transaction or a change of their errors (see [Cursors](#cursors)) after the cursor, while `from` and
+  `to` filter by the start of the root transaction.
 - `GET /api/logs`: the Monolog records and the Sentry and OpenTelemetry logs in one stream, see
   [Logs and feed filters](web-ui.md#logs-and-feed-filters). Trap's own:
   - each line has `time`: when it was made, Unix seconds as a float, beside Buggregator Server's `timestamp` string;
@@ -206,8 +209,9 @@ curl -sf "localhost:8000/api/logs/wait?level=error&count=2&since=$CURSOR" | jq -
   `level`, `channel`, `service`, `trace_id`, `span_id`, `search` for log lines, and Trap's own `match` and repeated
   `project` of `/api/logs`.
 - `since`, `count` and `timeout` as for events. The answer is a row of the list, or `{"data": [...]}` with `count`.
-- A trace matches when it got a span or a transaction after `since`; `count` takes the newest by that change. Log
-  lines are taken by their time, the newest `count` of them; both answers list the oldest first.
+- A trace matches when it got a span, a transaction or a change of its errors (see [Cursors](#cursors)) after
+  `since`; `count` takes the newest by that change. Log lines are taken by their time, the newest `count` of them;
+  both answers list the oldest first.
 - `GET /api/logs/wait?order=oldest` waits for the first `count` lines added after `since` instead, in the order Trap
   added them, and answers `{"data": [...], "meta": {"cursor": "...", "has_more": false}}` as `order=oldest` of
   `/api/events/wait` does, its `408` with the lines that came.

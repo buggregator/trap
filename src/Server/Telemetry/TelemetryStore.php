@@ -376,7 +376,6 @@ final class TelemetryStore implements Processable
         unset($this->traces[$traceId]);
         $trace->seq = ++$this->seq;
         $spans and $trace->spanSeq = $trace->seq;
-        $spans and $trace->spanUpdatedAt = $now;
         $trace->updatedAt = $now;
 
         return $this->traces[$traceId] = $trace;

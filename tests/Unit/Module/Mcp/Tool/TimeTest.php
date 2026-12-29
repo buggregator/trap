@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Mcp\Tool;
 
 use Buggregator\Trap\Module\Mcp\Tool\Time;
-use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
 use Buggregator\Trap\Server\Event\View\EventText;
+use Buggregator\Trap\Support\TimeRange;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;

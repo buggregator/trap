@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Server\Telemetry\View;
 
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
@@ -16,7 +16,6 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  * as a span too, so that a transaction and the span of its ID count once, as the span.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  */
 final class TraceSummary
 {

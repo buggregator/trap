@@ -91,7 +91,7 @@ final class WaitForTraces implements WaitingTool
                         . 'this call starts. All the traces for a cursor of an earlier run of Trap; a cursor of '
                         . 'another stream, as of `events_list`, fails the call.',
                 ],
-                ...TraceFilter::schema(),
+                ...TraceFilterArguments::schema(),
                 'count' => [
                     'type' => 'integer',
                     'minimum' => 1,
@@ -151,7 +151,7 @@ final class WaitForTraces implements WaitingTool
         $since = ($arguments['since'] ?? '') === ''
             ? $now
             : Cursor::since($arguments, Cursor::TRACES, $this->store->id, $now);
-        $filter = TraceFilter::fromArguments($arguments, \microtime(true));
+        $filter = TraceFilterArguments::fromArguments($arguments, \microtime(true));
         $count = \max(1, Arguments::integer($arguments, 'count', 1, self::MAX_COUNT) ?? self::DEFAULT_COUNT);
         $timeout = Arguments::number($arguments, 'timeout') ?? self::DEFAULT_TIMEOUT;
         $timeout <= self::MAX_TIMEOUT or throw new \InvalidArgumentException(

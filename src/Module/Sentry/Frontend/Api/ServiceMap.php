@@ -67,7 +67,7 @@ final class ServiceMap
     }
 
     /**
-     * Compares in whole microseconds, as {@see \Buggregator\Trap\Module\Mcp\Tool\TimeRange}: a time listed and
+     * Compares in whole microseconds, as {@see \Buggregator\Trap\Support\TimeRange}: a time listed and
      * passed back takes its item in.
      *
      * @param list<string> $projects Any project when empty.

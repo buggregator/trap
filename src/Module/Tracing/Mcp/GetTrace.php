@@ -23,6 +23,10 @@ use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Trace;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\SpanObject;
+use Buggregator\Trap\Server\Telemetry\View\TraceCounts;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
+use Buggregator\Trap\Server\Telemetry\View\TraceSummary;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 
