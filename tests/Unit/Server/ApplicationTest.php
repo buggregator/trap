@@ -182,7 +182,7 @@ final class ApplicationTest
     }
 
     /**
-     * Its middlewares go after those of the other endpoints, and no port is listened on for it.
+     * Its middlewares go first on every port, and no port is listened on for it.
      */
     public function testEndpointWithoutPortServesEveryPort(): void
     {
@@ -198,13 +198,14 @@ final class ApplicationTest
 
         // The core inspector, then those of the TCP port and of the endpoint port
         Assert::count($pipelines, 3);
-        Assert::instanceOf($pipelines[0][1][0], Resources::class);
-        Assert::same(\array_slice($pipelines[0][1], 1), [$every]);
+        Assert::same($pipelines[0][1][0], $every);
+        Assert::instanceOf($pipelines[0][1][1], Resources::class);
+        Assert::count($pipelines[0][1], 2);
         Assert::same($pipelines[1][0], []);
-        Assert::same($pipelines[1][1][0], $shared);
-        Assert::instanceOf($pipelines[1][1][1], Resources::class);
-        Assert::same(\array_slice($pipelines[1][1], 2), [$every]);
-        Assert::same($pipelines[2], [[], [$own, $every]]);
+        Assert::same(\array_slice($pipelines[1][1], 0, 2), [$every, $shared]);
+        Assert::instanceOf($pipelines[1][1][2], Resources::class);
+        Assert::count($pipelines[1][1], 3);
+        Assert::same($pipelines[2], [[], [$every, $own]]);
     }
 
     public function testObservingSenderWithoutPortLearnsEveryHost(): void

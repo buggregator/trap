@@ -102,7 +102,7 @@ $trap->stop();                                  // or drop the object: the destr
 ```
 
 Trap listens on one port, `$trap->port`, and takes every kind of traffic there: dumps, Monolog, mails, Sentry,
-OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but the MCP one, and without the web UI.
+OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but the MCP one and the [HTTP API](http-api.md), and without the web UI.
 
 | Argument          | Default                 | Meaning                                                                                  |
 | ----------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
@@ -130,8 +130,8 @@ OpenTelemetry, HTTP dumps and MCP at `$trap->url`. It runs with no sender but th
   application in a container needs the host as the container sees it, as `host.docker.internal`.
 - Trap inherits the environment of the tests. `serve()` sets the ports, hosts and token from its arguments, and
   refuses them in `$env`: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`, `TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`,
-  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `SHELL_VERBOSITY`, `TRAP_LIFELINE`; inherited ones are dropped, the UI ones too when
-  `$ui` is off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet`,
+  `TRAP_UI_PORT`, `TRAP_UI_HOST`, `TRAP_API_PORT`, `TRAP_API_HOST`, `SHELL_VERBOSITY`, `TRAP_LIFELINE`; inherited ones
+  are dropped, the UI ones too when `$ui` is off. It refuses `-p`, `--port`, `--mcp`, `--ui`, `--api`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet`,
   `--silent` in `$options`, `-p` and `-s` in a group of short options too, as `-vp1025`, and a group that starts with
   `-q`, as `-qv`; and the `ui` and `xdebug` senders in `$senders`: each would listen on a port of its own. It sets
   `XDEBUG_MODE=off` unless `$env` names it, so a debug session or coverage of the suite does not hold Trap up; Trap

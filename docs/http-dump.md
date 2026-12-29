@@ -15,7 +15,7 @@ Trap answers a dumped request with `404`.
 
 To try it in a browser, open `http://127.0.0.1:8000/_debug`: any path ending with `_debug` shows a test form,
 which posts to `/_debug/bar`. That request is dumped and answered with `200`. The form is a sandboxed page without
-an origin: it can't call the UI API.
+an origin: it can't call the HTTP API.
 
 ![http-dump](https://github.com/buggregator/trap/assets/4152481/48201ce6-7756-4402-8954-76a27489b632)
 
@@ -43,7 +43,7 @@ an origin: it can't call the UI API.
   members.
 - A body in a coding Trap can't decode, unknown (as Web Push `aes128gcm`) or without its extension, is dumped as
   sent, raw bytes and headers, under the same cut as any body below. A module that takes such a request (Sentry, Ray,
-  the profilers, OpenTelemetry, the web UI API, MCP and the others) answers `415 Unsupported Media Type` with
+  the profilers, OpenTelemetry, the HTTP API, MCP and the others) answers `415 Unsupported Media Type` with
   `Accept-Encoding` naming the codings this Trap decodes, and the console tells why. A `Content-Encoding` that names
   no coding at all, as `utf-8` some clients send on a plain body, counts as unknown: the dump stores the body as
   sent, and a module answers `415`.

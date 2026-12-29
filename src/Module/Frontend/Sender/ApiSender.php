@@ -20,20 +20,23 @@ use Buggregator\Trap\Server\Sender\ObservesHttpHost;
  */
 final class ApiSender implements Sender, ConsumesEvents, ObservesHttpHost
 {
-    /**
-     * @throws \InvalidArgumentException For a port out of 1-65535.
-     */
     /** @var int<1, 65535>|null */
     private readonly ?int $port;
 
+    /**
+     * @throws \InvalidArgumentException For a port that is no number of 1-65535.
+     */
     public function __construct(
         private readonly Api $api,
         private readonly Config $config,
         private readonly Logger $logger,
     ) {
-        $port = $config->port;
-        if ($port !== null && ($port < 1 || $port > 65535)) {
-            throw new \InvalidArgumentException(\sprintf('Invalid HTTP API port `%d`. It must be in range 1-65535.', $port));
+        $port = $config->port === null ? null : (int) $config->port;
+        if ($port !== null && ($port < 1 || $port > 65535 || (string) $port !== $config->port)) {
+            throw new \InvalidArgumentException(\sprintf(
+                'Invalid HTTP API port `%s`. It must be a number in range 1-65535.',
+                (string) $config->port,
+            ));
         }
 
         $this->port = $port;
@@ -49,9 +52,10 @@ final class ApiSender implements Sender, ConsumesEvents, ObservesHttpHost
     public function listensOn(string $host): void
     {
         HttpEndpoint::isLoopback($host) or $this->logger->warning(
-            'HTTP API: %s listens beyond the loopback: anyone who reaches it can read the caught events. '
-            . 'The API asks for no token; `--api=<port>` keeps it to one port.',
-            $this->port === null ? "every port on $host" : HttpEndpoint::url($host, $this->port),
+            'HTTP API: %s listens beyond the loopback: anyone who reaches it can read and delete the caught events,'
+            . ' and drive the Xdebug debugger when it runs. The API asks for no token.%s',
+            $this->port === null ? "each port of Trap on $host" : HttpEndpoint::url($host, $this->port),
+            $this->port === null ? ' `--api=<port>` keeps it to one port.' : '',
         );
     }
 

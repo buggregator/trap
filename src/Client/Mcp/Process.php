@@ -37,6 +37,8 @@ final class Process
         'TRAP_MCP_TOKEN',
         'TRAP_UI_PORT',
         'TRAP_UI_HOST',
+        'TRAP_API_PORT',
+        'TRAP_API_HOST',
         'SHELL_VERBOSITY',
         'TRAP_LIFELINE',
     ];
@@ -150,7 +152,7 @@ final class Process
         }
         foreach ($options as $option) {
             // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
-            \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
+            \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b|--api\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of trap()::serve(): pass the port or ui there.",
             );
             \preg_match('/^--lifeline\b/', $option) and throw new \InvalidArgumentException(

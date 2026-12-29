@@ -117,7 +117,7 @@ TRAP_TCP_HOST=0.0.0.0 vendor/bin/trap --mcp --api=8001
 - With a token set, every MCP request carries `Authorization: Bearer <token>`; `mcp.php` sends `TRAP_MCP_TOKEN`.
   A token keeps others on the network out of the MCP tools, which read and delete every event.
 - The HTTP API and the web UI ask for no token: on a non-loopback host anyone who reaches their port reads and
-  deletes the events. Keep the API on a loopback port of its own (`--api=8001`, as above), and the UI off or on a
+  deletes the events, and drives the Xdebug debugger when it runs. Keep the API on a loopback port of its own (`--api=8001`, as above), and the UI off or on a
   loopback port of its own (`TRAP_UI_PORT`, `TRAP_UI_HOST`). Trap warns at startup of both.
 
 ## Settings

@@ -86,14 +86,13 @@ final class Application implements Processable, Cancellable, Destroyable
         $everyPort = $this->everyPortMiddlewares();
         $middlewares = [
             $this->container->get(Middleware\Resources::class),
-            ...$everyPort,
             ...$this->httpMiddlewares($modules),
         ];
 
         $inspector = $container->make(Inspector::class, [
             'dispatchers' => $this->dispatchers(
                 $modules,
-                new Traffic\Dispatcher\Http($middlewares, maxBodySize: $maxBodySize, logger: $this->logger),
+                new Traffic\Dispatcher\Http([...$everyPort, ...$middlewares], maxBodySize: $maxBodySize, logger: $this->logger),
             ),
         ]);
         $this->processors[] = $inspector;
@@ -284,7 +283,7 @@ final class Application implements Processable, Cancellable, Destroyable
                     'dispatchers' => $this->dispatchers(
                         $modules,
                         new Traffic\Dispatcher\Http(
-                            [...$endpoint->middlewares, ...$middlewares],
+                            [...$everyPort, ...$endpoint->middlewares, ...$middlewares],
                             $endpoint->handlers,
                             maxBodySize: $maxBodySize,
                             logger: $this->logger,
@@ -297,7 +296,7 @@ final class Application implements Processable, Cancellable, Destroyable
             $inspector = $this->container->make(Inspector::class, [
                 'dispatchers' => [
                     new Traffic\Dispatcher\Http(
-                        [...$endpoint->middlewares, ...$everyPort],
+                        [...$everyPort, ...$endpoint->middlewares],
                         $endpoint->handlers,
                         silentMode: true,
                         maxBodySize: $maxBodySize,

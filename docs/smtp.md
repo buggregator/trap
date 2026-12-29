@@ -57,7 +57,7 @@ a delivery report (`message/delivery-status`, `message/disposition-notification`
   section in place of the calendar text it is read from, with the times in the zone of the event. `event_get` of the
   [MCP server](mcp.md) shows the same text.
 
-In the event of the web UI API the versions are the `parts` of the payload, in the order of the email, and the
+In the event of the HTTP API the versions are the `parts` of the payload, in the order of the email, and the
 invite is `calendar`; an email without them has neither field:
 
 ```json
@@ -108,7 +108,7 @@ The credentials hold for every email of the SMTP session and show with each of t
 
 - in the console and in `event_get` of the [MCP server](mcp.md), as `AUTH` (the mechanism), `USERNAME` and
   `PASSWORD` in the `Protocol` table, plus `AUTHZID` when a `PLAIN` client acts for another user;
-- in the event of the web UI API, as the `auth` field of the payload:
+- in the event of the HTTP API, as the `auth` field of the payload:
   `{"mechanism": "LOGIN", "username": "john", "password": "secret", "authzid": null}`, or `null` for an email sent
   without `AUTH`;
 - in the JSON of the [`file` and `mail-to-file` senders](senders.md), under `protocol`.

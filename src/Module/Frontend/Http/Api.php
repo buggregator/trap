@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Frontend\Http;
 
-use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Pipeline as MiddlewaresPipeline;
 use Buggregator\Trap\Server\Info;
-use Buggregator\Trap\Support\Json;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -61,25 +59,8 @@ final class Api implements Middleware
         /** @var ResponseInterface $response */
         $response = ($this->pipeline)($request);
 
-        if ($response->hasHeader(self::UNHANDLED_HEADER)) {
-            if (!self::isUiApiCall($request)) {
-                return $next($request->withAttribute(self::PASSED, true));
-            }
-
-            // An endpoint the Buggregator server has and Trap has not
-            $response = new Response(404, ['Content-Type' => 'application/json'], Json::encode(Error::notFound()));
-        }
-
-        return $response->withHeader(self::FRONTEND_HEADER, Info::version());
-    }
-
-    /**
-     * A call of the API from a page of this origin: only the UI has pages here.
-     * Not an HTTP dump, even when no route takes it.
-     */
-    private static function isUiApiCall(ServerRequestInterface $request): bool
-    {
-        return \str_starts_with($request->getUri()->getPath(), '/api/')
-            && $request->getHeaderLine('Sec-Fetch-Site') === 'same-origin';
+        return $response->hasHeader(self::UNHANDLED_HEADER)
+            ? $next($request->withAttribute(self::PASSED, true))
+            : $response->withHeader(self::FRONTEND_HEADER, Info::version());
     }
 }

@@ -135,13 +135,21 @@ final class ProcessTest
      */
     public function dropsTheInheritedVariablesOfItsOwnArguments(): void
     {
-        $inherited = ['TRAP_TCP_PORTS' => '9912', 'TRAP_UI_PORT' => '8000', 'TRAP_UI_HOST' => '0.0.0.0'];
+        $inherited = [
+            'TRAP_TCP_PORTS' => '9912',
+            'TRAP_UI_PORT' => '8000',
+            'TRAP_UI_HOST' => '0.0.0.0',
+            'TRAP_API_PORT' => '8001',
+            'TRAP_API_HOST' => '0.0.0.0',
+        ];
         self::withVariables($inherited, static function (): void {
             $env = self::environment(['TRAP_TCP_PORTS' => '1025'], []);
 
             Assert::same($env['TRAP_TCP_PORTS'], '1025');
             Assert::false(\array_key_exists('TRAP_UI_PORT', $env));
             Assert::false(\array_key_exists('TRAP_UI_HOST', $env));
+            Assert::false(\array_key_exists('TRAP_API_PORT', $env));
+            Assert::false(\array_key_exists('TRAP_API_HOST', $env));
         });
     }
 
@@ -311,6 +319,8 @@ final class ProcessTest
     #[DataSet([['options' => ['-p1025']], '`-p1025` is set from the arguments'], 'short port option')]
     #[DataSet([['options' => ['--mcp']], '`--mcp` is set from the arguments'], 'mcp option')]
     #[DataSet([['options' => ['--ui=8080']], '`--ui=8080` is set from the arguments'], 'ui option')]
+    #[DataSet([['options' => ['--api=8001']], '`--api=8001` is set from the arguments'], 'api option')]
+    #[DataSet([['env' => ['TRAP_API_PORT' => '8001']], '`TRAP_API_PORT` is set by trap()::serve()'], 'api variable')]
     #[DataSet([['timeout' => -1.0], 'The timeout must be a number of seconds above 0, got -1.'], 'negative client timeout')]
     #[DataSet([['outputFile' => ''], 'The output file must not be empty'], 'empty output file')]
     public function refusesAnArgument(array $arguments, string $message): never

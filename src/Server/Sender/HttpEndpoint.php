@@ -17,7 +17,7 @@ final class HttpEndpoint
 
     /**
      * @param int<1, 65535>|null $port Null for every port Trap takes HTTP on, those of the other endpoints
-     *        included: the middlewares go after theirs there, and the endpoint takes no host nor handlers.
+     *        included: the middlewares go first there, and the endpoint takes no host nor handlers.
      * @param non-empty-string|null $host Null when not set: the endpoint takes the host of the other
      *        endpoints on the port, or {@see DEFAULT_HOST}.
      * @param list<Middleware> $middlewares

@@ -124,7 +124,7 @@ wider bars over a long period. An unfolded line shows the context and extra of a
 a Sentry or OpenTelemetry log, and a line with a trace ID lists the other lines of its request. New lines come in
 live.
 
-The page reads `GET /api/logs` of the UI port: the lines of all three sources, the newest first, as Buggregator
+The page reads `GET /api/logs` of the [HTTP API](http-api.md): the lines of all three sources, the newest first, as Buggregator
 Server 2.21 lists them. Each line has its `source`
 (`monolog`, `sentry`, `otel`) and a `level` of one vocabulary: `trace`, `debug`, `info`, `warn`, `error`, `fatal`.
 Monolog's `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`.

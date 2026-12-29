@@ -65,25 +65,32 @@ final class ApiSenderTest
     #[DataSet(['0'])]
     #[DataSet(['65536'])]
     #[DataSet(['-1'])]
-    public function testRefusesPortOutOfRange(string $port): never
+    #[DataSet(['abc'])]
+    #[DataSet(['8001x'])]
+    #[DataSet(['1e3'])]
+    #[DataSet(['08001'])]
+    public function testRefusesWhatIsNoPort(string $port): never
     {
         Expect::exception(\InvalidArgumentException::class)
-            ->withMessage(\sprintf('Invalid HTTP API port `%d`. It must be in range 1-65535.', (int) $port));
+            ->withMessage("Invalid HTTP API port `$port`. It must be a number in range 1-65535.");
 
         $container = self::container(options: ['api' => $port]);
 
         new ApiSender($container->get(Api::class), $container->get(Config::class), $container->get(Logger::class));
     }
 
-    #[DataSet([[], '0.0.0.0', 'HTTP API: every port on 0.0.0.0 listens beyond the loopback'], 'every port')]
-    #[DataSet([['api' => '9000'], '::', 'HTTP API: http://[::]:9000 listens beyond the loopback'], 'one port')]
-    public function testWarnsOfHostBeyondLoopback(array $options, string $host, string $warning): void
+    #[DataSet([[], '0.0.0.0', 'HTTP API: each port of Trap on 0.0.0.0 listens beyond the loopback', true], 'every port')]
+    #[DataSet([['api' => '9000'], '::', 'HTTP API: http://[::]:9000 listens beyond the loopback', false], 'one port')]
+    public function testWarnsOfHostBeyondLoopback(array $options, string $host, string $warning, bool $advice): void
     {
         $output = new BufferedOutput();
 
         self::container(options: $options, output: $output)->get(ApiSender::class)->listensOn($host);
 
-        Assert::string($output->fetch())->contains($warning)->contains('`--api=<port>`');
+        $text = $output->fetch();
+
+        Assert::string($text)->contains($warning)->contains('drive the Xdebug debugger');
+        Assert::same(\str_contains($text, '`--api=<port>` keeps it to one port'), $advice);
     }
 
     #[DataSet(['127.0.0.1'], 'IPv4 loopback')]

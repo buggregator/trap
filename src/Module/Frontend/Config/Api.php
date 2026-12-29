@@ -18,12 +18,12 @@ final class Api
 {
     /**
      * The one port the HTTP API answers on, listened on if Trap does not already; null for every port Trap takes
-     * HTTP on. The port of the web UI has it either way.
+     * HTTP on. The port of the web UI has it either way. A number, checked by its sender.
      */
     #[Env('TRAP_API_PORT')]
     #[InputOption('api')]
     #[XPath('/trap/api/@port')]
-    public ?int $port = null;
+    public ?string $port = null;
 
     /**
      * @var non-empty-string|null The host of {@see self::$port} when it is no TCP port; null when not set, see

@@ -136,8 +136,9 @@ open in your browser instead:
 - the WebSocket RPC of the UI can't reach it (`403 http_only`);
 - `source` reads only the files a session ran (its entry file, pauses, stacks) or a breakpoint names.
 
-Anyone who reaches the port itself, such as from another machine, isn't stopped by these: keep the UI on a
-loopback host. Browsers send no `Sec-Fetch-Site` to an origin that is neither secure nor loopback, as plain HTTP
+Anyone who reaches the port itself, such as from another machine, isn't stopped by these. The debugger's routes are
+part of the [HTTP API](http-api.md#port), which answers on every port unless kept to one: when Trap listens beyond the
+loopback, keep the API on a loopback port of its own, as `--api=8001`. Browsers send no `Sec-Fetch-Site` to an origin that is neither secure nor loopback, as plain HTTP
 on a LAN or Docker IP, and old Safari never sends it: there only the `Origin` check applies.
 
 Known limits: Trap checks no `Host` header against DNS rebinding. Caught emails can't reach the debugger: the UI

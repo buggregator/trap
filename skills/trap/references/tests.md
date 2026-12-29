@@ -194,8 +194,9 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
   (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments:
-  `env` refuses their `TRAP_*` variables, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and inherited ones are dropped;
-  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
+  `env` refuses their `TRAP_*` variables, `TRAP_API_PORT`, `TRAP_API_HOST`, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and
+  inherited ones are dropped;
+  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--api`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
   and `-p`, `-s` grouped (`-vp1025`) and a group starting with `-q` (`-qv`) too: Trap's start line tells it took the
   port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a

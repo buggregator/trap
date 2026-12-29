@@ -174,7 +174,7 @@ to 1 KiB, with `request.files_truncated` when any of it is cut. A cut doesn't sp
 ## Web UI: logs, filters, the request of a trace
 
 With `--ui` the user reads Monolog records, Sentry logs and OTel logs on one Logs page (`/logs`), and traces of
-both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs` of the UI port: one stream, newest first, with one level vocabulary (`trace` … `fatal`;
+both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs` of the HTTP API: one stream, newest first, with one level vocabulary (`trace` … `fatal`;
 Monolog's `WARNING` is `warn`, `CRITICAL` and above `fatal`) and the filters `source`, `level` (comma lists; an
 unknown value is `400`), `channel`, `service`, `trace_id`, `span_id`, `search` (all words in the message or a string
 or number value of context, extra or attributes, not keys; `"quoted phrase"`), `project`, `window`, and Trap's own

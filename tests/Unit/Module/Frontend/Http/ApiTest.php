@@ -54,6 +54,18 @@ final class ApiTest
         Assert::false($response->hasHeader(Api::FRONTEND_HEADER));
     }
 
+    /**
+     * The `404` of an unknown call of a page of the UI is the UI's: without it, the call is an HTTP dump.
+     */
+    public function testUnknownCallOfSameOriginGoesFurther(): void
+    {
+        $request = new ServerRequest('GET', '/api/update', ['Sec-Fetch-Site' => 'same-origin']);
+
+        $response = self::api()->handle($request, self::teapot(...));
+
+        Assert::same($response->getStatusCode(), 418);
+    }
+
     private static function api(): Api
     {
         return (new ObjectContainer())->get(Api::class);
