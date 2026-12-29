@@ -12,8 +12,8 @@ parameters. Trap adds what this page marks as its own; Buggregator Server ignore
 The API answers on every port Trap takes HTTP on: the TCP ports (`1025`, `4318`, `8000`, `9912` and `9913` by
 default), the port of the [web UI](web-ui.md) and that of the [MCP server](mcp.md), with the UI or without it.
 `--api=<port>` of [`run`](cli.md#run), `TRAP_API_PORT` or `/trap/api/@port` of [`trap.xml`](configuration.md#trapxml)
-keeps it to that one port; the UI port has it either way. An empty `TRAP_API_PORT` is every port, whatever `--api`
-says. A port that is none of the TCP ports serves only the API
+keeps it to that one port; the UI port has it either way. An empty `TRAP_API_PORT` is every port, whatever
+`--api` says, and so is an empty `--api=`, whatever `trap.xml` says. A port that is none of the TCP ports serves only the API
 then and listens on `TRAP_API_HOST`, `127.0.0.1` by default.
 
 - A request to a route of the API is no [HTTP dump](http-dump.md): the API answers it. Any other request stays a

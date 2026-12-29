@@ -152,8 +152,11 @@ final class Process
         }
         foreach ($options as $option) {
             // In a group of short options, as `-vq`, the rest after `-p` or `-s` is the value of that one
-            \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b|--api\b)/', $option) and throw new \InvalidArgumentException(
+            \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of trap()::serve(): pass the port or ui there.",
+            );
+            \preg_match('/^--api\b/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` would move the HTTP API off the port of trap()::serve().",
             );
             \preg_match('/^--lifeline\b/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of trap()::serve(): pass stopWithParent there.",
@@ -168,6 +171,8 @@ final class Process
             );
         }
         foreach (\array_keys($env) as $name) {
+            \str_starts_with(\strtoupper($name), 'TRAP_API_') && \in_array(\strtoupper($name), self::OWN_ENV, true)
+                and throw new \InvalidArgumentException("`{$name}` would move the HTTP API off the port of trap()::serve().");
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
                 "`{$name}` is set by trap()::serve(): the port, host, token, ui and stopWithParent go as its arguments.",
             );
@@ -237,7 +242,7 @@ final class Process
 
         // Only the parent can wait for the process: the status would say it ended. A Trap that ended stays a zombie
         // until the parent waits for it, and a signal to it still passes, so its server has to answer as well
-        if (\function_exists('posix_kill') && !\posix_kill($this->pid, 0)) {
+        if (\function_exists('posix_kill') && !posix_kill($this->pid, 0)) {
             return false;
         }
         try {

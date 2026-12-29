@@ -319,8 +319,9 @@ final class ProcessTest
     #[DataSet([['options' => ['-p1025']], '`-p1025` is set from the arguments'], 'short port option')]
     #[DataSet([['options' => ['--mcp']], '`--mcp` is set from the arguments'], 'mcp option')]
     #[DataSet([['options' => ['--ui=8080']], '`--ui=8080` is set from the arguments'], 'ui option')]
-    #[DataSet([['options' => ['--api=8001']], '`--api=8001` is set from the arguments'], 'api option')]
-    #[DataSet([['env' => ['TRAP_API_PORT' => '8001']], '`TRAP_API_PORT` is set by trap()::serve()'], 'api variable')]
+    #[DataSet([['options' => ['--api=8001']], '`--api=8001` would move the HTTP API off the port of trap()::serve().'], 'api option')]
+    #[DataSet([['env' => ['TRAP_API_PORT' => '8001']], '`TRAP_API_PORT` would move the HTTP API off the port of trap()::serve().'], 'api variable')]
+    #[DataSet([['env' => ['trap_api_host' => '0.0.0.0']], '`trap_api_host` would move the HTTP API'], 'api host variable in lower case')]
     #[DataSet([['timeout' => -1.0], 'The timeout must be a number of seconds above 0, got -1.'], 'negative client timeout')]
     #[DataSet([['outputFile' => ''], 'The output file must not be empty'], 'empty output file')]
     public function refusesAnArgument(array $arguments, string $message): never
