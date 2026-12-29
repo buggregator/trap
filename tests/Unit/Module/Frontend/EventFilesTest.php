@@ -94,7 +94,7 @@ final class EventFilesTest
         $response = $this->files->text('mail', $maxLength);
 
         Assert::same($response->getStatusCode(), 400);
-        Assert::same(self::json($response), ['message' => 'max_length: a whole number from 100', 'code' => 400]);
+        Assert::same(self::json($response), ['message' => 'max_length: a whole number from 100', 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testPayloadIsTheAnswerOfEventGetWithThePathsOfTheAssets(): void

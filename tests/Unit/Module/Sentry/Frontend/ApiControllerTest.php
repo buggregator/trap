@@ -698,7 +698,7 @@ final class ApiControllerTest
 
         Assert::instanceOf($result, Error::class);
         Assert::same($result->httpCode(), 404);
-        Assert::same($result->jsonSerialize(), ['message' => 'trace not found', 'code' => 404]);
+        Assert::same($result->jsonSerialize(), ['message' => 'trace not found', 'code' => 404, 'kind' => 'not_found']);
     }
 
     public function testFiltersLogs(): void

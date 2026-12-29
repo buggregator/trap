@@ -11,6 +11,11 @@ use Buggregator\Trap\Server\Info;
  */
 final class Settings implements \JsonSerializable
 {
+    /**
+     * Trap's own version of the contract of its HTTP API, `api.version`: a client checks it before it reads Trap.
+     */
+    public const API_VERSION = '1';
+
     public readonly string $number;
 
     /**
@@ -41,6 +46,7 @@ final class Settings implements \JsonSerializable
                 'events' => $this->events,
             ],
             'ports' => (object) $this->ports,
+            'api' => ['version' => self::API_VERSION],
         ];
     }
 }

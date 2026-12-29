@@ -69,7 +69,7 @@ final class TraceListApi
             [$from, $takes] = self::after($since, null);
             $page = $this->list->collect($from, $filter, $limit, $newest, takes: $takes);
         } catch (\InvalidArgumentException|PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         // Of the walk: after the last listed trace, else at its start; a trace that changed during the walk comes next
@@ -99,7 +99,7 @@ final class TraceListApi
             $timeout = LongPoll::timeout($one('timeout'));
             $filter = $this->filter($params);
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         // Without `since` only the traces that change from now on, as `traces_wait` takes them
@@ -116,7 +116,7 @@ final class TraceListApi
                 $takes,
             );
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         // Of the pass, not of now: a trace that changed during the walk comes with the next `since`

@@ -596,6 +596,7 @@ final class LogsControllerTest
             Assert::instanceOf($answer, Error::class);
             Assert::same($answer->code, 400);
             Assert::string($answer->message)->contains('Backtrack limit exhausted');
+            Assert::same($answer->jsonSerialize()['kind'], 'limit_exceeded');
         }
     }
 
@@ -664,6 +665,7 @@ final class LogsControllerTest
         Assert::same($body, [
             'message' => 'timeout: 1 of 3 matching log lines after 0.01s',
             'code' => 408,
+            'kind' => 'timeout',
             'meta' => ['has_more' => false],
         ]);
     }
