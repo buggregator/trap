@@ -44,6 +44,22 @@ final class EventFiles
     }
 
     /**
+     * The `max_length` of a text route.
+     *
+     * @return int<100, max>|null Null for a value that is no whole number, or below the least length.
+     */
+    public static function maxLength(string $value): ?int
+    {
+        $length = (int) $value;
+        if (!\ctype_digit($value) || \strlen($value) >= 19 || $length < EventText::MIN_LENGTH) {
+            return null;
+        }
+
+        /** @var int<100, max> Checked above */
+        return $length;
+    }
+
+    /**
      * The event as text: a header line, its summary, then its text, as `event_get` gives it.
      *
      * @param string|null $max_length The most characters, the header included, from 100; a longer text is cut with a
@@ -129,20 +145,6 @@ final class EventFiles
             ],
             $stream,
         );
-    }
-
-    /**
-     * @return int<100, max>|null Null for a value that is no whole number, or below the least length.
-     */
-    private static function maxLength(string $value): ?int
-    {
-        $length = (int) $value;
-        if (!\ctype_digit($value) || \strlen($value) >= 19 || $length < EventText::MIN_LENGTH) {
-            return null;
-        }
-
-        /** @var int<100, max> Checked above */
-        return $length;
     }
 
     /**

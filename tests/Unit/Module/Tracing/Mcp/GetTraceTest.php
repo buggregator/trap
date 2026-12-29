@@ -14,13 +14,19 @@ use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Http\OtlpTrap\JsonTracesDecoder;
 use Buggregator\Trap\Module\Tracing\Mcp\GetTrace;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSpans;
+use Buggregator\Trap\Module\Tracing\TraceRead;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Server\Telemetry\Batch;
+use Buggregator\Trap\Server\Telemetry\Insight\Finding;
+use Buggregator\Trap\Server\Telemetry\Insight\RepeatedQuery;
+use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
+use Buggregator\Trap\Server\Telemetry\Insight\TraceRule;
 use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Server\Telemetry\Trace;
 use Buggregator\Trap\Server\Telemetry\Transaction;
 use Buggregator\Trap\Server\Telemetry\View\SpanObject;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
@@ -32,6 +38,7 @@ use Testo\Test;
 
 #[Test]
 #[Covers(GetTrace::class)]
+#[Covers(TraceRead::class)]
 #[Covers(TraceSpans::class)]
 #[Covers(SpanObject::class)]
 final class GetTraceTest
@@ -66,6 +73,24 @@ final class GetTraceTest
             ->contains("      http.response.status_code: 502\n");
     }
 
+    public function testHeaderNamesSeveralServicesAndProjectsAndLeavesOutWhatTheTraceHasNot(): void
+    {
+        $trap = new Trap();
+        $shop = new Batch('shop');
+        $shop->transactions[] = new Transaction('t1', 'shop', self::TRACE, 'a0', null, 'GET /', 'http.server', 'ok', 1.0, 2.0, Source::Sentry, 'web');
+        $billing = new Batch('billing');
+        $billing->transactions[] = new Transaction('t2', 'billing', self::TRACE, 'b0', 'a1', 'POST /pay', 'http.server', 'ok', 1.2, 1.5, Source::Sentry, 'pay');
+        $billing->spans[] = new Span('billing', self::SENTRY_TRACE, 's1', null, null, 'db', 'SELECT 1', 'ok', 1.0, 1.1, Source::Sentry, '');
+        $trap->get(TelemetryStore::class)->add($shop);
+        $trap->get(TelemetryStore::class)->add($billing);
+        $tool = $trap->get(GetTrace::class);
+
+        Assert::string($tool->call(['trace_id' => self::TRACE]))
+            ->matchesRegex('/^trace ' . self::TRACE . ', 2 spans, services (web\/pay|pay\/web), source sentry, projects (shop\/billing|billing\/shop), status ok, updated at /');
+        Assert::string($tool->call(['trace_id' => self::SENTRY_TRACE]))
+            ->startsWith('trace ' . self::SENTRY_TRACE . ', 1 span, source sentry, project billing, status ok, updated at ');
+    }
+
     public function testListsFindingsAboveTheTree(): void
     {
         $trap = new Trap();
@@ -98,7 +123,7 @@ final class GetTraceTest
     public function testSpansFormatGivesTheTracePageAsAnObject(): void
     {
         $trap = self::sentryTrap();
-        $trap->add(Trap::sentry([
+        $error = $trap->add(Trap::sentry([
             'contexts' => ['trace' => ['trace_id' => \strtoupper(self::SENTRY_TRACE), 'span_id' => 'bbbbbbbbbbbbbbbb']],
             'exception' => ['values' => [[
                 'type' => 'RuntimeException',
@@ -112,6 +137,8 @@ final class GetTraceTest
         ]));
         $trap->add(Trap::log('declined', 'INFO', ['trace_id' => self::SENTRY_TRACE]));
         $profile = $trap->store->add(new Event('profile-1', 'profiler', [], 1_700_000_001.0, facets: ['tag:sentry.transaction_id' => ['e1']]));
+        // Newer, of another transaction
+        $trap->store->add(new Event('profile-2', 'profiler', [], 1_700_000_002.0, facets: ['tag:sentry.transaction_id' => ['e2']]));
 
         $result = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans']);
 
@@ -167,6 +194,7 @@ final class GetTraceTest
             'exception_value' => 'Payment declined',
             'frame' => ['file' => 'src/Pay.php', 'line' => 57, 'function' => 'App\Pay::charge'],
         ]);
+        Assert::same($result['related_errors'][0]['uuid'], $error->event->uuid);
         Assert::same($result['related_log_count'], 1);
     }
 
@@ -185,6 +213,23 @@ final class GetTraceTest
             'origin' => 'app/Cart.php:31',
             'span_ids' => ['1111111111111111', '2222222222222222', '3333333333333333', '4444444444444444', '5555555555555555', '6666666666666666'],
         ]]);
+    }
+
+    public function testSpansFormatListsOnlyTheRepeatedQueriesOfTheFindings(): void
+    {
+        $trap = new Trap();
+        $trap->container->set(new TraceInsights([new RepeatedQuery(), new class implements TraceRule {
+            public function check(Trace $trace): array
+            {
+                return [new Finding('slow_span', 'e1', ['aaaaaaaaaaaaaaaa'], 'GET /cart', 1, 1_000.0)];
+            }
+        }]));
+        $trap->get(EnvelopeMapper::class)->map(self::envelope(self::repeatedQueries(6)));
+
+        $result = $trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE, 'format' => 'spans']);
+
+        Assert::same(\array_column($result['n_plus_one'], 'count'), [6]);
+        Assert::string($trap->get(GetTrace::class)->call(['trace_id' => self::SENTRY_TRACE]))->contains('- slow_span: 1 spans');
     }
 
     public function testMaxSpansKeepsTheEarliest(): void
@@ -423,6 +468,7 @@ final class GetTraceTest
     }
 
     #[DataSet([['trace_id' => 'ffff'], 'No trace with ID `ffff`: it may have been dropped. Call `traces_list` for the current IDs.'], 'unknown trace')]
+    #[DataSet([['trace_id' => 'ffff', 'project' => 'shop'], 'No trace with ID `ffff`: it may have been dropped. Call `traces_list` for the current IDs.'], 'unknown trace of a project')]
     #[DataSet([['trace_id' => self::TRACE, 'project' => 'none'], 'No trace with ID `' . self::TRACE . '` in project `none`: it may have been dropped. Call `traces_list` for the current IDs.'], 'none of the project')]
     public function testUnknownTraceIsNotFound(array $arguments, string $message): void
     {

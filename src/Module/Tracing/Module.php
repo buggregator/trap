@@ -13,6 +13,7 @@ use Buggregator\Trap\Module\Tracing\Frame\OtlpLogs;
 use Buggregator\Trap\Module\Tracing\Frame\OtlpMetrics;
 use Buggregator\Trap\Module\Tracing\Frame\OtlpTraces;
 use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
+use Buggregator\Trap\Module\Tracing\Frontend\TraceApi;
 use Buggregator\Trap\Module\Tracing\Frontend\TraceListApi;
 use Buggregator\Trap\Module\Tracing\Http\OtlpTrap;
 use Buggregator\Trap\Module\Tracing\Mcp\GetTrace;
@@ -45,7 +46,7 @@ final class Module implements
     #[\Override]
     public function uiAssetsControllers(): array
     {
-        return [];
+        return [TraceApi::class];
     }
 
     #[\Override]
