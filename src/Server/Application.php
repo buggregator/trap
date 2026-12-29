@@ -323,7 +323,7 @@ final class Application implements Processable, Cancellable, Destroyable
 
             $port = $sender->httpEndpoint()->port;
             $listened = $port === null
-                ? \array_unique([...\array_values($tcpHosts), ...\array_values($hosts)])
+                ? \array_unique([...$tcpHosts, ...$hosts])
                 : [$hosts[$port] ?? Sender\HttpEndpoint::DEFAULT_HOST];
             foreach ($listened as $host) {
                 $sender->listensOn($host);

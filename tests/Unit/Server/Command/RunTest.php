@@ -86,6 +86,13 @@ final class RunTest
         Assert::same(Run::senders($input, $xdebug), $senders);
     }
 
+    public function testApiOptionTakesThePort(): void
+    {
+        $input = new ArrayInput(['--api' => '8001'], (new Run())->getDefinition());
+
+        Assert::same($input->getOption('api'), '8001');
+    }
+
     public function testRejectsUnknownSender(): void
     {
         Expect::exception(\InvalidArgumentException::class)->withMessage('Unknown sender type `nosuch`.');

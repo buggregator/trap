@@ -44,7 +44,7 @@ final class Api implements Middleware
             [$assets, $router],
             /** @see Middleware::handle() */
             'handle',
-            static fn(): ResponseInterface => new Response(404, [self::UNHANDLED_HEADER => '1']),
+            static fn(): ResponseInterface => new Response(headers: [self::UNHANDLED_HEADER => '1']),
             ResponseInterface::class,
         );
     }

@@ -26,6 +26,19 @@ final class ApiTest
     }
 
     /**
+     * The routes answered with a ready response, as the text of an event: one Trap has not is a `404` of its own.
+     */
+    public function testAnswersItsAssetRoute(): void
+    {
+        $request = new ServerRequest('GET', '/api/event/0198c2d4-7a54-7b81-9b8e-3cf7c6c3a6b1/text');
+
+        $response = self::api()->handle($request, self::teapot(...));
+
+        Assert::same($response->getStatusCode(), 404);
+        Assert::true($response->hasHeader(Api::FRONTEND_HEADER));
+    }
+
+    /**
      * The UI chains it, and so does every port: the second one lets through what the first did.
      */
     public function testRequestItLetThroughGoesThroughTheNextOneUntouched(): void
