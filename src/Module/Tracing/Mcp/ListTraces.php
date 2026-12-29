@@ -135,6 +135,17 @@ final class ListTraces implements RenamedTool
         ];
     }
 
+    /**
+     * @param int $deadline Nanoseconds of a monotonic clock.
+     * @param int $now Nanoseconds of the same clock.
+     *
+     * @return float Seconds till the deadline; 0 past it.
+     */
+    public static function timeLeft(int $deadline, int $now): float
+    {
+        return \floatval(\max(0, $deadline - $now)) / 1e9;
+    }
+
     #[\Override]
     public function name(): string
     {
@@ -283,20 +294,22 @@ final class ListTraces implements RenamedTool
     /**
      * The matching traces changed after a cursor, as {@see self::call()} lists them.
      *
-     * @param int<0, max> $since
+     * @param int<0, max>|null $since The cursor to read after; null from the first trace.
      * @param int<1, max> $limit
      * @param float|null $budget Seconds to check traces for, when fewer than the {@see Scan} budget.
      * @param (\Closure(): bool)|null $stop Whether to stop checking traces before the time runs out.
+     * @param (\Closure(Trace): bool)|null $takes Which traces after `$since` are read, as `since` of the HTTP API.
      *
      * @return TracePage `unchecked`: the time ran out, or `$stop` said so, before all the traces were checked.
      */
     public function collect(
-        int $since,
+        ?int $since,
         TraceFilter $filter,
         int $limit,
         bool $newest = false,
         ?float $budget = null,
         ?\Closure $stop = null,
+        ?\Closure $takes = null,
     ): array {
         $cursor = $start = $this->store->cursor();
         $traces = $this->store->traces();
@@ -310,7 +323,7 @@ final class ListTraces implements RenamedTool
         $unchecked = null;
         $first = true;
         foreach ($traces as $trace) {
-            if ($trace->seq <= $since) {
+            if ($since !== null && $trace->seq <= $since) {
                 if ($newest) {
                     break;
                 }
@@ -318,7 +331,7 @@ final class ListTraces implements RenamedTool
             }
 
             // Changed while the walk was suspended: the trace comes with the next cursor
-            if ($trace->seq > $start) {
+            if ($trace->seq > $start || $takes !== null && !$takes($trace)) {
                 continue;
             }
 
@@ -353,6 +366,65 @@ final class ListTraces implements RenamedTool
         }
 
         return ['traces' => $rows, 'cursor' => $cursor, 'has_more' => $hasMore, 'unchecked' => $unchecked !== null];
+    }
+
+    /**
+     * Waits for `$count` matching traces changed after `$since`, checking again each time the store changes; outside
+     * a fiber it checks them once. The first check gets the whole scan budget, so that a short timeout still gets
+     * the backlog of an older cursor checked; a later one gets the time left. A check that ran out of time is followed
+     * by another one at once.
+     *
+     * @param int<0, max>|null $since See {@see self::collect()}.
+     * @param int<1, max> $count
+     * @param float $timeout Seconds.
+     * @param \Closure(): bool $gone Whether the client is gone: the wait ends.
+     * @param (\Closure(Trace): bool)|null $takes See {@see self::collect()}.
+     * @param (\Closure(): int)|null $clock Nanoseconds of a monotonic clock; `hrtime()` by default.
+     *
+     * @return TracePage The page of the last check; on the timeout less the traces gone from the store since then, as
+     *         a clear of the web UI, which moves no cursor and so wakes no wait.
+     */
+    public function wait(
+        ?int $since,
+        TraceFilter $filter,
+        int $count,
+        float $timeout,
+        \Closure $gone,
+        ?\Closure $takes = null,
+        ?\Closure $clock = null,
+    ): array {
+        $clock ??= static fn(): int => \hrtime(true);
+        $deadline = $clock() + \intval($timeout * 1e9);
+        $over = static fn(): bool => $clock() >= $deadline || $gone();
+        $page = null;
+        while (true) {
+            $seen = $this->store->cursor();
+            $page = $this->collect(
+                $since,
+                $filter,
+                $count,
+                budget: $page === null ? null : self::timeLeft($deadline, $clock()),
+                stop: $gone,
+                takes: $takes,
+            );
+            if (\count($page['traces']) >= $count || \Fiber::getCurrent() === null || $over()) {
+                return $page;
+            }
+
+            // A change during a check moves the cursor past `$seen` and gets a check too
+            do {
+                \Fiber::suspend();
+            } while (!$page['unchecked'] && $this->store->cursor() === $seen && !$over());
+
+            if ($over()) {
+                $page['traces'] = \array_values(\array_filter(
+                    $page['traces'],
+                    fn(array $trace): bool => $this->store->trace($trace['trace_id']) !== null,
+                ));
+
+                return $page;
+            }
+        }
     }
 
     /**

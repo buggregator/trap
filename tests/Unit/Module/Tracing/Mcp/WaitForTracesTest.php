@@ -26,6 +26,7 @@ use Testo\Test;
 
 #[Test]
 #[Covers(WaitForTraces::class)]
+#[Covers(ListTraces::class)]
 final class WaitForTracesTest
 {
     public function testReturnsTheTraceArrivingWhileItWaits(): void

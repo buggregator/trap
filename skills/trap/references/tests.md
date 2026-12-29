@@ -61,8 +61,13 @@ answers `{ok, error_count, violations}` for `include=sentry` (the default) and `
 `400`, Trap has no proxy; `fail_status` sets the status of an answer with failures. Failures of events the
 `maxEvents` limit pushed out still count, the last 1000, until a clear of all the events or of all those not pinned;
 past that, `409` when dropped ones may be in the period: raise `maxEvents` or check a shorter period. The waits and
-the assert refuse an unknown or empty parameter with `400`. Full docs:
-<https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
+the assert refuse an unknown or empty parameter with `400`.
+
+Trap's own `GET /api/traces/find` and `GET /api/traces/find/wait` take the arguments of `traces_list` and
+`traces_wait` by their names and meaning, unlike `/api/traces` (`name=GET%20/orders*`, `has_errors=true`,
+`project=a&project=b`, `spans` as JSON), and answer their rows, traces without a root too, as
+`{data, meta: {cursor, has_more}}`; `limit` 1–100, 20 by default, `order=newest`; the wait without `since` takes
+only the traces that change from now on. Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 
 ## The pattern
 

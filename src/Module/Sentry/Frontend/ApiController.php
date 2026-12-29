@@ -430,7 +430,7 @@ final class ApiController
     /**
      * Answers 404 for a trace without a transaction: the UI probes traces of error events by ID.
      */
-    #[RegexpRoute(Method::Get, '#^api/(?:sentry/)?traces/(?!(?:known|wait)$)(?<traceId>[\w-]++)$#')]
+    #[RegexpRoute(Method::Get, '#^api/(?:sentry/)?traces/(?!(?:known|wait|find)$)(?<traceId>[\w-]++)$#')]
     #[AssertSuccess(Method::Get, 'api/sentry/traces/5b8efff798038103d269b633813fc60c', [
         'traceId' => '5b8efff798038103d269b633813fc60c',
         'project' => null,
@@ -440,7 +440,8 @@ final class ApiController
             'project' => null,
         ]),
         AssertFail(Method::Get, 'api/sentry/traces/'),
-        AssertFail(Method::Get, 'api/traces/wait'),]
+        AssertFail(Method::Get, 'api/traces/wait'),
+        AssertFail(Method::Get, 'api/traces/find'),]
     public function trace(string $traceId, #[QueryParam] ?string $project = null): array|Error
     {
         $project = self::project($project);

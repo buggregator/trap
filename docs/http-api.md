@@ -220,6 +220,38 @@ curl -sf "localhost:8000/api/logs/wait?level=error&count=2&since=$CURSOR" | jq -
   reads (`window=24hours`, `to=soon`), `window` with `from` or `to`, or a `source`, `level` or `search` of no value
   (`level=,`) is `400`: the lists read such a parameter as absent, a wait would widen.
 
+## Trace lists of the MCP tools
+
+`GET /api/traces` keeps the parameters of Buggregator Server, and some of them mean other things than the arguments of
+the MCP tool [`traces_list`](mcp.md#traces): its `name` is a part of the root's name, `from` and `to` bound the
+root's start, `service` is a whole name, `min_duration` the root's duration, and it lists only traces with a root
+transaction. Trap's own `GET /api/traces/find` and `GET /api/traces/find/wait` take the arguments of `traces_list`
+and `traces_wait` instead, by the same names and meaning, and answer their rows, traces without a root included.
+
+```bash
+curl -sf "localhost:8000/api/traces/find?has_errors=true&name=GET%20/orders*&since=$CURSOR" | jq -r '.data[].trace_id'
+curl -sf "localhost:8000/api/traces/find/wait?project=shop&count=2&since=$CURSOR" | jq '.meta'
+```
+
+- The filter: `trace_id`, `project`, `source`, `has_errors`, `n_plus_one`, `service`, `name`, `min_duration_ms`,
+  `spans`, `min_spans`, `has_root`, `from`, `to`, `search`, `regex`, as the [trace filter](mcp.md#trace-filter) reads
+  them.
+  A boolean is `true` or `false` (`1`, `0`); a list repeats the parameter (`project=shop&project=billing`); `spans` is
+  JSON, as `spans={"op":"db*"}` URL-encoded; `from` and `to` are Unix seconds (any number, `2026` too), ISO
+  8601 or a duration back from now such as `5m`.
+- A row is a row of `traces_list`: `timestamp` and `updated_timestamp` as Unix seconds, `projects`,
+  `n_plus_one_count`, the counts. The answer is `{"data": [...], "meta": {"cursor": "...", "has_more": false}}`.
+- `/api/traces/find` lists the traces changed after `since`, the least recently changed first, or the most recently
+  changed first with `order=newest`; `limit` is 1 to 100, 20 by default. When `has_more`, `meta.cursor` goes on
+  after the last listed trace: pass it as the next `since` to read the rest. `has_more` comes with fewer rows than
+  `limit`, even none, when the walk of a large store ran out of time, as with `traces_list`. With `order=newest` the
+  cursor is that of the answer, and `has_more` tells that older traces were left out.
+- `/api/traces/find/wait` waits for the first `count` traces (1 to 100, 1 by default) that change after `since`, as
+  `traces_wait` does: without `since` only those that change from now on. `timeout` is `15s` by default, `60s` at
+  most; its `408` holds the traces that came, and its `meta.cursor` goes on after the walk it made.
+- A parameter it does not know, an empty one, one of a single value given twice, a value of the wrong type or a
+  regular expression that fails is `400`.
+
 ## Asserting no errors
 
 `GET /api/assert/no-errors` tells whether the application stayed clean, as Buggregator Server does:
