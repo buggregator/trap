@@ -11,6 +11,7 @@ use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Trace;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
 
 /**
  * What came after a {@see Cursor}, read by {@see Streams::since()}. A cursor of this process compares the sequence
@@ -19,8 +20,8 @@ use Buggregator\Trap\Server\Telemetry\Trace;
  * it may be the start of the request or the connection that brought it, or, for a Ray event, the time it came first.
  *
  * Either way, an item changed after the cursor is after it: a Ray event that got more payloads, an event replaced by
- * its replace key, a trace that got spans or transactions. Not a trace whose error counts alone changed: the events
- * that change them are tracked only with the MCP trace tools, and the answer must not depend on `--mcp`.
+ * its replace key, a trace that got spans, transactions, or an error: an exception or an error log line of it, as
+ * {@see TraceEvents} counts them.
  *
  * @internal
  */
@@ -63,8 +64,8 @@ final class Since
     public function takesTrace(Trace $trace): bool
     {
         return $this->exact
-            ? $trace->spanSeq > $this->cursor->traces
-            : $trace->spanUpdatedAt >= $this->cursor->time;
+            ? $trace->seq > $this->cursor->traces
+            : $trace->updatedAt >= $this->cursor->time;
     }
 
     /**

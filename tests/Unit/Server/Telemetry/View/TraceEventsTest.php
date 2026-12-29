@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Tests\Unit\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Tests\Unit\Server\Telemetry\View;
 
-use Buggregator\Trap\Module\Tracing\Mcp\TraceCounts;
-use Buggregator\Trap\Module\Tracing\Mcp\TraceEvents;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Event\Facets;
+use Buggregator\Trap\Server\Telemetry\View\TraceCounts;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Testo\Assert;
 use Testo\Codecov\Covers;

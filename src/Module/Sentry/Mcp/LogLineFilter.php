@@ -7,12 +7,12 @@ namespace Buggregator\Trap\Module\Sentry\Mcp;
 use Buggregator\Trap\Module\Mcp\Tool\Arguments;
 use Buggregator\Trap\Module\Mcp\Tool\TextSearch;
 use Buggregator\Trap\Module\Mcp\Tool\Time;
-use Buggregator\Trap\Module\Mcp\Tool\TimeRange;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogFilter;
 use Buggregator\Trap\Module\Sentry\Frontend\Api\LogLine;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Support\Match\PatternFailed;
 use Buggregator\Trap\Support\Match\TextMatch;
+use Buggregator\Trap\Support\TimeRange;
 
 /**
  * Which log lines `logs_list` and `logs_wait` take: the log filter of the MCP contract. A condition that takes

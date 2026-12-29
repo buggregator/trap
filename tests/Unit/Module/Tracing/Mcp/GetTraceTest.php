@@ -13,7 +13,6 @@ use Buggregator\Trap\Module\Sentry\Frontend\EnvelopeMapper;
 use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Http\OtlpTrap\JsonTracesDecoder;
 use Buggregator\Trap\Module\Tracing\Mcp\GetTrace;
-use Buggregator\Trap\Module\Tracing\Mcp\SpanObject;
 use Buggregator\Trap\Module\Tracing\Mcp\TraceSpans;
 use Buggregator\Trap\Server\Event\Event;
 use Buggregator\Trap\Server\Info;
@@ -23,6 +22,7 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\SpanObject;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -49,6 +49,8 @@ final class GetTraceTest
             '/^trace ' . self::TRACE . ', 4 spans, service e2e-app, source otel, project default, status error, updated at \d{4}-[^\n]+\n# Trace /',
         );
         Assert::string($text)->contains("\nGET /orders SERVER 27.69 ms OK id:286e73f2056fe20e\n")->contains("   └─ template.load INTERNAL 14.46 ms +12.97 ms id:8118bc4ed687fb8d\n         template.name: \"orders.twig\"\n")->notContains("\e")->notMatchesRegex('/ $/m');
+        // Read into the kind and the status, not listed
+        Assert::string($text)->notContains('otel.');
     }
 
     public function testShowsSentryTransactionWithItsSpans(): void

@@ -15,6 +15,9 @@ use Buggregator\Trap\Module\Tracing\Frame\Trace\StatusCode;
 use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\SpanObject;
+use Buggregator\Trap\Server\Telemetry\View\TraceSummary;
+use Buggregator\Trap\Server\Telemetry\View\TraceText;
 
 /**
  * The transactions and spans of a {@see TraceSummary} as OTLP spans, for the {@see TraceTree} the console prints.
@@ -24,18 +27,11 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  * such as `internal_error`, is the status message.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  *
  * @psalm-import-type AttributeMap from Attributes
  */
 final class TraceSpans
 {
-    /** Attributes the telemetry mapper adds to an OTel span. */
-    private const OTEL_KEYS = [
-        'otel.kind', 'otel.status_code', 'otel.status_description', 'otel.events', 'otel.links',
-        'otel.resource', 'otel.scope',
-    ];
-
     /**
      * @return list<OtlpSpan>
      */
@@ -44,22 +40,11 @@ final class TraceSpans
         $spans = [];
         // The nodes of the trace page: a span wins over the transaction of its ID
         foreach ($trace->nodes as $node) {
-            if ($node instanceof Transaction) {
-                $spans[] = self::span(
-                    $node,
-                    SpanObject::spanId($node),
-                    $node->name === '' ? $node->op : $node->name,
-                );
-                continue;
-            }
-
-            $span = $node;
-            $name = match (true) {
-                $span->source === Source::Otel, $span->op === '' => $span->description,
-                $span->description === '' => $span->op,
-                default => "$span->op: $span->description",
-            };
-            $spans[] = self::span($span, $span->spanId, $name);
+            $spans[] = self::span(
+                $node,
+                $node instanceof Transaction ? SpanObject::spanId($node) : $node->spanId,
+                TraceText::name($node),
+            );
         }
 
         return $spans;
@@ -70,14 +55,7 @@ final class TraceSpans
      */
     public static function resources(TraceSummary $trace): array
     {
-        $result = [];
-        foreach ([...$trace->transactions, ...$trace->spans] as $part) {
-            /** @var mixed $resource */
-            $resource = $part->attributes['otel.resource'] ?? null;
-            \is_array($resource) && $resource !== [] && !\in_array($resource, $result, true) and $result[] = $resource;
-        }
-
-        return $result;
+        return TraceText::resources($trace);
     }
 
     /**
@@ -101,7 +79,7 @@ final class TraceSpans
             kind: $otel ? self::otelKind($attributes['otel.kind'] ?? null) : self::sentryKind($part->op),
             startTimeUnixNano: $start,
             endTimeUnixNano: \max($start, $end),
-            attributes: $otel ? \array_diff_key($attributes, \array_flip(self::OTEL_KEYS)) : $attributes,
+            attributes: $otel ? \array_diff_key($attributes, \array_flip(TraceText::OTEL_KEYS)) : $attributes,
             events: $otel ? self::events($attributes['otel.events'] ?? null) : [],
             links: $otel ? self::links($attributes['otel.links'] ?? null) : [],
             status: $otel ? self::otelStatus($attributes) : self::sentryStatus($part->status),

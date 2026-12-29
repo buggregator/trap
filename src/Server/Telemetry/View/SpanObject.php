@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Server\Telemetry\View;
 
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\Transaction;
@@ -12,7 +12,6 @@ use Buggregator\Trap\Server\Telemetry\Transaction;
  * conditions of `traces_list` match too. A transaction is the span where a request entered its service.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  *
  * @psalm-type SpanJson = array{
  *     span_id: non-empty-string,

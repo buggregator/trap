@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Server\Telemetry\View;
 
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\Record;
@@ -22,10 +22,9 @@ use Buggregator\Trap\Server\Telemetry\TelemetryStore;
  * the counts of its trace, not the trace, as a log line of the {@see TelemetryStore} does: a clear would bring
  * back every trace it touched as changed.
  *
- * A container singleton, created with the trace tools.
+ * A container singleton, created with the trace tools of the MCP server or the trace routes of the web UI.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  */
 final class TraceEvents implements StoreListener
 {

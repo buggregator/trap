@@ -9,7 +9,7 @@ use Buggregator\Trap\Module\Mcp\Protocol\McpServer;
 use Buggregator\Trap\Module\Mcp\Tools;
 use Buggregator\Trap\Module\Mcp\WaitingTool;
 use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
-use Buggregator\Trap\Module\Tracing\Mcp\TraceFilter;
+use Buggregator\Trap\Module\Tracing\Mcp\TraceFilterArguments;
 use Buggregator\Trap\Module\Tracing\Mcp\WaitForTraces;
 use Buggregator\Trap\Server\Telemetry\Batch;
 use Buggregator\Trap\Server\Telemetry\Source;
@@ -215,7 +215,8 @@ final class WaitForTracesTest
         Assert::instanceOf($tool, WaitingTool::class);
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
         Assert::string($tool->description())->contains('`has_root: true`')->contains('`trace_get`');
-        Assert::same(\array_keys($tool->inputSchema()['properties']), ['since', ...TraceFilter::ARGUMENTS, 'count', 'timeout']);
+        Assert::same($tool->inputSchema()['type'], 'object');
+        Assert::same(\array_keys($tool->inputSchema()['properties']), ['since', ...TraceFilterArguments::ARGUMENTS, 'count', 'timeout']);
         Assert::same($tool->outputSchema()['required'], ['traces', 'cursor', 'has_more', 'timed_out']);
     }
 

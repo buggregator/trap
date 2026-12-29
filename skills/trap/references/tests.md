@@ -51,15 +51,17 @@ asset is `404`, a `max_length` that is no whole number of 100 or more `400`.
 at most, and answers `408` on it. With Trap's own `order=oldest` it waits for the first `count` events after `since`
 instead and always answers `{data, meta: {cursor, has_more}}`, its `408` too, with the events that came. Trap's own
 `GET /api/traces/wait` and `GET /api/logs/wait` wait the same way with the filters of `/api/traces` and `/api/logs`
-(no page or sort): a trace that got a span or a transaction after `since`, the log lines after it; the answer is a
-row of the list, or `{data}` with `count`, or with `order=oldest` on `/api/logs/wait` `{data, meta: {cursor,
-has_more}}` as for events; a parameter given twice but a `project` of log lines, an unreadable `window`, `from` or
-`to`, `window` with `from` or `to`, or a filter of no value (`level=,`) is `400` there. `GET /api/assert/no-errors?since=<cursor>`
+(no page or sort): a trace that got a span, a transaction or a change of its errors after `since` (an error that
+came, one deleted on its own by `DELETE /api/event/{uuid}` or `uuids` of `DELETE /api/events`, or a record replaced
+into or out of the error levels; not one a clear or a limit drops), the log lines after it; the answer is a row of
+the list, or `{data}` with `count`, or with `order=oldest` on `/api/logs/wait` `{data, meta: {cursor, has_more}}` as
+for events; a parameter given twice but a `project` of log lines, an unreadable `window`, `from` or `to`, `window`
+with `from` or `to`, or a filter of no value (`level=,`) is `400` there. `GET /api/assert/no-errors?since=<cursor>`
 answers `{ok, error_count, violations}` for `include=sentry` (the default) and `monolog_error`; `proxy_5xx` is
 `400`, Trap has no proxy; `fail_status` sets the status of an answer with failures. Failures of events the
 `maxEvents` limit pushed out still count, the last 1000, until a clear of all the events or of all those not pinned;
-past that, `409` when dropped ones may be in the period: raise `maxEvents` or
-check a shorter period. The waits and the assert refuse an unknown or empty parameter with `400`. Full docs:
+past that, `409` when dropped ones may be in the period: raise `maxEvents` or check a shorter period. The waits and
+the assert refuse an unknown or empty parameter with `400`. Full docs:
 <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 
 ## The pattern

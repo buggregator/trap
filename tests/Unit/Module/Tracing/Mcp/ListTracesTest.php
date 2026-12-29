@@ -21,10 +21,7 @@ use Buggregator\Trap\Module\Tracing\Frame\Trace\SpanStatus;
 use Buggregator\Trap\Module\Tracing\Frame\Trace\StatusCode;
 use Buggregator\Trap\Module\Tracing\Frontend\TelemetryMapper;
 use Buggregator\Trap\Module\Tracing\Mcp\ListTraces;
-use Buggregator\Trap\Module\Tracing\Mcp\SpanCondition;
-use Buggregator\Trap\Module\Tracing\Mcp\TraceEvents;
-use Buggregator\Trap\Module\Tracing\Mcp\TraceFilter;
-use Buggregator\Trap\Module\Tracing\Mcp\TraceSummary;
+use Buggregator\Trap\Module\Tracing\Mcp\TraceFilterArguments;
 use Buggregator\Trap\Server\Config\Events as EventsConfig;
 use Buggregator\Trap\Server\Config\Telemetry as TelemetryConfig;
 use Buggregator\Trap\Server\Telemetry\Batch;
@@ -34,6 +31,10 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span as TelemetrySpan;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\SpanCondition;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
+use Buggregator\Trap\Server\Telemetry\View\TraceFilter;
+use Buggregator\Trap\Server\Telemetry\View\TraceSummary;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\JsonSchema;
 use Buggregator\Trap\Tests\Unit\Module\Mcp\Stub\Trap;
 use Testo\Assert;
@@ -780,9 +781,10 @@ final class ListTracesTest
         Assert::same($tool->title(), 'List traces');
         Assert::same($tool->annotations(), ['readOnlyHint' => true, 'openWorldHint' => false]);
         Assert::string($tool->description())->contains('trace_get')->contains('traces_wait');
+        Assert::same($tool->inputSchema()['type'], 'object');
         Assert::same(
             \array_keys($tool->inputSchema()['properties']),
-            ['since', ...TraceFilter::ARGUMENTS, 'order', 'limit'],
+            ['since', ...TraceFilterArguments::ARGUMENTS, 'order', 'limit'],
         );
     }
 

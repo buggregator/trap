@@ -37,6 +37,8 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Trace;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\TraceCounts;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -58,6 +60,7 @@ final class ApiController
         private readonly EventStore $events,
         private readonly TelemetryStore $telemetry,
         private readonly TraceInsights $insights,
+        private readonly TraceEvents $traceEvents,
         private readonly Streams $streams,
     ) {}
 
@@ -322,11 +325,11 @@ final class ApiController
     }
 
     /**
-     * Waits for the traces of the filters of {@see self::traces()} that got a span or a transaction after `since`: the
-     * newest `count` of them by that change, the oldest first, as rows of the list. Without `count` the answer is the
-     * one row, with it `{"data": [...]}`. `timeout` is `15s` by default, `60s` at most; on it the answer is `408`. A
-     * parameter it does not know, an empty one, one given twice, a period no bound reads or `window` with `from` or
-     * `to` is `400`: read as absent, it would widen the wait.
+     * Waits for the traces of the filters of {@see self::traces()} that changed after `since`, by a span, a transaction
+     * or their errors, as {@see Since::takesTrace()} reads it: the newest `count` of them by that change, the oldest
+     * first, as rows of the list. Without `count` the answer is the one row, with it `{"data": [...]}`. `timeout` is
+     * `15s` by default, `60s` at most; on it the answer is `408`. A parameter it does not know, an empty one, one given
+     * twice, a period no bound reads or `window` with `from` or `to` is `400`: read as absent, it would widen the wait.
      */
     #[StaticRoute(Method::Get, 'api/traces/wait')]
     #[AssertSuccess(Method::Get, 'api/traces/wait?name=orders&count=2'),
@@ -377,7 +380,6 @@ final class ApiController
                 $selected = $select();
                 \assert(\is_array($selected));
                 [$rows, $summary] = $selected;
-                \usort($rows, static fn(array $a, array $b): int => $a[2]->spanSeq <=> $b[2]->spanSeq);
 
                 // Only the rows of the answer are made: a row counts the errors of its trace
                 return \array_map(
@@ -453,9 +455,9 @@ final class ApiController
 
         $errors = $this->traceExceptions($traceId, $project);
         $logs = $this->traceLogs($traceId, $project);
-        $errorLogs = \count(\array_filter($logs, static fn(LogLine $line): bool => LogLine::isError($line->level)));
 
-        $result['summary'] = TraceSummary::of($trace, $project, \count($errors), $errorLogs)->json($root->status);
+        $counts = $this->traceEvents->counts($trace->id, $project === null ? [] : [$project]);
+        $result['summary'] = TraceSummary::of($trace, $project, $counts)->json($root->status);
         $result['related_errors'] = \array_map(self::relatedError(...), $errors);
         // The tab it names lists `/api/sentry/logs`, which has no Monolog records
         $result['related_log_count'] = \count(\array_filter(
@@ -849,8 +851,9 @@ final class ApiController
     }
 
     /**
-     * The traces of the filters of the list, one row each, in no order. Traces of spans only, without any
-     * transaction, are left out.
+     * The traces of the filters of the list, one row each, from the least to the most recently changed, as
+     * {@see TelemetryStore::traces()} gives them: the wait takes the newest by that order. Traces of spans only,
+     * without any transaction, are left out.
      *
      * @return array{list<array{Transaction, TraceView, Trace, TraceSummary|null}>, \Closure(Trace): TraceSummary}|Error
      *         The root transaction, the view, the trace and its summary when the filter counted it; and what counts
@@ -890,12 +893,12 @@ final class ApiController
         $source ??= '';
         $service = \trim((string) $service);
         $name = \trim((string) $name);
-        [$exceptions, $errorLogs] = $this->traceErrors($scope->project);
+        $projects = $scope->project === null ? [] : [$scope->project];
+        $countsOf = fn(Trace $trace): TraceCounts => $this->traceEvents->counts($trace->id, $projects);
         $summary = static fn(Trace $trace): TraceSummary => TraceSummary::of(
             $trace,
             $scope->project,
-            $exceptions[$trace->id] ?? 0,
-            $errorLogs[$trace->id] ?? 0,
+            $countsOf($trace),
         );
         $minMs = $minDuration === '' ? null : \intval($minDuration);
         $rows = [];
@@ -924,62 +927,16 @@ final class ApiController
                 }
             }
 
-            // Counted here only for the filter, and only when the cheaper counts have no error; the rows of the
-            // answer are counted by the caller
-            $counts = null;
-            if ($errorsOnly && !isset($exceptions[$trace->id]) && !isset($errorLogs[$trace->id])) {
-                $counts = $summary($trace);
-                if ($counts->errorCount() === 0) {
-                    continue;
-                }
+            // Counted here only for the filter; the rows of the answer are counted by the caller
+            $counts = $errorsOnly ? $summary($trace) : null;
+            if ($counts?->errorCount() === 0) {
+                continue;
             }
 
             $rows[] = [$root, $view, $trace, $counts];
         }
 
         return [$rows, $summary];
-    }
-
-    /**
-     * The exceptions and the error log lines of every trace, for the {@see TraceSummary} of a list.
-     *
-     * @param non-empty-string|null $project
-     * @return array{array<array-key, int<1, max>>, array<array-key, int<1, max>>} Counts by trace ID, an int key
-     *         for an all-digit one.
-     */
-    private function traceErrors(?string $project): array
-    {
-        $exceptions = $errorLogs = [];
-        foreach ($this->scopedErrors(new Scope($project)) as $error) {
-            // By the ID in lower case, as the telemetry store keeps the traces
-            $id = $error->traceId === null ? null : \strtolower($error->traceId);
-            $id === null or $exceptions[$id] = ($exceptions[$id] ?? 0) + 1;
-        }
-
-        // From the facets and fields, without a LogLine for every record
-        foreach ($this->events as $event) {
-            $trace = $event->facets[Facets::TRACE][0] ?? null;
-            if ($trace !== null
-                && $event->type === LogLine::MONOLOG
-                && ($project === null || $event->projectKey() === $project)
-                && LogLine::isError(LogLine::level($event->facets[Facets::LEVEL][0] ?? ''))
-            ) {
-                $trace = \strtolower($trace);
-                $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
-            }
-        }
-
-        foreach ($this->telemetry->logs() as $log) {
-            if ($log->traceId !== null
-                && ($project === null || $log->project === $project)
-                && LogLine::isError(LogLine::level($log->level))
-            ) {
-                $trace = \strtolower($log->traceId);
-                $errorLogs[$trace] = ($errorLogs[$trace] ?? 0) + 1;
-            }
-        }
-
-        return [$exceptions, $errorLogs];
     }
 
     /**

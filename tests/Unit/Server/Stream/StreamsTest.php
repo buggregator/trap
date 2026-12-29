@@ -73,17 +73,17 @@ final class StreamsTest
         )), ['ray']);
     }
 
-    public function testTraceWhoseErrorCountsAloneChangedIsNotAfterTheCursor(): void
+    public function testTraceWhoseErrorCountsChangedIsAfterTheCursor(): void
     {
         $this->store('before');
         $exact = $this->streams->since($this->streams->cursor()->encode());
         $this->now += 10.0;
         $byTime = $this->streams->since((string) $this->now);
-        // As the MCP trace tools do for an exception of the trace
+        // As the trace events do for an exception of the trace
         $this->telemetry->countsChanged(\md5('before'));
 
-        Assert::same($this->taken($exact), []);
-        Assert::same($this->taken($byTime), []);
+        Assert::same($this->taken($exact), ['before']);
+        Assert::same($this->taken($byTime), ['before']);
     }
 
     public function testCursorOfAnotherProcessComparesReceiveTimes(): void

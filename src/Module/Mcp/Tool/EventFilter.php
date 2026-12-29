@@ -7,6 +7,7 @@ namespace Buggregator\Trap\Module\Mcp\Tool;
 use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Event\View\EventMatch;
 use Buggregator\Trap\Support\Match\PatternFailed;
+use Buggregator\Trap\Support\TimeRange;
 
 /**
  * Which events a tool takes, read by {@see EventFilterArguments} from the arguments. The cheap conditions are

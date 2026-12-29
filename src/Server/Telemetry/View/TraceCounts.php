@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Buggregator\Trap\Module\Tracing\Mcp;
+namespace Buggregator\Trap\Server\Telemetry\View;
 
 /**
  * What a trace holds besides its spans, of the projects asked for: its Sentry errors and its log lines of every
  * source, by the trace ID they carry.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
  */
 final class TraceCounts
 {

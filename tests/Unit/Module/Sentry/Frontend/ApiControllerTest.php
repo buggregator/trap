@@ -33,6 +33,8 @@ use Buggregator\Trap\Server\Telemetry\Source;
 use Buggregator\Trap\Server\Telemetry\Span;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Transaction;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
+use Internal\Container\ObjectContainer;
 use Nyholm\Psr7\ServerRequest;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -68,7 +70,10 @@ final class ApiControllerTest
         $this->events = new EventStore();
         $this->telemetry = new TelemetryStore();
         $this->streams = new Streams($this->events, $this->telemetry, new LogJournal($this->events, $this->telemetry));
-        $this->api = new ApiController($this->events, $this->telemetry, new TraceInsights(), $this->streams);
+        $container = new ObjectContainer();
+        $container->set($this->events);
+        $container->set($this->telemetry);
+        $this->api = new ApiController($this->events, $this->telemetry, new TraceInsights(), $container->get(TraceEvents::class), $this->streams);
         $this->now = \microtime(true);
     }
 
@@ -201,18 +206,33 @@ final class ApiControllerTest
         Assert::same(\array_column($this->waitForTraces('count=1&project=shop')['data'], 'trace_id'), [self::T1]);
     }
 
-    public function testWaitAnswersTheNewestTracesByTheirSpansNotByTheirErrors(): void
+    public function testWaitAnswersTheNewestTracesByTheirChangesErrorsIncluded(): void
     {
         $this->fill();
-        // An error of T1 moves it in the store, not its spans
+        // An error of T1 makes it the latest change, as a span would
         $this->telemetry->countsChanged(self::T1);
 
-        Assert::same(\array_column($this->waitForTraces('count=2')['data'], 'trace_id'), [self::T1, self::T2]);
-        Assert::same($this->api->tracesWait()['trace_id'], self::T2);
+        Assert::same(\array_column($this->waitForTraces('count=2')['data'], 'trace_id'), [self::T2, self::T1]);
+        Assert::same($this->api->tracesWait()['trace_id'], self::T1);
 
         $answer = $this->waitForTraces('count=2&project=shop');
         Assert::instanceOf($answer, Error::class);
         Assert::same($answer->message, 'timeout: 1 of 2 matching traces after 15s');
+    }
+
+    public function testListsTheTraceThatGotAnErrorAfterACursor(): void
+    {
+        $this->fill();
+        $cursor = $this->streams->cursor()->encode();
+        $this->events->add(new Event('e9', 'sentry', [
+            'exception' => ['values' => [['type' => 'LogicException', 'value' => 'Late']]],
+            'contexts' => ['trace' => ['trace_id' => self::T2]],
+        ], $this->now, 'other'));
+
+        $result = $this->api->traces(since: $cursor);
+        Assert::true(\is_array($result));
+        Assert::same(\array_column($result['data'], 'trace_id'), [self::T2]);
+        Assert::same($result['data'][0]['exceptions'], 1);
     }
 
     public function testWaitForTracesWakesOnAnErrorOfTheTrace(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Mcp\Tool;
 
 use Buggregator\Trap\Server\Event\View\EventText;
+use Buggregator\Trap\Support\TimeRange;
 
 /**
  * Times in the arguments and the results of the tools.
@@ -59,7 +60,7 @@ final class Time
      */
     public static function micros(float $timestamp): int
     {
-        return (int) \round($timestamp * 1e6);
+        return TimeRange::micros($timestamp);
     }
 
     /**

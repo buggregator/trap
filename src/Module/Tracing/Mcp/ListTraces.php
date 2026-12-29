@@ -15,6 +15,10 @@ use Buggregator\Trap\Server\Telemetry\Insight\RepeatedQuery;
 use Buggregator\Trap\Server\Telemetry\Insight\TraceInsights;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
 use Buggregator\Trap\Server\Telemetry\Trace;
+use Buggregator\Trap\Server\Telemetry\View\TraceCounts;
+use Buggregator\Trap\Server\Telemetry\View\TraceEvents;
+use Buggregator\Trap\Server\Telemetry\View\TraceFilter;
+use Buggregator\Trap\Server\Telemetry\View\TraceSummary;
 use Buggregator\Trap\Support\TimeSlice;
 
 /**
@@ -197,7 +201,7 @@ final class ListTraces implements RenamedTool
                         . 'All the traces when omitted or empty, and for a cursor of an earlier run of Trap; a cursor '
                         . 'of another stream, as of `events_list`, fails the call.',
                 ],
-                ...TraceFilter::schema(),
+                ...TraceFilterArguments::schema(),
                 'order' => [
                     'type' => 'string',
                     'enum' => ['oldest', 'newest'],
@@ -269,7 +273,7 @@ final class ListTraces implements RenamedTool
         }
 
         $since = Cursor::since($arguments, Cursor::TRACES, $this->store->id, $this->store->cursor());
-        $filter = TraceFilter::fromArguments($arguments, \microtime(true));
+        $filter = TraceFilterArguments::fromArguments($arguments, \microtime(true));
         $newest = Arguments::choice($arguments, 'order', ['oldest', 'newest']) === 'newest';
         $page = $this->collect($since, $filter, $limit, $newest);
 
