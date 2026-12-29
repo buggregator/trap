@@ -82,7 +82,8 @@ or `oldest`, or given twice.
   [Changing events](#changing-events) for Trap's own filters and answers.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
   got a span, a transaction or a change of their errors (see [Cursors](#cursors)) after the cursor, while `from` and
-  `to` filter by the start of the root transaction.
+  `to` filter by the start of the root transaction. Trap's own trace lists and reads of one trace as the MCP tools give
+  them: see [Trace lists of the MCP tools](#trace-lists-of-the-mcp-tools) and [One trace](#one-trace).
 - `GET /api/logs`: the Monolog records and the Sentry and OpenTelemetry logs in one stream, see
   [Logs and feed filters](web-ui.md#logs-and-feed-filters). Trap's own:
   - each line has `time`: when it was made, Unix seconds as a float, beside Buggregator Server's `timestamp` string;
@@ -163,7 +164,8 @@ event that replaced it too:
 - `GET /api/event/{uuid}/assets/{asset}`: the bytes of an asset, the `uri` of `assets`, for every event type. It comes
   as a download that runs nothing in the origin of the UI.
 
-An event or an asset that is not there is `404`; a `max_length` that is no whole number of 100 or more is `400`.
+An event or an asset that is not there is `404`; a `max_length` that is no whole number from 100 of at most 18 digits
+is `400`.
 
 ## Waiting for events
 
@@ -251,6 +253,30 @@ curl -sf "localhost:8000/api/traces/find/wait?project=shop&count=2&since=$CURSOR
   most; its `408` holds the traces that came, and its `meta.cursor` goes on after the walk it made.
 - A parameter it does not know, an empty one, one of a single value given twice, a value of the wrong type or a
   regular expression that fails is `400`.
+
+## One trace
+
+Trap's own, as the MCP tool [`trace_get`](mcp.md#reading-a-trace) gives them, of a trace with or without a root
+transaction; `project` narrows it to the part sent to that project. The trace page of the web UI,
+`GET /api/traces/{id}`, answers only a trace with a root transaction.
+
+```bash
+curl -sf "localhost:8000/api/traces/$TRACE_ID/text"
+curl -sf "localhost:8000/api/traces/$TRACE_ID/spans?max_spans=50" | jq '.summary'
+```
+
+- `GET /api/traces/{id}/text`: the trace as text to read, `text/plain`, as `trace_get` gives it by default: a header
+  line with its spans, services, sources, projects, status and the time of its last change, the findings such as
+  `n_plus_one`, then the tree of its spans. `max_length` (100 or more, 50 000 by default) cuts a longer text with a
+  notice.
+- `GET /api/traces/{id}/spans`: the trace as an object for code, as `trace_get` with `format: spans`: `trace_id`,
+  `duration_ms`, `transaction` (the root, null while none has arrived), `summary`, `spans` (a flat list, the
+  earliest start first), `n_plus_one`, `related_errors` and `related_log_count`. `max_spans` (1 to 2000, 300 by
+  default) keeps the earliest spans; `spans_omitted: {reason, count, limit}` tells how many there were.
+
+The trace ID is read in any case. A trace that is not there, or has no part in `project`, is `404`. A parameter the
+route does not take (`max_spans` of the text too), one given twice, an empty `project`, a `max_length` that is no
+whole number from 100 of at most 18 digits, or a `max_spans` that is no whole number from 1 to 2000 is `400`.
 
 ## Asserting no errors
 

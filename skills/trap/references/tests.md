@@ -44,7 +44,7 @@ Trap's own reads of one event, as `event_get` gives them: `GET /api/event/{uuid}
 from 100, 50 000 by default), `GET /api/event/{uuid}/payload` (the fields, `summary`, `fields` and `assets` when there
 are some, `payload` or `payload_omitted` past 1 MiB; an asset is `{uri, name, mime_type, size}`) and
 `GET /api/event/{uuid}/assets/{asset}` (the bytes, the `uri` of `assets`, for every event type). A missing event or
-asset is `404`, a `max_length` that is no whole number of 100 or more `400`.
+asset is `404`, a `max_length` that is no whole number from 100 of at most 18 digits `400`.
 
 `GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
@@ -67,7 +67,11 @@ Trap's own `GET /api/traces/find` and `GET /api/traces/find/wait` take the argum
 `traces_wait` by their names and meaning, unlike `/api/traces` (`name=GET%20/orders*`, `has_errors=true`,
 `project=a&project=b`, `spans` as JSON), and answer their rows, traces without a root too, as
 `{data, meta: {cursor, has_more}}`; `limit` 1–100, 20 by default, `order=newest`; the wait without `since` takes
-only the traces that change from now on. Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
+only the traces that change from now on. Trap's own `GET /api/traces/{id}/text` (`text/plain`, `max_length` from
+100, 50 000 by default) and `GET /api/traces/{id}/spans` (`max_spans` 1–2000, 300 by default, `spans_omitted` past
+it) read one trace as `trace_get` gives it, a rootless one too, `project` for a part of it; a missing trace is `404`,
+another parameter or one given twice `400`.
+Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 
 ## The pattern
 

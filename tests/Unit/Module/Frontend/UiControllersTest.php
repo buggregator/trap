@@ -30,6 +30,7 @@ use Buggregator\Trap\Module\Sentry\Frontend\ClearController as SentryClearContro
 use Buggregator\Trap\Module\Sentry\Frontend\CronController as SentryCronController;
 use Buggregator\Trap\Module\Sentry\Frontend\LogsController as SentryLogsController;
 use Buggregator\Trap\Module\Sentry\Frontend\QueueController as SentryQueueController;
+use Buggregator\Trap\Module\Tracing\Frontend\TraceApi;
 use Buggregator\Trap\Module\Tracing\Frontend\TraceListApi;
 use Buggregator\Trap\Module\XDebug\Debugger;
 use Buggregator\Trap\Module\XDebug\Frontend\ApiController as XDebugApiController;
@@ -91,7 +92,7 @@ final class UiControllersTest
         );
         Assert::same(
             \array_map(static fn(object $c): string => $c::class, $controllers->assets()),
-            [EventFiles::class, MailerAssetsController::class, BinaryAssetsController::class, HttpDumpAssetsController::class],
+            [EventFiles::class, MailerAssetsController::class, TraceApi::class, BinaryAssetsController::class, HttpDumpAssetsController::class],
         );
     }
 

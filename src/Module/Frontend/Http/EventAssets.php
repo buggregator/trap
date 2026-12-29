@@ -49,7 +49,7 @@ final class EventAssets implements Middleware
 
         try {
             /** @var ResponseInterface $response */
-            $response = $handler() ?? new Response(404);
+            $response = $handler(...[Router::REQUEST => $request]) ?? new Response(404);
         } catch (\Throwable $e) {
             // A bad parameter, as `?max_length[]=1`, is the client's
             BadRouteArgument::isOf($e, $this->router->resolve(Method::fromString($method), (string) $request->getUri()))
