@@ -59,6 +59,7 @@ use Testo\Data\DataSet;
 use Testo\Test;
 
 #[Covers(UiControllers::class)]
+#[Covers(RPC::class)]
 #[Covers(MailerApiController::class)]
 #[Covers(MailerAssetsController::class)]
 #[Covers(HttpDumpAssetsController::class)]
@@ -501,6 +502,146 @@ final class UiControllersTest
         Assert::count($container->get(EventStore::class), 0);
     }
 
+    #[DataSet(['delete:api/events', ['match' => 'a']], 'a filter of the query in the data')]
+    #[DataSet(['delete:api/events', ['token' => null, 'project' => 'default', 'where' => ['level' => 'error']]], 'beside the fields of the UI')]
+    #[DataSet(['delete:api/events?match=a', []], 'a filter of the query in the path')]
+    #[DataSet(['delete:api/events?0=0a1a&1=0b1b', []], 'a list in the path as `http_build_query()` writes it')]
+    #[DataSet(['delete:api/events?=0a1a', []], 'a parameter of no name')]
+    #[DataSet(['delete:api/events?type%5B%5D=smtp', []], 'a list of types in the path')]
+    #[DataSet(['delete:api/events', [5 => 'x']], 'a field of a number')]
+    #[DataSet(['delete:api/events?type=', []], 'a field of the query of no value')]
+    #[DataSet(['delete:api/events?type', []], 'a field of the query of no value at all')]
+    #[DataSet(['delete:api/events?type=smtp&type=monolog', []], 'a field given twice in the query')]
+    #[DataSet(['delete:api/events?project=billing', ['token' => null, 'project' => null]], 'a field of the query given in the data too, as the UI sends its project')]
+    public function testRpcDeleteWithAFilterItCannotReadIsBadRequestAndDeletesNothing(string $method, array $data): void
+    {
+        $container = self::twoEvents();
+
+        $rpc = $container->get(RPC::class)->handleMessage(['method' => $method, 'data' => $data]);
+
+        Assert::same(self::json($rpc)['data']['code'], 400);
+        Assert::same(self::json($rpc)['data']['data']['kind'], 'invalid_argument');
+        Assert::count($container->get(EventStore::class), 2);
+    }
+
+    public function testRpcRefusalNamesTheField(): void
+    {
+        $container = self::twoEvents();
+        $rpc = $container->get(RPC::class);
+
+        Assert::same(
+            self::json($rpc->handleMessage(['method' => 'delete:api/events', 'data' => ['match' => 'a']]))['data']['data']['message'],
+            'match: not a field of `api/events` over RPC.',
+        );
+        Assert::same(
+            self::json($rpc->handleMessage(['method' => 'delete:api/events?match=a']))['data']['data']['message'],
+            'match: not a parameter of `api/events` over RPC.',
+        );
+    }
+
+    /**
+     * The UI sends its fields, `token` and `project`, beside those of the call.
+     */
+    public function testRpcDeleteOfTheUiDeletesItsEvents(): void
+    {
+        $container = self::twoEvents();
+        $rpc = $container->get(RPC::class);
+
+        $one = $rpc->handleMessage(['method' => 'delete:api/events', 'data' => ['token' => null, 'project' => null, 'uuids' => ['0a1a']]]);
+        $type = $rpc->handleMessage(['method' => 'delete:api/events', 'data' => ['token' => 't', 'type' => 'smtp', 'keep_pinned' => true]]);
+
+        Assert::same(self::json($one)['data']['code'], 200);
+        Assert::same(self::json($type)['data']['code'], 200);
+        Assert::count($container->get(EventStore::class), 0);
+    }
+
+    public function testRpcTakesTheQueryOfAParameterOfTheRouteOnly(): void
+    {
+        $container = new ObjectContainer();
+        $event = self::profilerEvent();
+        $container->get(EventStore::class)->add($event);
+        $rpc = $container->get(RPC::class);
+
+        $known = $rpc->handleMessage(['method' => "get:api/profiler/{$event->uuid}/top?metric=excl_wt"]);
+        $other = $rpc->handleMessage(['method' => "get:api/profiler/{$event->uuid}/top?metric=excl_wt&other=1"]);
+
+        Assert::same(self::json($known)['data']['code'], 200);
+        Assert::same(self::json($other)['data']['code'], 400);
+    }
+
+    /**
+     * As over HTTP, a field of the route may come in the query of the path, or in the data, not in both.
+     */
+    public function testRpcTakesAFieldOfTheRouteFromTheQueryOfThePath(): void
+    {
+        $container = new ObjectContainer();
+        $locks = $container->get(Locks::class);
+        $locks->create('aaa');
+        $locks->create('bbb');
+        $rpc = $container->get(RPC::class);
+
+        $stop = $rpc->handleMessage(['method' => 'post:api/ray/locks/aaa?stop_execution=1', 'data' => ['token' => null]]);
+        $continue = $rpc->handleMessage(['method' => 'post:api/ray/locks/bbb', 'data' => ['stop_execution' => false]]);
+        $both = $rpc->handleMessage(['method' => 'post:api/ray/locks/bbb?stop_execution=1', 'data' => ['stop_execution' => false]]);
+
+        Assert::same(self::json($stop)['data']['data']['state'], 'stopped');
+        // The fragment is no part of the value
+        Assert::same(self::json($rpc->handleMessage(['method' => 'post:api/ray/locks/aaa?stop_execution=0#x']))['data']['code'], 200);
+        Assert::same(self::json($continue)['data']['data']['state'], 'continued');
+        Assert::same(self::json($both)['data']['code'], 400);
+        Assert::same(self::json($both)['data']['data']['message'], 'stop_execution: given both in the query and in the data of `api/ray/locks/bbb` over RPC.');
+    }
+
+    /**
+     * The project the UI sends with every call is refused by a route that reads a project of its own elsewhere.
+     */
+    /**
+     * The names and values of the query as sent, URL-decoded, each read whole.
+     */
+    #[DataSet(['?type=a%3Fb', 0], 'a value with a question mark')]
+    #[DataSet(['?type=a?b', 0], 'a value with a raw question mark')]
+    #[DataSet(['?type=a=b', 0], 'a value with an equals sign')]
+    #[DataSet(['?&type=zz', 0], 'after an empty pair')]
+    #[DataSet(['?ty%70e=zz', 0], 'a name URL-encoded')]
+    #[DataSet(['?type=a#b', 1], 'before a fragment')]
+    #[DataSet(['?type=a', 1], 'a plain one')]
+    public function testRpcReadsTheQueryOfThePathAsSent(string $query, int $removed): void
+    {
+        $container = new ObjectContainer();
+        $container->get(EventStore::class)->add(new Event('0a1a', 'a', [], 1.0));
+        $container->get(EventStore::class)->add(new Event('0b1b', 'smtp', [], 2.0));
+
+        $rpc = $container->get(RPC::class)->handleMessage(['method' => "delete:api/events{$query}", 'data' => ['token' => null]]);
+
+        Assert::same(self::json($rpc)['data']['code'], 200);
+        Assert::same(self::json($rpc)['data']['data']['removed'], $removed);
+    }
+
+    public function testRpcTakesTheQueryParametersOfARouteByTheirNamesInTheQueryOnly(): void
+    {
+        $rpc = (new ObjectContainer())->get(RPC::class);
+
+        $named = $rpc->handleMessage(['method' => 'get:api/sentry/logs?level=error&trace_id=abc&span_id=def']);
+        $parameter = $rpc->handleMessage(['method' => 'get:api/sentry/logs?traceId=abc']);
+        $data = $rpc->handleMessage(['method' => 'get:api/sentry/logs', 'data' => ['level' => 'error']]);
+
+        Assert::same(self::json($named)['data']['code'], 200);
+        Assert::same(self::json($parameter)['data']['code'], 400);
+        Assert::same(self::json($data)['data']['code'], 400);
+    }
+
+    public function testRpcRefusesAProjectARouteWouldNotRead(): void
+    {
+        $container = new ObjectContainer();
+        $rpc = $container->get(RPC::class);
+
+        $assert = $rpc->handleMessage(['method' => 'get:api/assert/no-errors', 'data' => ['token' => null, 'project' => 'billing']]);
+        $token = $rpc->handleMessage(['method' => 'get:api/assert/no-errors', 'data' => ['token' => null]]);
+
+        Assert::same(self::json($assert)['data']['code'], 400);
+        Assert::same(self::json($token)['data']['code'], 200);
+    }
+
     public function testMissingEventIsNotFoundOverHttp(): void
     {
         $response = self::get(new ObjectContainer(), '/api/event/0145a0e0-0b1a');
@@ -531,6 +672,23 @@ final class UiControllersTest
         Assert::same($html->getHeaderLine('Content-Security-Policy'), 'sandbox');
         Assert::same($file->getStatusCode(), 200);
         Assert::same($file->getHeaderLine('Content-Security-Policy'), 'sandbox');
+    }
+
+    /**
+     * Another event may have an `html` field, as the context of a log record: it is no mail.
+     */
+    public function testHtmlOfAnEventOtherThanAMailIsNotFound(): void
+    {
+        $container = new ObjectContainer();
+        $container->get(EventStore::class)->add(new Event('0a1a', 'monolog', ['html' => '<p>log</p>'], 1.0));
+        $container->get(EventStore::class)->add(new Event('0b1b', 'smtp', ['html' => '<p>mail</p>'], 1.0));
+
+        $log = self::get($container, '/api/smtp/0a1a/html');
+        $mail = self::get($container, '/api/smtp/0b1b/html');
+
+        Assert::same($log->getStatusCode(), 404);
+        Assert::same(\json_decode((string) $log->getBody(), true)['kind'], 'not_found');
+        Assert::same((string) $mail->getBody(), '<p>mail</p>');
     }
 
     private static function get(ObjectContainer $container, string $uri): ResponseInterface

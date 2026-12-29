@@ -43,7 +43,8 @@ final class AssetsController
         // Find event
         $event = $this->eventsStorage->get($eventId);
 
-        if ($event === null) {
+        // Another event may have an `html` field too, as the context of a log record
+        if ($event === null || $event->type !== 'smtp') {
             $this->logger->debug('Get HTML for event `%s`. Event not found.', $eventId);
             return null;
         }

@@ -168,7 +168,10 @@ The answers of buggregator/server, `{code, status}`, with Trap's own fields:
     the `type` and `project` of the body are not read, as buggregator/server does; `keep_pinned` goes in the body.
     An empty or null `type` or `project` of the body is any, as buggregator/server reads it.
 
-  The WebSocket of the UI reads the four fields of the body only and drops any other.
+  The WebSocket of the UI takes the four fields in its data or in the query of its path, and no filter of Trap's own
+  query. On any route of the WebSocket a name the route does not take is `400` and changes nothing, and so is a field
+  given empty or twice in the query, or in both the query and the data; the `token` the UI adds to every call is ignored, and so is its
+  `project` where the route reads no project.
 
 ## One event
 
