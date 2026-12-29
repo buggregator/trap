@@ -242,7 +242,7 @@ final class Process
 
         // Only the parent can wait for the process: the status would say it ended. A Trap that ended stays a zombie
         // until the parent waits for it, and a signal to it still passes, so its server has to answer as well
-        if (\function_exists('posix_kill') && !posix_kill($this->pid, 0)) {
+        if (\function_exists('posix_kill') && !\posix_kill($this->pid, 0)) {
             return false;
         }
         try {
