@@ -62,8 +62,8 @@ final class Run extends Command implements SignalableCommandInterface
     private bool $cancelled = false;
 
     /**
-     * The `--sender` names, and those the `--ui`, `--mcp` and `--xdebug` options turn on. The debugger is also
-     * on by {@see XDebugProxy}.
+     * The `--sender` names, the `api` one every run has, and those the `--ui`, `--mcp` and `--xdebug` options
+     * turn on. The debugger is also on by {@see XDebugProxy}.
      *
      * @return non-empty-string[]
      */
@@ -71,6 +71,7 @@ final class Run extends Command implements SignalableCommandInterface
     {
         /** @var non-empty-string[] $senders */
         $senders = \array_filter((array) $input->getOption('sender'));
+        $senders[] = 'api';
         $input->getOption('ui') === false or $senders[] = 'ui';
         $input->getOption('mcp') === false or $senders[] = 'mcp';
         $input->getOption('xdebug') !== false || $xdebug->enabled and $senders[] = 'xdebug';
@@ -95,6 +96,7 @@ final class Run extends Command implements SignalableCommandInterface
             ['console'],
         );
         $this->addOption('ui', null, InputOption::VALUE_OPTIONAL, 'Enable WEB UI (experimental)', false);
+        $this->addOption('api', null, InputOption::VALUE_REQUIRED, 'Serve the HTTP API on this port only, not on every port');
         $this->addOption('mcp', null, InputOption::VALUE_OPTIONAL, 'Enable MCP server at /mcp (experimental)', false);
         $this->addOption('xdebug', null, InputOption::VALUE_OPTIONAL, 'Enable the Xdebug debugger, port 9003 by default (experimental)', false);
         $this->addOption('lifeline', null, InputOption::VALUE_REQUIRED, 'Stop once the last connection that presented this token closes, or with none in 60 s');

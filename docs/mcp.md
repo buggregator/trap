@@ -814,7 +814,7 @@ number of first bytes it is of, `entropy_bytes`; all the bytes are its one [asse
 - What reached a port by mistake: `{"type": "html", "where": {"kind": "binary"}, "include": "text"}`.
 - TLS clients on a plain port: `{"type": "html", "where": {"format": "tls"}}`.
 
-With the web UI on, `GET /api/binary/{id}` of its port gives all the bytes.
+`GET /api/binary/{id}` of the [HTTP API](http-api.md) gives all the bytes.
 
 ### Profiles
 
@@ -1072,10 +1072,10 @@ The tools read everything Trap has caught, mails and request bodies with their s
   Then set a token too: anyone who reaches the port can call the tools otherwise. At startup Trap warns when the
   server listens on a host other than a loopback one (`127.0.0.0/8`, `::1` and `::ffff:127.0.0.0/104`,
   `localhost`) without a token.
-- The token guards `/mcp` only. The [web UI](web-ui.md) on the same port, its `/api/...` and its WebSocket, asks
-  for none and shows the same events: on a host beyond the loopback, anyone who reaches the port reads them there.
-  Trap warns of the UI at startup too, token or not. Keep the UI on a loopback port of its own (`TRAP_UI_PORT`,
-  `TRAP_UI_HOST`), or leave it off.
+- The token guards `/mcp` only. The [HTTP API](http-api.md#port), on every port unless kept to one, and the
+  [web UI](web-ui.md) with its WebSocket ask for none and show the same events: on a host beyond the loopback,
+  anyone who reaches such a port reads them there. Trap warns of both at startup too, token or not. Keep the API on
+  a loopback port of its own (`--api=8001`), and the UI there too (`TRAP_UI_PORT`, `TRAP_UI_HOST`) or off.
 
 | Setting | Variable         | `trap.xml`         | Default |
 | ------- | ---------------- | ------------------ | ------- |
@@ -1090,7 +1090,7 @@ Authorization: Bearer <token>
 
 ```bash
 export TRAP_MCP_TOKEN="$(openssl rand -hex 32)"
-TRAP_MCP_HOST=0.0.0.0 vendor/bin/trap --mcp=8001
+TRAP_MCP_HOST=0.0.0.0 vendor/bin/trap --mcp=8001 --api=8000
 
 claude mcp add --transport http trap http://192.168.1.10:8001/mcp --header "Authorization: Bearer $TRAP_MCP_TOKEN"
 ```
@@ -1108,8 +1108,8 @@ Other clients take the header in their server settings, as `"headers": {"Authori
 - Any other HTTP/1.x request of a standard method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`,
   `TRACE`, `CONNECT`) to a Trap HTTP port, traffic ports included, that carries the token in a header name or value
   (whatever the header or scheme) or in the path or query (raw or percent-encoded) is never caught: it gets `404`
-  (or `400` if its target or headers can't be parsed) before any module sees it, unless the [web UI](web-ui.md)
-  answers it (its pages, `/api/...`, its WebSocket) on a port it shares. So a mistyped URL or port never has
+  (or `400` if its target or headers can't be parsed) before any module sees it, unless the [HTTP API](http-api.md)
+  answers it, or the [web UI](web-ui.md) (its pages, its WebSocket) on a port it shares. So a mistyped URL or port never has
   the token dumped to the console, the UI, the files or the MCP tools. This holds with the MCP server off too, as
   long as a token is set. The first such request of a run is logged as a warning with its method and path, a part
   that holds the token left out, the next ones only with `-vv`.

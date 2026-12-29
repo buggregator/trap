@@ -45,7 +45,11 @@ Every port takes every protocol; the defaults are the ports the clients send to 
 
 - Other ports: `-p9912 -p8000` or `TRAP_TCP_PORTS=9912,8000`; the MCP port: `--mcp=8001` or `TRAP_MCP_PORT`.
   `mcp.php` reads `TRAP_MCP_PORT` too.
-- With the web UI on a TCP port, the UI answers `GET /`, its files, its own `/api/...` routes, a browser `GET` of a
+- The HTTP API, the `/api/...` routes the UI and [tests.md](tests.md) read, answers on every port Trap takes HTTP on,
+  the MCP and UI ports included, with `--ui` or without: a request to one of its routes, as `GET /api/events`, is
+  no HTTP dump. `--api=<port>` or `TRAP_API_PORT` keeps it to that port; one that is no TCP port listens on
+  `TRAP_API_HOST`, `127.0.0.1` by default. Every run keeps the events for it.
+- With the web UI on a TCP port, the UI answers `GET /`, its files, a browser `GET` of a
   UI page (`/smtp`, `/logs`, `/sentry/...`, `/{type}/{uuid}`) and any `/api/...` call from a UI page; every other
   request, an `OPTIONS` too, stays an HTTP dump. The UI sends no CORS headers: open it from Trap itself.
   The UI's `/api/...` routes, event files and WebSocket answer only the UI's own pages and clients without an
@@ -104,7 +108,7 @@ An application in Docker, WSL or a VM reaches Trap on the host only when Trap li
 
 ```bash
 export TRAP_MCP_TOKEN="$(openssl rand -hex 32)"
-TRAP_TCP_HOST=0.0.0.0 vendor/bin/trap --mcp
+TRAP_TCP_HOST=0.0.0.0 vendor/bin/trap --mcp --api=8001
 ```
 
 - In the container, the host is `host.docker.internal` (Docker Desktop; on Linux add
@@ -112,14 +116,15 @@ TRAP_TCP_HOST=0.0.0.0 vendor/bin/trap --mcp
   `TRAP_MONOLOG_HOST=host.docker.internal`, a DSN with that host.
 - With a token set, every MCP request carries `Authorization: Bearer <token>`; `mcp.php` sends `TRAP_MCP_TOKEN`.
   A token keeps others on the network out of the MCP tools, which read and delete every event.
-- The web UI asks for no token: on a non-loopback host keep it off, or on a loopback port of its own
-  (`TRAP_UI_PORT`, `TRAP_UI_HOST`).
+- The HTTP API and the web UI ask for no token: on a non-loopback host anyone who reaches their port reads and
+  deletes the events. Keep the API on a loopback port of its own (`--api=8001`, as above), and the UI off or on a
+  loopback port of its own (`TRAP_UI_PORT`, `TRAP_UI_HOST`). Trap warns at startup of both.
 
 ## Settings
 
 Environment variables win over CLI options, which win over `trap.xml` of the package
 (`vendor/buggregator/trap/trap.xml`). Server variables of note: `TRAP_TCP_PORTS`, `TRAP_TCP_HOST`, `TRAP_MCP_PORT`,
-`TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`, `TRAP_UI_PORT`, `TRAP_UI_HOST`, `TRAP_TLS_CERT`, `TRAP_TLS_KEY`,
+`TRAP_MCP_HOST`, `TRAP_MCP_TOKEN`, `TRAP_API_PORT`, `TRAP_API_HOST`, `TRAP_UI_PORT`, `TRAP_UI_HOST`, `TRAP_TLS_CERT`, `TRAP_TLS_KEY`,
 `TRAP_MEMORY_LIMIT` (512M, for large profiles), `TRAP_HTTP_MAX_BODY_SIZE` (128M; a request body past it, counted plain
 as sent, chunked by its data without the framing, and compressed after decoding, gets `413` and the connection is
 closed; its former name `TRAP_HTTP_MAX_INFLATED_SIZE` still works, and the new name wins when both are set),

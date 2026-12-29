@@ -10,7 +10,7 @@ under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `ServerInfo`
 `Trace\`, log lines in `Log\`, exceptions in `Exception\`. The client has no method for the profiler and Xdebug tools:
 a test doesn't call them.
 
-A test in another language, or a CI script, reads the same data over the HTTP API of the web UI, with `--ui`: take
+A test in another language, or a CI script, reads the same data over the HTTP API, which every HTTP port of Trap answers (or the one of `--api=<port>`): take
 `GET /api/events/cursor` before the code runs, then pass its `cursor` as `since` to `/api/events`, `/api/traces` or
 `/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
 `since` until one is short, then use the `meta.cursor` of the first page as the next `since`. To read events as they

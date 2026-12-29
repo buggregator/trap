@@ -12,6 +12,7 @@ to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendo
 | ------------ | ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--port`     | `-p`  | `1025`, `4318`, `8000`, `9912`, `9913` | A port to listen on. Repeat the option for more ports: `-p9912 -p8000`.                                                                                            |
 | `--sender`   | `-s`  | `console`                              | Where to send what Trap receives. Repeat the option for more [senders](senders.md).                                                                                |
+| `--api`      |       | every port                             | Keeps the [HTTP API](http-api.md) to one port: `--api=8001`. Without it the API answers on every port.                                                             |
 | `--ui`       |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.                                                                              |
 | `--mcp`      |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.                                                                            |
 | `--xdebug`   |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`.                                                                       |
@@ -36,6 +37,9 @@ vendor/bin/trap
 # Only port 9912, web UI on port 8000
 vendor/bin/trap -p9912 --ui=8000
 
+# The HTTP API on port 8001 only, not on every port
+vendor/bin/trap --api=8001
+
 # Console and file output
 vendor/bin/trap -sconsole -sfile
 
@@ -49,12 +53,13 @@ vendor/bin/trap --ui --mcp
 vendor/bin/trap --ui --xdebug
 ```
 
-`-s` without a value removes the default `console` sender. `--ui` adds the `ui` sender to the list, `--mcp` the `mcp` one,
-`--xdebug` the `xdebug` one; `XDEBUG_PROXY_ENABLED=true`, as in Buggregator Server, adds it too.
+`-s` without a value removes the default `console` sender. Every run has the `api` sender of the
+[HTTP API](http-api.md). `--ui` adds the `ui` sender to the list, `--mcp` the `mcp` one, `--xdebug` the `xdebug` one;
+`XDEBUG_PROXY_ENABLED=true`, as in Buggregator Server, adds it too.
 
 Environment variables and [`trap.xml`](configuration.md#trapxml) configure the same settings and more; see
 [Configuration](configuration.md). An environment variable takes precedence over the option: `TRAP_TCP_PORTS` over
-`--port`, `TRAP_UI_PORT` over the port of `--ui`, `TRAP_MCP_PORT` over the port of `--mcp`, `TRAP_XDEBUG_PORT` over
+`--port`, `TRAP_API_PORT` over `--api`, `TRAP_UI_PORT` over the port of `--ui`, `TRAP_MCP_PORT` over the port of `--mcp`, `TRAP_XDEBUG_PORT` over
 the port of `--xdebug`, `TRAP_LIFELINE` over `--lifeline`.
 
 Stop the server with `Ctrl+C`. A second `Ctrl+C` exits at once.

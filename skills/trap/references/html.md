@@ -51,5 +51,5 @@ PostgreSQL, FastCGI (a PHP-FPM address that leads to Trap), Redis. Full referenc
   With `format: payload`: `title`, `size`, `format` (`id`, `name`, `hint`; null without a guess), `entropy` in bits
   per byte of the first `entropy_bytes` bytes, and all the bytes as one asset to read with `resources/read`; see
   [mcp.md](mcp.md#assets).
-- With the web UI on, `GET http://127.0.0.1:8000/api/binary/<uuid>` downloads all the bytes; the UI shows a hexdump
+- `GET http://127.0.0.1:8000/api/binary/<uuid>` of the HTTP API downloads all the bytes; the web UI shows a hexdump
   card and a viewer with search, strings and statistics.

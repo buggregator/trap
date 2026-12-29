@@ -15,6 +15,8 @@ namespace Buggregator\Trap\Server\Sender;
  * port's pipeline and its handlers take the place of the default ones. Otherwise Trap listens on the
  * port for the endpoint alone.
  *
+ * An endpoint without a port has its middlewares on every port, after those of the other endpoints there.
+ *
  * @internal
  */
 interface ServesHttp

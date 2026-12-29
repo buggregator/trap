@@ -24,7 +24,7 @@ the environment variable wins.
 
 On a shared port the UI takes only its own requests, and the others stay [HTTP dumps](http-dump.md):
 
-- `/`, the files of the UI build and `/api/...` routes the UI has;
+- `/` and the files of the UI build;
 - a page of the UI opened in a browser: a `GET` that accepts `text/html` of `/settings`, `/favorites`, `/logs`,
   `/traces`, `/sentry/...`, `/{type}` or `/{type}/{id}` with an event type of the UI, as `/smtp/{uuid}`;
 - any `/api/...` call made from a page of the UI (`Sec-Fetch-Site: same-origin`), answered 404 when Trap has no
@@ -44,6 +44,8 @@ clients that send no `Origin` header, so another site open in your browser can't
   `proxy_set_header Host $http_host;`). Otherwise its WebSocket and changes, as clearing the events, get `403`.
 - a page without an origin (`Origin: null`), such as the sandboxed frame of an [HTML page](html.md) that runs the
   sender's scripts or a page opened from `file://`, gets `403` with `{"code":"origin_null"}`.
+
+The [HTTP API](http-api.md#port), the `/api/...` routes, answers on every port, with the UI or without it.
 
 Such pages still send events: a request no UI route takes, Sentry's `/api/{project}/envelope/` included, goes on as
 before. Trap checks no `Host` header against DNS rebinding.

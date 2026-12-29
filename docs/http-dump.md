@@ -23,9 +23,9 @@ an origin: it can't call the UI API.
 
 - The requests of Sentry, [cron pings](sentry.md#crons) to `/ping/...`, Ray, the profilers, OpenTelemetry and
   [CSP reports](csp.md) and [HTML pages](html.md) go to their modules and are not dumped.
-- When the [web UI](web-ui.md) runs on the same port, it answers `/`, the paths of its files, e.g. `/favicon.ico`,
-  its `/api/...` routes, e.g. `/api/events`, and a browser opening a page of the UI, e.g. `/smtp`: see
-  [Port](web-ui.md#port).
+- The [HTTP API](http-api.md#port) answers its `/api/...` routes, e.g. `/api/events`, on every port unless it is
+  kept to one. When the [web UI](web-ui.md) runs on the same port, it answers `/`, the paths of its files, e.g.
+  `/favicon.ico`, and a browser opening a page of the UI, e.g. `/smtp`: see [Port](web-ui.md#port).
 - The web UI lists the first 20 files uploaded with a request and downloads them. A file name and a media type keep
   their first KiB. When a file is left off the list or a name or type is cut, `request.files_truncated` is `true`.
 - A body may be up to `TRAP_HTTP_MAX_BODY_SIZE` (default `128M`): a plain body as sent, a chunked one by its data

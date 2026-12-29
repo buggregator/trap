@@ -226,6 +226,7 @@ The ports below are the defaults of the clients.
 | `-p`, `--port`, `TRAP_TCP_PORTS` | `1025,4318,8000,9912,9913` | Ports to listen on                          |
 | `TRAP_TCP_HOST`                  | `127.0.0.1`                | Host to listen on                           |
 | `-s`, `--sender`                 | `console`                  | Where events go: [senders](docs/senders.md) |
+| `--api`, `TRAP_API_PORT`         | every port                 | The [HTTP API](docs/http-api.md)            |
 | `--ui`, `TRAP_UI_PORT`           | off, port `8000`           | The [web UI](docs/web-ui.md)                |
 | `--mcp`, `TRAP_MCP_PORT`         | off, port `8000`           | The [MCP server](docs/mcp.md) for AI agents |
 | `TRAP_MEMORY_LIMIT`              | `512M`                     | Memory limit of the server                  |

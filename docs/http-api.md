@@ -1,11 +1,28 @@
 # HTTP API
 
 The [web UI](web-ui.md) reads Trap over an HTTP API, and so can a test or a CI script: `curl` or any HTTP client.
-The API comes with `--ui`, on the UI port (`8000` by default), with the guard of the UI and without a token: see
-[who can call it](web-ui.md#port).
+It answers on every port Trap takes HTTP on, `8000` among them, with the guard of the UI and without a token: see
+[Port](#port).
 
 It follows the API of [Buggregator Server](https://github.com/buggregator/server): the same routes take the same
 parameters. Trap adds what this page marks as its own; Buggregator Server ignores those.
+
+## Port
+
+The API answers on every port Trap takes HTTP on: the TCP ports (`1025`, `4318`, `8000`, `9912` and `9913` by
+default), the port of the [web UI](web-ui.md) and that of the [MCP server](mcp.md), with the UI or without it.
+`--api=<port>` of [`run`](cli.md#run), `TRAP_API_PORT` or `/trap/api/@port` of [`trap.xml`](configuration.md#trapxml)
+keeps it to that one port; the UI port has it either way. A port that is none of the TCP ports serves only the API
+then and listens on `TRAP_API_HOST`, `127.0.0.1` by default.
+
+- A request to a route of the API is no [HTTP dump](http-dump.md): the API answers it. Any other request stays a
+  dump, an unknown path under `/api/` too. Keep the API to a port of its own when the application sends to its paths.
+- Trap keeps the events for the API in every run: the last 200 by default, `/trap/events/@maxEvents`.
+- The API asks for no token, the [MCP token](mcp.md#security) included, and answers only clients that send no
+  `Origin` header and the pages of the UI: see [who can call it](web-ui.md#port). On a host beyond the loopback, as
+  with `TRAP_TCP_HOST=0.0.0.0`, anyone who reaches a port reads and deletes the caught events: keep the API on a
+  loopback port of its own, as `--api=8001`. Trap warns at startup when the API listens on a host other than a
+  loopback one.
 
 ## Version and errors
 

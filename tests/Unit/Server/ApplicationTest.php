@@ -18,6 +18,7 @@ use Buggregator\Trap\Server\Config\Lifeline as LifelineConfig;
 use Buggregator\Trap\Server\Config\SocketServer;
 use Buggregator\Trap\Server\Handler\Http\Handler\MiddlewareHandler;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
+use Buggregator\Trap\Server\Handler\Http\Middleware\Resources;
 use Buggregator\Trap\Server\Handler\Http\Middleware\UndecodedBodyGuard;
 use Buggregator\Trap\Server\Handler\Http\RequestHandler;
 use Buggregator\Trap\Server\Lifelines;
@@ -178,6 +179,45 @@ final class ApplicationTest
         $this->application([], [$observer])->destroy();
 
         Assert::same($observer->hosts, ['127.0.0.1']);
+    }
+
+    /**
+     * Its middlewares go after those of the other endpoints, and no port is listened on for it.
+     */
+    public function testEndpointWithoutPortServesEveryPort(): void
+    {
+        [$every, $shared, $own] = [self::middleware(), self::middleware(), self::middleware()];
+
+        $app = $this->application([new SocketServer(port: 9912)], [
+            self::endpointSender(9912, middlewares: [$shared]),
+            self::endpointSender(null, '0.0.0.0', [$every], [self::handler()]),
+            self::endpointSender(9999, middlewares: [$own]),
+        ]);
+        $pipelines = self::httpPipelines($app);
+        $app->destroy();
+
+        // The core inspector, then those of the TCP port and of the endpoint port
+        Assert::count($pipelines, 3);
+        Assert::instanceOf($pipelines[0][1][0], Resources::class);
+        Assert::same(\array_slice($pipelines[0][1], 1), [$every]);
+        Assert::same($pipelines[1][0], []);
+        Assert::same($pipelines[1][1][0], $shared);
+        Assert::instanceOf($pipelines[1][1][1], Resources::class);
+        Assert::same(\array_slice($pipelines[1][1], 2), [$every]);
+        Assert::same($pipelines[2], [[], [$own, $every]]);
+    }
+
+    public function testObservingSenderWithoutPortLearnsEveryHost(): void
+    {
+        $observer = self::observingSender(null, null);
+
+        $app = $this->application(
+            [new SocketServer(port: 9912, host: '0.0.0.0'), new SocketServer(port: 9913, host: '0.0.0.0')],
+            [$observer, self::endpointSender(9999, '192.168.1.10'), self::endpointSender(9912, '127.0.0.1')],
+        );
+        $app->destroy();
+
+        Assert::same($observer->hosts, ['0.0.0.0', '192.168.1.10']);
     }
 
     public function testSendersGetNoInterimSnapshot(): void
@@ -476,14 +516,14 @@ final class ApplicationTest
      * @param list<RequestHandler> $handlers
      */
     private static function endpointSender(
-        int $port,
+        ?int $port,
         ?string $host = '127.0.0.1',
         array $middlewares = [],
         array $handlers = [],
     ): Sender&ServesHttp {
         return new class($port, $host, $middlewares, $handlers) implements Sender, ServesHttp {
             public function __construct(
-                private readonly int $port,
+                private readonly ?int $port,
                 private readonly ?string $host,
                 private readonly array $middlewares,
                 private readonly array $handlers,
@@ -498,14 +538,14 @@ final class ApplicationTest
         };
     }
 
-    private static function observingSender(int $port, ?string $host): ObservesHttpHost&Sender
+    private static function observingSender(?int $port, ?string $host): ObservesHttpHost&Sender
     {
         return new class($port, $host) implements Sender, ObservesHttpHost {
             /** @var list<string> */
             public array $hosts = [];
 
             public function __construct(
-                private readonly int $port,
+                private readonly ?int $port,
                 private readonly ?string $host,
             ) {}
 
