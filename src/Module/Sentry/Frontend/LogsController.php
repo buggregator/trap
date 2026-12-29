@@ -99,7 +99,7 @@ final class LogsController
             $filter = self::own($params, $search)($filter);
             $after = $since === null ? null : $this->streams->since($since);
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $cursor = $this->streams->cursor();
@@ -111,7 +111,7 @@ final class LogsController
 
             $lines = $this->stream->lines($filter, after: $after);
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $page = Json::pageNumber($page);
@@ -158,7 +158,7 @@ final class LogsController
             $timeout = LongPoll::timeout($one('timeout'));
             $count = LongPoll::count($one('count'));
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         // Made again for each look: the window slides with the clock
@@ -213,7 +213,7 @@ final class LogsController
                 $__request,
             );
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         if (\count($lines) < ($count ?? 1)) {
@@ -437,7 +437,7 @@ final class LogsController
                 $request,
             );
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $hasMore = \count($lines) > $count;

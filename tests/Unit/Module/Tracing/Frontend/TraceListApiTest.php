@@ -130,6 +130,7 @@ final class TraceListApiTest
         }
 
         Assert::same([$list->httpCode(), $wait->httpCode()], [400, 400]);
+        Assert::same([$list->jsonSerialize()['kind'], $wait->jsonSerialize()['kind']], ['limit_exceeded', 'limit_exceeded']);
     }
 
     public function testReadsPageByPageAfterACursor(): void
@@ -249,6 +250,7 @@ final class TraceListApiTest
         Assert::same(\array_diff_key($answer->jsonSerialize(), ['meta' => true]), [
             'message' => 'timeout: 0 of 2 matching traces after 0.001s',
             'code' => 408,
+            'kind' => 'timeout',
             'data' => [],
         ]);
         Assert::instanceOf($late, Error::class);

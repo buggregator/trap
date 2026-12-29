@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Module\Frontend;
 
 use Buggregator\Trap\Module\Frontend\Http\ContentDisposition;
+use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Server\Event\AssetFiles;
 use Buggregator\Trap\Server\Event\EventStore;
 use Buggregator\Trap\Server\Event\View\EventAnswer;
@@ -164,7 +165,7 @@ final class EventFiles
 
     private static function error(string $message, int $code): ResponseInterface
     {
-        return self::json($code, ['message' => $message, 'code' => $code]);
+        return self::json($code, (new Error($message, $code))->jsonSerialize());
     }
 
     /**

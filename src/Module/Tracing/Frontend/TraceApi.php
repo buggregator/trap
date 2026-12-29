@@ -6,6 +6,7 @@ namespace Buggregator\Trap\Module\Tracing\Frontend;
 
 use Buggregator\Trap\Module\Frontend\EventFiles;
 use Buggregator\Trap\Module\Frontend\EventQuery;
+use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Module\Tracing\TraceRead;
 use Buggregator\Trap\Server\Event\View\EventText;
 use Buggregator\Trap\Server\Handler\Router\Attribute\AssertRouteFail as AssertFail;
@@ -153,7 +154,7 @@ final class TraceApi
 
     private static function error(string $message, int $code): ResponseInterface
     {
-        return self::json($code, ['message' => $message, 'code' => $code]);
+        return self::json($code, (new Error($message, $code))->jsonSerialize());
     }
 
     /**

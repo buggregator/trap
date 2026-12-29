@@ -172,7 +172,7 @@ final class Service
                 /** @var mixed $keep_pinned */
                 [$uuids, $type, $project, $keep_pinned] = self::deleteBody($__request);
             } catch (\InvalidArgumentException $e) {
-                return new Error($e->getMessage(), 400);
+                return Error::refused($e);
             }
         }
 
@@ -207,7 +207,7 @@ final class Service
                 );
             }
         } catch (\InvalidArgumentException|PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $removed = $kept = 0;
@@ -282,7 +282,7 @@ final class Service
             $match = $this->views()->take($conditions);
             $oldest = self::oldest($conditions);
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $cursor = $this->streams->cursor();
@@ -303,7 +303,7 @@ final class Service
                 [$events, $hasMore] = $query->page($this->eventsStorage, $describe);
             }
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         return new EventCollection(

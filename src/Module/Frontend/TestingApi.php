@@ -140,7 +140,7 @@ final class TestingApi implements StoreListener
             $timeout = LongPoll::timeout(($params['timeout'] ?? [])[0] ?? null);
             $count = LongPoll::count(($params['count'] ?? [])[0] ?? null);
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $filter = EventQuery::fromQueryString($query, $since, $match);
@@ -166,7 +166,7 @@ final class TestingApi implements StoreListener
                 $__request,
             );
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         if (\count($events) < ($count ?? 1)) {
@@ -206,7 +206,7 @@ final class TestingApi implements StoreListener
             $failStatus = self::failStatus($one('fail_status'));
             $detectors = $this->detectors($one('include') ?? 'sentry');
         } catch (\InvalidArgumentException $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         // Failures dropped from the memory of the pushed-out ones may be in the period: no answer rather than a wrong `ok`
@@ -304,7 +304,7 @@ final class TestingApi implements StoreListener
                 $request,
             );
         } catch (PatternFailed $e) {
-            return new Error($e->getMessage(), 400);
+            return Error::refused($e);
         }
 
         $hasMore = \count($records) > $count;

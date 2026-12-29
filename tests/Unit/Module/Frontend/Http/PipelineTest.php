@@ -44,6 +44,8 @@ final class PipelineTest
 
         Assert::same($response->getStatusCode(), 404);
         Assert::true($response->hasHeader(Pipeline::FRONTEND_HEADER));
+        Assert::same((string) $response->getBody(), '{"message":"Not found","code":404,"kind":"not_found"}');
+        Assert::same($response->getHeaderLine('Content-Type'), 'application/json');
     }
 
     public function testUnknownApiCallOfOtherPageGoesFurther(): void

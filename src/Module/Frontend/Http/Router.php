@@ -98,7 +98,8 @@ final class Router implements Middleware
                     'Content-Type' => 'application/json',
                     'Cache-Control' => 'no-cache',
                 ],
-                Json::encode(['error' => $e->getMessage()]),
+                // `error` as before Trap's own `{message, code, kind}`
+                Json::encode(new Error($e->getMessage(), 500, ['error' => $e->getMessage(), 'message' => $e->getMessage()])),
             );
         }
     }

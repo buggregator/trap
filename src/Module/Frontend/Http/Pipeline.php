@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Module\Frontend\Http;
 
+use Buggregator\Trap\Module\Frontend\Message\Error;
 use Buggregator\Trap\Server\Handler\Http\Middleware;
 use Buggregator\Trap\Server\Handler\Pipeline as MiddlewaresPipeline;
 use Buggregator\Trap\Server\Info;
+use Buggregator\Trap\Support\Json;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -61,7 +63,7 @@ final class Pipeline implements Middleware
             }
 
             // An endpoint the Buggregator server has and Trap has not
-            $response = new Response(404, ['Content-Type' => 'application/json'], '{"message":"Not found","code":404}');
+            $response = new Response(404, ['Content-Type' => 'application/json'], Json::encode(Error::notFound()));
         }
 
         return $response->withHeader(self::FRONTEND_HEADER, Info::version());

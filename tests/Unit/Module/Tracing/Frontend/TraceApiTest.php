@@ -69,7 +69,7 @@ final class TraceApiTest
         $response = self::trap()->get(TraceApi::class)->text(self::OTLP_TRACE, max_length: $maxLength);
 
         Assert::same($response->getStatusCode(), 400);
-        Assert::same(self::json($response), ['message' => 'max_length: a whole number from 100', 'code' => 400]);
+        Assert::same(self::json($response), ['message' => 'max_length: a whole number from 100', 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testSpansAreTheObjectOfTraceGet(): void
@@ -117,7 +117,7 @@ final class TraceApiTest
         $response = self::sentryTrap()->get(TraceApi::class)->spans(self::SENTRY_TRACE, max_spans: $maxSpans);
 
         Assert::same($response->getStatusCode(), 400);
-        Assert::same(self::json($response), ['message' => 'max_spans: a whole number from 1 to 2000', 'code' => 400]);
+        Assert::same(self::json($response), ['message' => 'max_spans: a whole number from 1 to 2000', 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testProjectNarrowsTheTrace(): void
@@ -149,7 +149,7 @@ final class TraceApiTest
 
         foreach ([$api->text($traceId, $project), $api->spans($traceId, $project)] as $response) {
             Assert::same($response->getStatusCode(), 404);
-            Assert::same(self::json($response), ['message' => $message, 'code' => 404]);
+            Assert::same(self::json($response), ['message' => $message, 'code' => 404, 'kind' => 'not_found']);
         }
     }
 
@@ -159,7 +159,7 @@ final class TraceApiTest
 
         foreach ([$api->text(self::OTLP_TRACE, ''), $api->spans(self::OTLP_TRACE, '')] as $response) {
             Assert::same($response->getStatusCode(), 400);
-            Assert::same(self::json($response), ['message' => 'project: empty, leave it out for the whole trace', 'code' => 400]);
+            Assert::same(self::json($response), ['message' => 'project: empty, leave it out for the whole trace', 'code' => 400, 'kind' => 'invalid_argument']);
         }
     }
 
@@ -194,7 +194,7 @@ final class TraceApiTest
         );
 
         Assert::same($response->getStatusCode(), 400);
-        Assert::same(self::json($response), ['message' => $message, 'code' => 400]);
+        Assert::same(self::json($response), ['message' => $message, 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testTakesItsOwnParametersOnce(): void

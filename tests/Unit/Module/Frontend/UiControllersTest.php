@@ -159,7 +159,7 @@ final class UiControllersTest
         Assert::same(self::json($rpc), ['data' => ['code' => 200, 'data' => $expected]]);
         Assert::same(
             \json_decode((string) self::get($container, '/api/smtp/attachments/0000-1111')->getBody(), true),
-            ['message' => 'Event not found', 'code' => 404],
+            ['message' => 'Event not found', 'code' => 404, 'kind' => 'not_found'],
         );
     }
 

@@ -123,6 +123,7 @@ final class TestingApiTest
 
         Assert::same($answer->httpCode(), 400);
         Assert::string(self::json($answer)['message'])->contains('Backtrack limit exhausted');
+        Assert::same(self::json($answer)['kind'], 'limit_exceeded');
     }
 
     public function testWaitTakesOnlyTheEventsAfterTheCursor(): void
@@ -177,7 +178,7 @@ final class TestingApiTest
         $answer = $this->api->eventsWait(self::request("/api/events/wait?type=smtp{$query}"));
 
         Assert::instanceOf($answer, Error::class);
-        Assert::same(self::json($answer), ['message' => "timeout: {$message}", 'code' => 408]);
+        Assert::same(self::json($answer), ['message' => "timeout: {$message}", 'code' => 408, 'kind' => 'timeout']);
     }
 
     #[DataSet(['', 'type: required, an event type or * for any'])]
@@ -199,7 +200,7 @@ final class TestingApiTest
     {
         $answer = $this->api->eventsWait(self::request("/api/events/wait?{$query}"));
 
-        Assert::same(self::json($answer), ['message' => $message, 'code' => 400]);
+        Assert::same(self::json($answer), ['message' => $message, 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testWaitForTheOldestChangesGoesOnFromTheLastEventOfTheAnswer(): void
@@ -342,6 +343,7 @@ final class TestingApiTest
         Assert::same(self::json($this->api->noErrors(self::request("/api/assert/no-errors?since={$since}&until={$until}"))), [
             'message' => 'until: earlier than since',
             'code' => 400,
+            'kind' => 'invalid_argument',
         ]);
     }
 
@@ -387,6 +389,7 @@ final class TestingApiTest
             'message' => 'more than 1000 failures of events pushed out by the events limit, some of them in the period: '
                 . 'raise maxEvents in trap.xml, or check a shorter period',
             'code' => 409,
+            'kind' => 'limit_exceeded',
         ]);
         Assert::same(self::json($api->noErrors(self::request("/api/assert/no-errors{$since}")))['error_count'], 1);
     }
@@ -527,7 +530,7 @@ final class TestingApiTest
     {
         $answer = $this->api->noErrors(self::request("/api/assert/no-errors?{$query}"));
 
-        Assert::same(self::json($answer), ['message' => $message, 'code' => 400]);
+        Assert::same(self::json($answer), ['message' => $message, 'code' => 400, 'kind' => 'invalid_argument']);
     }
 
     public function testNoErrorsRefusesAKindWhoseModuleIsOff(): void
@@ -538,6 +541,7 @@ final class TestingApiTest
         Assert::same(self::json($api->noErrors(self::request('/api/assert/no-errors'))), [
             'message' => 'include: sentry cannot be checked, its module is off',
             'code' => 400,
+            'kind' => 'invalid_argument',
         ]);
         Assert::same(self::json($api->noErrors(self::request('/api/assert/no-errors?include=monolog_error')))['ok'], true);
     }

@@ -194,6 +194,7 @@ final class ServiceTest
         $list = static fn(string $query): object => $service->eventsList(__request: new ServerRequest('GET', "/api/events?{$query}"));
 
         Assert::same($list('where%5Bcolour%5D=red')->httpCode(), 400);
+        Assert::same($list('where%5Bcolour%5D=red')->jsonSerialize()['kind'], 'invalid_argument');
         Assert::same($list('search=a&match=b')->httpCode(), 400);
         $limit = \ini_get('pcre.backtrack_limit');
         $jit = \ini_get('pcre.jit');
@@ -206,6 +207,7 @@ final class ServiceTest
             \ini_set('pcre.jit', (string) $jit);
         }
         Assert::same($failed->httpCode(), 400);
+        Assert::same($failed->jsonSerialize()['kind'], 'limit_exceeded');
     }
 
     public function testListOfTheOldestChangesGoesOnFromTheLastListedEvent(): void
@@ -573,6 +575,7 @@ final class ServiceTest
         }
 
         Assert::same($answer->httpCode(), 400);
+        Assert::same($answer->jsonSerialize()['kind'], 'limit_exceeded');
         Assert::same(\count($storage), 1);
     }
 
@@ -641,6 +644,13 @@ final class ServiceTest
         [$service] = self::service();
 
         Assert::same(self::json($service->settings())['version'], Info::version() . '-trap');
+    }
+
+    public function testSettingsTellTheVersionOfTheApi(): void
+    {
+        [$service] = self::service();
+
+        Assert::same(self::json($service->settings())['api'], ['version' => '1']);
     }
 
     public function testSettingsListEventTypesOfTrap(): void

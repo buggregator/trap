@@ -7,6 +7,30 @@ The API comes with `--ui`, on the UI port (`8000` by default), with the guard of
 It follows the API of [Buggregator Server](https://github.com/buggregator/server): the same routes take the same
 parameters. Trap adds what this page marks as its own; Buggregator Server ignores those.
 
+## Version and errors
+
+`GET /api/settings` gives Trap's own `api.version`, the version of this contract: `"1"`. A client checks it before
+it reads Trap; Buggregator Server leaves it out.
+
+An error answers `{"message": "...", "code": 400}`, as Buggregator Server does, with Trap's own `kind` beside them:
+code branches on the kind, never on the message. The kinds bear the names of the kinds of a failed MCP tool call,
+those that apply here, and `timeout`, the HTTP API's own:
+
+| Kind               | Case                                                                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_argument` | `400`: a parameter it does not take, of no value, of the wrong type or given twice                                                                                                                                       |
+| `limit_exceeded`   | A `400` of a regular expression that hit a PCRE limit, of `match` or of `search` with `regex=true`: try a simpler one. The `409` of [the assert](#asserting-no-errors): the failures of the period were too many to keep |
+| `not_found`        | `404`: no event, trace or other item of the ID, or a route of the UI that Trap has not                                                                                                                                   |
+| `timeout`          | `408`: a wait that ran out; its answer holds what came                                                                                                                                                                   |
+| `internal`         | Anything else, as the `500` of a failure of Trap                                                                                                                                                                         |
+
+A kind it does not know is `internal` to a client: the list grows within a contract version. A `500` over HTTP keeps
+its old `error` field with the message too. The answer of a failed assert with `fail_status` is no
+error: it holds `ok`, not `kind`. A few routes of the web UI answer errors of their own shape, with `error` and no `message`, and without a kind: the Xdebug debugger and the Xdebug trace pages, the
+locks of Ray and the `403` of a page of another origin. A path under `/api/` that no route takes, or a method a route
+does not take, answers a page of the UI a `404` of `not_found`, but another client an empty `404`, and on a port the
+[HTTP dumps](http-dump.md) share it is stored as one: check `api.version` first.
+
 ## Cursors
 
 A test takes a cursor before the code under test runs and passes it as `since` to read only what came after:
@@ -188,10 +212,10 @@ curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | 
   and the answer is always `{"data": [...], "meta": {"cursor": "...", "has_more": false}}`. With `has_more` true,
   more matching events came than `count`, and `meta.cursor` goes on right after the last event of `data`; else it is
   the cursor of the answer. Pass it as `since` of the next wait or list to miss nothing. Its `408` carries the events
-  that came, with `data` and `meta` beside `message` and `code`.
+  that came, with `data` and `meta` beside `message`, `code` and `kind`.
 - `timeout`: `15s` by default, at most `60s`, as `500ms`, `20s`, `1m` or plain seconds: one unit, not `1m30s`.
   On it the answer is `408` with how many matching events came (with `order=oldest`, also `data` and `meta`):
-  `{"message": "timeout: 1 of 2 matching events after 20s", "code": 408}`.
+  `{"message": "timeout: 1 of 2 matching events after 20s", "code": 408, "kind": "timeout"}`.
 
 A parameter it does not know, an empty one (`since=$CURSOR` with the variable unset) or one not in UTF-8 is `400`:
 read as absent, either would widen the wait, and the test could pass on the wrong event.

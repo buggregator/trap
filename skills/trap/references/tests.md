@@ -17,7 +17,7 @@ A test in another language, or a CI script, reads the same data over the HTTP AP
 come, Trap's own `order=oldest` on `/api/events`, `/api/events/wait`, `/api/logs` and `/api/logs/wait` takes the
 changes after `since` oldest first, with no `offset` or `page` (`400`); pass `meta.cursor` on while `meta.has_more`
 is true, which `/api/events` and `/api/logs` also answer for their newest-first pages. Treat the cursor as opaque;
-`since` also takes RFC 3339, Unix seconds or milliseconds. `/api/events` also takes Server's `from`, `to` (Unix seconds or a date) and `page` with `limit`. A
+`since` also takes RFC 3339, Unix seconds or milliseconds. An error answers `{message, code}` with Trap's own `kind`, as a failed MCP tool call names it: `invalid_argument` (`400`), `limit_exceeded` (a regular expression that hit a PCRE limit, the `409` of the assert), `not_found` (`404`), `timeout` (`408` of a wait), `internal`; branch on the kind, never on the message. A failed assert with `fail_status` is no error: it holds `ok`, not `kind`. `GET /api/settings` gives Trap's own `api.version`, now `"1"`: check it first: a path under `/api/` that no route takes answers an empty `404`, and on a port the HTTP dumps share it is stored as one. `/api/events` also takes Server's `from`, `to` (Unix seconds or a date) and `page` with `limit`. A
 cursor of the same Trap process compares the place in the stores, exactly; another one, as after a restart, or a
 plain time compares the time Trap stored an item at, an item changed later included. An empty or unreadable `since`,
 or a time later than Trap's clock, is `400`.
