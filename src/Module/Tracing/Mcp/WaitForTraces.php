@@ -158,58 +158,9 @@ final class WaitForTraces implements WaitingTool
             \sprintf('`timeout` must be a number from 0 to %d.', self::MAX_TIMEOUT),
         );
 
-        $deadline = \hrtime(true) + (int) ($timeout * 1e9);
-        $canWait = \Fiber::getCurrent() !== null;
-        $page = null;
-        $disconnected = $this->caller->isDisconnected(...);
-        while (true) {
-            $seen = $this->store->cursor();
-            $page = $this->list->collect(
-                $since,
-                $filter,
-                $count,
-                // The full scan budget: a short `timeout` still gets the backlog of an older `since` checked
-                budget: $page === null ? null : (float) \max(0, $deadline - \hrtime(true)) / 1e9,
-                stop: $disconnected,
-            );
-            $complete = \count($page['traces']) >= $count;
-            if ($complete || !$canWait || $this->isOver($deadline)) {
-                return $this->result($page, !$complete);
-            }
+        $page = $this->list->wait($since, $filter, $count, $timeout, $this->caller->isDisconnected(...));
 
-            // A pass out of time is followed by another one at once; a change during a pass moves the cursor past
-            // `$seen` and gets a pass too
-            do {
-                \Fiber::suspend();
-            } while (!$page['unchecked'] && $this->store->cursor() === $seen && !$this->isOver($deadline));
-
-            if ($this->isOver($deadline)) {
-                return $this->result($this->withoutEvicted($page), true);
-            }
-        }
-    }
-
-    private function isOver(int $deadline): bool
-    {
-        return \hrtime(true) >= $deadline || $this->caller->isDisconnected();
-    }
-
-    /**
-     * Drops the traces gone from the store since the page was collected: a clear of the web UI doesn't move the
-     * cursor of the store, so it wakes no wait.
-     *
-     * @param TracePage $page
-     *
-     * @return TracePage
-     */
-    private function withoutEvicted(array $page): array
-    {
-        $page['traces'] = \array_values(\array_filter(
-            $page['traces'],
-            fn(array $trace): bool => $this->store->trace($trace['trace_id']) !== null,
-        ));
-
-        return $page;
+        return $this->result($page, \count($page['traces']) < $count);
     }
 
     /**

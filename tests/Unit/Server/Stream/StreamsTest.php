@@ -166,6 +166,24 @@ final class StreamsTest
         Assert::same($this->taken($this->streams->since($afterLog->encode())), ['later', 'later-log']);
     }
 
+    public function testCursorAfterATraceTakesTheTimeOfTheNextOne(): void
+    {
+        $this->store('first');
+        $this->now += 10.0;
+        $this->store('second');
+        $this->now += 10.0;
+        $this->store('third');
+        $this->now += 10.0;
+        $first = $this->telemetry->traces()[\md5('first')];
+
+        $after = $this->streams->cursorAfterTrace($first->seq);
+        $last = $this->streams->cursorAfterTrace($this->telemetry->cursor());
+
+        Assert::same([$after->time, $after->traces], [self::NOW + 10.0, $first->seq]);
+        Assert::same([$after->events, $after->logs], [$this->events->cursor(), $this->journal->cursor()]);
+        Assert::same($last->time, self::NOW + 30.0);
+    }
+
     public function testCursorAfterALogLineGoneTakesTheTimeOfNow(): void
     {
         $this->now += 7.0;

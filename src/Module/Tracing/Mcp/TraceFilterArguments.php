@@ -16,7 +16,7 @@ use Buggregator\Trap\Support\Match\Wildcard;
  * The arguments of the {@see TraceFilter} of `traces_list` and `traces_wait`: the trace filter of the MCP contract.
  *
  * @internal
- * @psalm-internal Buggregator\Trap\Module\Tracing\Mcp
+ * @psalm-internal Buggregator\Trap\Module\Tracing
  */
 final class TraceFilterArguments
 {

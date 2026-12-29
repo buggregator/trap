@@ -30,6 +30,7 @@ use Buggregator\Trap\Module\Sentry\Frontend\ClearController as SentryClearContro
 use Buggregator\Trap\Module\Sentry\Frontend\CronController as SentryCronController;
 use Buggregator\Trap\Module\Sentry\Frontend\LogsController as SentryLogsController;
 use Buggregator\Trap\Module\Sentry\Frontend\QueueController as SentryQueueController;
+use Buggregator\Trap\Module\Tracing\Frontend\TraceListApi;
 use Buggregator\Trap\Module\XDebug\Debugger;
 use Buggregator\Trap\Module\XDebug\Frontend\ApiController as XDebugApiController;
 use Buggregator\Trap\Module\XDebugTrace\Frontend\ApiController as XDebugTraceApiController;
@@ -85,6 +86,7 @@ final class UiControllersTest
                 ProfilerApiController::class,
                 XDebugTraceApiController::class,
                 XDebugApiController::class,
+                TraceListApi::class,
             ],
         );
         Assert::same(

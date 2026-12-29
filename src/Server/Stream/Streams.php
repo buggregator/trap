@@ -10,6 +10,7 @@ use Buggregator\Trap\Server\Event\Record;
 use Buggregator\Trap\Server\Telemetry\Log;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
+use Buggregator\Trap\Server\Telemetry\Trace;
 
 /**
  * The cursors of the HTTP API: one {@see Cursor} for the events, the traces and the log lines of this Trap process.
@@ -69,6 +70,32 @@ final class Streams
             $this->process,
             $record->seq,
             $this->telemetry->cursor(),
+            $this->journal->cursor(),
+        );
+    }
+
+    /**
+     * The cursor right after a trace, for a reader that took the traces up to it in the order of their last changes:
+     * the next read by it goes on from there. Its time is that of the next trace to read, so that a read by time
+     * misses none; its events and log lines are those of now, as of {@see self::cursor()}.
+     *
+     * @param int<0, max> $seq The {@see Trace::$seq} of the last trace taken.
+     */
+    public function cursorAfterTrace(int $seq): Cursor
+    {
+        $time = null;
+        foreach ($this->telemetry->traces() as $trace) {
+            if ($trace->seq > $seq) {
+                $time = $trace->updatedAt;
+                break;
+            }
+        }
+
+        return new Cursor(
+            $time ?? ($this->clock)(),
+            $this->process,
+            $this->events->cursor(),
+            $seq,
             $this->journal->cursor(),
         );
     }
