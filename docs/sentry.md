@@ -233,7 +233,7 @@ it, a field left out keeps its value and a field sent as `null` gets its default
   that checked in least recently. The output of all the runs takes 8 MB at most: above it the oldest runs lose
   theirs.
 - Clearing the Sentry section deletes the runs of the project. The jobs stay, with their config, and keep
-  expecting their slots. `DELETE /api/crons/{slug}?project=` on the port of the web UI deletes a job and its runs.
+  expecting their slots. `DELETE /api/crons/{slug}?project=` of the [HTTP API](http-api.md) deletes a job and its runs.
 - Trap knows one monitor per slug and project, whatever the environment of its check-ins. It raises no issue for
   failed runs, so it ignores `failure_issue_threshold` and `recovery_threshold`.
 - `/ping/...` requests are taken as check-ins on any HTTP port of Trap, so they are no longer

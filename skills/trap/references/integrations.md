@@ -151,8 +151,8 @@ can't send: Trap answers no CORS preflight.
 
 Any HTTP request no other channel takes is caught whole: method, URI, headers, cookies, query, body and uploaded
 files. Point a webhook, an HTTP client or a form at `http://127.0.0.1:8000/<any path>` to see what it really sends.
-Trap answers `404`. Events: `http-dump`, fields `method`, `path`, `host`. With `--ui` on that port, `GET /` and the
-UI's own `/api/...` routes are the UI's, see [server.md](server.md#ports): send to another path. `/ping/...` is a
+Trap answers `404`. Events: `http-dump`, fields `method`, `path`, `host`. The routes of the HTTP API, as `GET /api/events`,
+are no dumps, nor `GET /` with `--ui` on that port, see [server.md](server.md#ports): send to another path. `/ping/...` is a
 [cron ping](#sentry), not a dump, unless the request has `X-Buggregator-Event: http-dump`. A body over
 `TRAP_HTTP_MAX_BODY_SIZE` (128M, counted after decoding too) gets `413`, a `Content-Length` that is not one number
 `400` on any request. A body with `Content-Encoding` is stored decoded, headers as sent: gzip, deflate and zlib
@@ -174,7 +174,7 @@ to 1 KiB, with `request.files_truncated` when any of it is cut. A cut doesn't sp
 ## Web UI: logs, filters, the request of a trace
 
 With `--ui` the user reads Monolog records, Sentry logs and OTel logs on one Logs page (`/logs`), and traces of
-both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs` of the UI port: one stream, newest first, with one level vocabulary (`trace` … `fatal`;
+both sources on the Traces page (`/traces`). The Logs page reads `GET /api/logs` of the HTTP API: one stream, newest first, with one level vocabulary (`trace` … `fatal`;
 Monolog's `WARNING` is `warn`, `CRITICAL` and above `fatal`) and the filters `source`, `level` (comma lists; an
 unknown value is `400`), `channel`, `service`, `trace_id`, `span_id`, `search` (all words in the message or a string
 or number value of context, extra or attributes, not keys; `"quoted phrase"`), `project`, `window`, and Trap's own

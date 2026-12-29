@@ -10,7 +10,7 @@ under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `ServerInfo`
 `Trace\`, log lines in `Log\`, exceptions in `Exception\`. The client has no method for the profiler and Xdebug tools:
 a test doesn't call them.
 
-A test in another language, or a CI script, reads the same data over the HTTP API of the web UI, with `--ui`: take
+A test in another language, or a CI script, reads the same data over the HTTP API, which every HTTP port of Trap answers (or the one of `--api=<port>`): take
 `GET /api/events/cursor` before the code runs, then pass its `cursor` as `since` to `/api/events`, `/api/traces` or
 `/api/logs`, Trap's own parameter there. The lists are pages, the newest first: read every page with the same
 `since` until one is short, then use the `meta.cursor` of the first page as the next `since`. To read events as they
@@ -194,8 +194,9 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
   (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments:
-  `env` refuses their `TRAP_*` variables, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and inherited ones are dropped;
-  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
+  `env` refuses their `TRAP_*` variables, `TRAP_API_PORT`, `TRAP_API_HOST`, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and
+  inherited ones are dropped;
+  `options` refuses `-p`, `--port`, `--mcp`, `--ui`, `--api`, `--lifeline`, `-s`, `--sender`, `-q`, `--quiet` and `--silent`,
   and `-p`, `-s` grouped (`-vp1025`) and a group starting with `-q` (`-qv`) too: Trap's start line tells it took the
   port. Trap gets `XDEBUG_MODE=off` unless `env` names it; Xdebug profiles and traces then need `TRAP_XDEBUG_PATH` and
   `TRAP_XDEBUG_TRACE_PATH` in `env`. It gets `XDEBUG_PROXY_ENABLED=false` unless `env` names it: the debugger opens a

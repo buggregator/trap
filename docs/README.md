@@ -34,7 +34,7 @@
 
 - [Senders](senders.md) - console, files, a remote server, the web UI.
 - [Web UI](web-ui.md) - the `--ui` option.
-- [HTTP API](http-api.md) - the API of the web UI for tests and CI scripts: cursors, `since`,
+- [HTTP API](http-api.md) - the API of every port for the web UI, tests and CI scripts: cursors, `since`,
   waiting for events, traces and log lines, asserting no errors.
 - [MCP server](mcp.md) - the `--mcp` option: Trap for AI agents.
 - [MCP client](mcp-client.md) - `trap()::client()` and `trap()::serve()`: tests that wait for and assert on what the application sent.

@@ -13,7 +13,7 @@ you post to show the user a table, a diff or a chart in the web UI. The full ref
 - The project is the path's `<project>`, else the password of the Basic user `html`, else `X-Buggregator-Project`,
   else `default`.
 - Trap answers `204`; empty markup or other JSON gets `400` with the reason, a body over 1 MiB `413`.
-- The UI runs the page's scripts in a sandboxed frame without an origin: they can't call the UI API or its
+- The UI runs the page's scripts in a sandboxed frame without an origin: they can't call the HTTP API or its
   WebSocket. Put the data the page shows into its markup.
 - A page the user should keep in sight while you work, such as your findings or what to check next: add
   `"is_sticky": true` to keep it on top of the list, and `"replace_key"` to update that one page as you go
@@ -51,5 +51,5 @@ PostgreSQL, FastCGI (a PHP-FPM address that leads to Trap), Redis. Full referenc
   With `format: payload`: `title`, `size`, `format` (`id`, `name`, `hint`; null without a guess), `entropy` in bits
   per byte of the first `entropy_bytes` bytes, and all the bytes as one asset to read with `resources/read`; see
   [mcp.md](mcp.md#assets).
-- With the web UI on, `GET http://127.0.0.1:8000/api/binary/<uuid>` downloads all the bytes; the UI shows a hexdump
+- `GET http://127.0.0.1:8000/api/binary/<uuid>` of the HTTP API downloads all the bytes; the web UI shows a hexdump
   card and a viewer with search, strings and statistics.

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Tests\Unit\Module\Frontend\Http;
 
 use Buggregator\Trap\Module\Frontend\Http\Pipeline;
+use Buggregator\Trap\Tests\Unit\FiberTrait;
 use Internal\Container\ObjectContainer;
 use Nyholm\Psr7\Response;
 use Nyholm\Psr7\ServerRequest;
+use Psr\Http\Message\ResponseInterface;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataSet;
@@ -17,9 +19,21 @@ use Testo\Test;
 #[Test]
 final class PipelineTest
 {
+    use FiberTrait;
+
     public function testUiAnswersItsRequest(): void
     {
         $response = self::pipeline()->handle(new ServerRequest('GET', '/api/version'), self::notFound(...));
+
+        Assert::same($response->getStatusCode(), 200);
+        Assert::true($response->hasHeader(Pipeline::FRONTEND_HEADER));
+    }
+
+    public function testUiAnswersItsPage(): void
+    {
+        $response = $this->runInFiber(
+            static fn(): ResponseInterface => self::pipeline()->handle(new ServerRequest('GET', '/'), self::notFound(...)),
+        );
 
         Assert::same($response->getStatusCode(), 200);
         Assert::true($response->hasHeader(Pipeline::FRONTEND_HEADER));

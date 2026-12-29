@@ -37,6 +37,8 @@ final class Process
         'TRAP_MCP_TOKEN',
         'TRAP_UI_PORT',
         'TRAP_UI_HOST',
+        'TRAP_API_PORT',
+        'TRAP_API_HOST',
         'SHELL_VERBOSITY',
         'TRAP_LIFELINE',
     ];
@@ -153,6 +155,9 @@ final class Process
             \preg_match('/^(?:-[^-ps]*p|--port\b|--mcp\b|--ui\b)/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of trap()::serve(): pass the port or ui there.",
             );
+            \preg_match('/^--api\b/', $option) and throw new \InvalidArgumentException(
+                "`{$option}` would move the HTTP API off the port of trap()::serve().",
+            );
             \preg_match('/^--lifeline\b/', $option) and throw new \InvalidArgumentException(
                 "`{$option}` is set from the arguments of trap()::serve(): pass stopWithParent there.",
             );
@@ -166,6 +171,8 @@ final class Process
             );
         }
         foreach (\array_keys($env) as $name) {
+            \str_starts_with(\strtoupper($name), 'TRAP_API_') && \in_array(\strtoupper($name), self::OWN_ENV, true)
+                and throw new \InvalidArgumentException("`{$name}` would move the HTTP API off the port of trap()::serve().");
             \in_array(\strtoupper($name), self::OWN_ENV, true) and throw new \InvalidArgumentException(
                 "`{$name}` is set by trap()::serve(): the port, host, token, ui and stopWithParent go as its arguments.",
             );

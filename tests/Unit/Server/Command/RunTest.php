@@ -8,6 +8,7 @@ use Buggregator\Trap\Module\Console\ConsoleSender;
 use Buggregator\Trap\Module\Console\Module as ConsoleModule;
 use Buggregator\Trap\Module\Files\BodyToFileSender;
 use Buggregator\Trap\Module\Files\EventsToFileSender;
+use Buggregator\Trap\Module\Frontend\Sender\ApiSender;
 use Buggregator\Trap\Module\Frontend\Sender\FrontendSender;
 use Buggregator\Trap\Module\Mailer\Sender\MailToFileSender;
 use Buggregator\Trap\Module\Mcp\Sender\McpSender;
@@ -53,7 +54,7 @@ final class RunTest
             $container = new ObjectContainer();
             $container->set(new BufferedOutput(), OutputInterface::class);
             $senders = (new Run())->createRegistry($container)
-                ->getSenders(['console', 'file', 'file-body', 'server', 'ui', 'mcp', 'mail-to-file']);
+                ->getSenders(['console', 'file', 'file-body', 'server', 'ui', 'api', 'mcp', 'mail-to-file']);
 
             Assert::same(\array_map(static fn(object $sender): string => $sender::class, $senders), [
                 ConsoleSender::class,
@@ -61,6 +62,7 @@ final class RunTest
                 BodyToFileSender::class,
                 RemoteSender::class,
                 FrontendSender::class,
+                ApiSender::class,
                 McpSender::class,
                 MailToFileSender::class,
             ]);
@@ -70,11 +72,11 @@ final class RunTest
         }
     }
 
-    #[DataSet([[], false, ['console']], 'defaults')]
-    #[DataSet([['--ui' => null, '--mcp' => null, '--xdebug' => null], false, ['console', 'ui', 'mcp', 'xdebug']], 'options')]
-    #[DataSet([['--xdebug' => '9013'], false, ['console', 'xdebug']], 'debugger port')]
-    #[DataSet([[], true, ['console', 'xdebug']], 'debugger of the config')]
-    #[DataSet([['--sender' => ['file']], true, ['file', 'xdebug']], 'senders and the config')]
+    #[DataSet([[], false, ['console', 'api']], 'defaults')]
+    #[DataSet([['--ui' => null, '--mcp' => null, '--xdebug' => null], false, ['console', 'api', 'ui', 'mcp', 'xdebug']], 'options')]
+    #[DataSet([['--xdebug' => '9013'], false, ['console', 'api', 'xdebug']], 'debugger port')]
+    #[DataSet([[], true, ['console', 'api', 'xdebug']], 'debugger of the config')]
+    #[DataSet([['--sender' => ['file']], true, ['file', 'api', 'xdebug']], 'senders and the config')]
     public function testSenders(array $options, bool $enabled, array $senders): void
     {
         $input = new ArrayInput($options, (new Run())->getDefinition());
@@ -82,6 +84,13 @@ final class RunTest
         $xdebug->enabled = $enabled;
 
         Assert::same(Run::senders($input, $xdebug), $senders);
+    }
+
+    public function testApiOptionTakesThePort(): void
+    {
+        $input = new ArrayInput(['--api' => '8001'], (new Run())->getDefinition());
+
+        Assert::same($input->getOption('api'), '8001');
     }
 
     public function testRejectsUnknownSender(): void

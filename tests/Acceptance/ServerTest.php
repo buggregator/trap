@@ -212,6 +212,46 @@ final class ServerTest
         Assert::same($event['payload']['request']['uri'], 'acceptance/shared');
     }
 
+    /**
+     * No `--ui`: the API answers on the traffic port and on the port of the MCP server, and keeps the events for them.
+     */
+    public function testHttpApiAnswersEveryPort(): void
+    {
+        $trap = $this->trap = TrapProcess::start(
+            'api-every-port',
+            ["--port=$this->port", '--sender=file', "--mcp=$this->uiPort"],
+            ['TRAP_TCP_PORTS' => (string) $this->port, 'TRAP_MCP_PORT' => (string) $this->uiPort, 'TRAP_API_PORT' => null],
+            [$this->port, $this->uiPort],
+        );
+
+        TrapProcess::http($this->port, 'POST', '/acceptance/api', '{"order":"acceptance-api"}');
+        $event = $trap->waitForUiEvent($this->uiPort, 'http-dump');
+        [$status, , $settings] = TrapProcess::http($this->port, 'GET', '/api/settings');
+
+        Assert::same($event['payload']['request']['uri'], 'acceptance/api');
+        Assert::same($status, 200);
+        Assert::same(\json_decode($settings, true)['api']['version'], '1');
+    }
+
+    /**
+     * The traffic port takes `/api/...` as an HTTP dump then.
+     */
+    public function testHttpApiKeptToItsPort(): void
+    {
+        $trap = $this->trap = TrapProcess::start(
+            'api-one-port',
+            ["--port=$this->port", '--sender=file', "--api=$this->uiPort"],
+            ['TRAP_TCP_PORTS' => (string) $this->port, 'TRAP_API_PORT' => null],
+            [$this->port, $this->uiPort],
+        );
+
+        [$trafficStatus] = TrapProcess::http($this->port, 'GET', '/api/settings');
+        $event = $trap->waitForUiEvent($this->uiPort, 'http-dump');
+
+        Assert::same($trafficStatus, 404);
+        Assert::same($event['payload']['request']['uri'], 'api/settings');
+    }
+
     public function testMcpServerSharesPortWithUi(): void
     {
         $this->trap = TrapProcess::start(

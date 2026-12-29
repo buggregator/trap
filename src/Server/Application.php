@@ -83,6 +83,7 @@ final class Application implements Processable, Cancellable, Destroyable
 
         $maxBodySize = $this->maxBodySize($this->container->get(App::class)->httpMaxBodySize);
         $modules = $this->container->get(Modules::class);
+        $everyPort = $this->everyPortMiddlewares();
         $middlewares = [
             $this->container->get(Middleware\Resources::class),
             ...$this->httpMiddlewares($modules),
@@ -91,13 +92,13 @@ final class Application implements Processable, Cancellable, Destroyable
         $inspector = $container->make(Inspector::class, [
             'dispatchers' => $this->dispatchers(
                 $modules,
-                new Traffic\Dispatcher\Http($middlewares, maxBodySize: $maxBodySize, logger: $this->logger),
+                new Traffic\Dispatcher\Http([...$everyPort, ...$middlewares], maxBodySize: $maxBodySize, logger: $this->logger),
             ),
         ]);
         $this->processors[] = $inspector;
 
         $map = $this->withSenderPorts($map);
-        $sharedPorts = $this->configureHttpEndpoints($map, $modules, $middlewares, $maxBodySize);
+        $sharedPorts = $this->configureHttpEndpoints($map, $modules, $middlewares, $everyPort, $maxBodySize);
 
         $this->configureFileObserver($modules);
 
@@ -252,6 +253,7 @@ final class Application implements Processable, Cancellable, Destroyable
      *
      * @param SocketServer[] $map
      * @param list<Middleware> $middlewares
+     * @param list<Middleware> $everyPort The middlewares of the endpoints without a port, see {@see Sender\HttpEndpoint}.
      *
      * @return array<int, Inspector> Inspectors for the listened TCP ports that an endpoint shares, by port.
      */
@@ -259,6 +261,7 @@ final class Application implements Processable, Cancellable, Destroyable
         array $map,
         Modules $modules,
         array $middlewares,
+        array $everyPort,
         int $maxBodySize,
     ): array {
         $tcpPorts = \array_map(
@@ -273,14 +276,14 @@ final class Application implements Processable, Cancellable, Destroyable
         $shared = [];
         /** @var array<int, non-empty-string> $hosts The host each endpoint port listens on */
         $hosts = [];
-        foreach ($this->httpEndpoints($tcpPorts) as $endpoint) {
-            if (\in_array($endpoint->port, $tcpPorts, true)) {
-                $hosts[$endpoint->port] = $tcpHosts[$endpoint->port] ?? Sender\HttpEndpoint::DEFAULT_HOST;
-                $this->processors[] = $shared[$endpoint->port] = $this->container->make(Inspector::class, [
+        foreach ($this->httpEndpoints($tcpPorts) as $port => $endpoint) {
+            if (\in_array($port, $tcpPorts, true)) {
+                $hosts[$port] = $tcpHosts[$port] ?? Sender\HttpEndpoint::DEFAULT_HOST;
+                $this->processors[] = $shared[$port] = $this->container->make(Inspector::class, [
                     'dispatchers' => $this->dispatchers(
                         $modules,
                         new Traffic\Dispatcher\Http(
-                            [...$endpoint->middlewares, ...$middlewares],
+                            [...$everyPort, ...$endpoint->middlewares, ...$middlewares],
                             $endpoint->handlers,
                             maxBodySize: $maxBodySize,
                             logger: $this->logger,
@@ -293,7 +296,7 @@ final class Application implements Processable, Cancellable, Destroyable
             $inspector = $this->container->make(Inspector::class, [
                 'dispatchers' => [
                     new Traffic\Dispatcher\Http(
-                        $endpoint->middlewares,
+                        [...$everyPort, ...$endpoint->middlewares],
                         $endpoint->handlers,
                         silentMode: true,
                         maxBodySize: $maxBodySize,
@@ -302,11 +305,11 @@ final class Application implements Processable, Cancellable, Destroyable
                 ],
             ]);
             $this->processors[] = $inspector;
-            $hosts[$endpoint->port] = $endpoint->host ?? Sender\HttpEndpoint::DEFAULT_HOST;
+            $hosts[$port] = $endpoint->host ?? Sender\HttpEndpoint::DEFAULT_HOST;
             $this->prepareServerFiber(
                 new SocketServer(
-                    port: $endpoint->port,
-                    host: $hosts[$endpoint->port],
+                    port: $port,
+                    host: $hosts[$port],
                 ),
                 $inspector,
                 $this->logger,
@@ -314,8 +317,17 @@ final class Application implements Processable, Cancellable, Destroyable
         }
 
         foreach ($this->senders as $sender) {
-            $sender instanceof Sender\ObservesHttpHost
-                and $sender->listensOn($hosts[$sender->httpEndpoint()->port] ?? Sender\HttpEndpoint::DEFAULT_HOST);
+            if (!$sender instanceof Sender\ObservesHttpHost) {
+                continue;
+            }
+
+            $port = $sender->httpEndpoint()->port;
+            $listened = $port === null
+                ? \array_unique([...$tcpHosts, ...$hosts])
+                : [$hosts[$port] ?? Sender\HttpEndpoint::DEFAULT_HOST];
+            foreach ($listened as $host) {
+                $sender->listensOn($host);
+            }
         }
 
         return $shared;
@@ -326,11 +338,11 @@ final class Application implements Processable, Cancellable, Destroyable
      *
      * @param array<array-key, int|null> $tcpPorts
      *
-     * @return array<int, Sender\HttpEndpoint> By port.
+     * @return array<int<1, 65535>, Sender\HttpEndpoint> By port.
      */
     private function httpEndpoints(array $tcpPorts): array
     {
-        /** @var array<int, Sender\HttpEndpoint> $endpoints */
+        /** @var array<int<1, 65535>, Sender\HttpEndpoint> $endpoints */
         $endpoints = [];
         /** @var array<int, class-string> $owners Who gave the host of each port */
         $owners = [];
@@ -341,6 +353,10 @@ final class Application implements Processable, Cancellable, Destroyable
 
             $endpoint = $sender->httpEndpoint();
             $port = $endpoint->port;
+            if ($port === null) {
+                continue;
+            }
+
             $merged = $endpoints[$port] ?? null;
             if ($merged?->host === null) {
                 $endpoint->host === null or $owners[$port] = $sender::class;
@@ -365,6 +381,26 @@ final class Application implements Processable, Cancellable, Destroyable
         }
 
         return $endpoints;
+    }
+
+    /**
+     * The middlewares of the senders' endpoints without a port, for every port, see {@see Sender\HttpEndpoint}.
+     *
+     * @return list<Middleware>
+     */
+    private function everyPortMiddlewares(): array
+    {
+        $middlewares = [];
+        foreach ($this->senders as $sender) {
+            if (!$sender instanceof ServesHttp) {
+                continue;
+            }
+
+            $endpoint = $sender->httpEndpoint();
+            $endpoint->port === null and $middlewares = [...$middlewares, ...$endpoint->middlewares];
+        }
+
+        return $middlewares;
     }
 
     /**

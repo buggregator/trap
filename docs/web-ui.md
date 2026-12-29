@@ -24,7 +24,7 @@ the environment variable wins.
 
 On a shared port the UI takes only its own requests, and the others stay [HTTP dumps](http-dump.md):
 
-- `/`, the files of the UI build and `/api/...` routes the UI has;
+- `/` and the files of the UI build;
 - a page of the UI opened in a browser: a `GET` that accepts `text/html` of `/settings`, `/favorites`, `/logs`,
   `/traces`, `/sentry/...`, `/{type}` or `/{type}/{id}` with an event type of the UI, as `/smtp/{uuid}`;
 - any `/api/...` call made from a page of the UI (`Sec-Fetch-Site: same-origin`), answered 404 when Trap has no
@@ -44,6 +44,8 @@ clients that send no `Origin` header, so another site open in your browser can't
   `proxy_set_header Host $http_host;`). Otherwise its WebSocket and changes, as clearing the events, get `403`.
 - a page without an origin (`Origin: null`), such as the sandboxed frame of an [HTML page](html.md) that runs the
   sender's scripts or a page opened from `file://`, gets `403` with `{"code":"origin_null"}`.
+
+The [HTTP API](http-api.md#port), the `/api/...` routes, answers on every port, with the UI or without it.
 
 Such pages still send events: a request no UI route takes, Sentry's `/api/{project}/envelope/` included, goes on as
 before. Trap checks no `Host` header against DNS rebinding.
@@ -122,7 +124,7 @@ wider bars over a long period. An unfolded line shows the context and extra of a
 a Sentry or OpenTelemetry log, and a line with a trace ID lists the other lines of its request. New lines come in
 live.
 
-The page reads `GET /api/logs` of the UI port: the lines of all three sources, the newest first, as Buggregator
+The page reads `GET /api/logs` of the [HTTP API](http-api.md): the lines of all three sources, the newest first, as Buggregator
 Server 2.21 lists them. Each line has its `source`
 (`monolog`, `sentry`, `otel`) and a `level` of one vocabulary: `trace`, `debug`, `info`, `warn`, `error`, `fatal`.
 Monolog's `WARNING` is `warn`, `NOTICE` is `info`, and `CRITICAL`, `ALERT` and `EMERGENCY` are `fatal`.

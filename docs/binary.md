@@ -31,10 +31,10 @@ api.example.com`.
   - **Strings**: runs of printable ASCII, as the `strings` command finds them; a click shows one in Hex.
   - **Statistics**: the entropy, the share of NUL, control, printable and high bytes, the most frequent bytes, a
     histogram of the byte values and the entropy along the data.
-  - **Download all bytes**: the whole connection, from `GET /api/binary/{uuid}` of the UI port.
+  - **Download all bytes**: the whole connection, from `GET /api/binary/{uuid}` of the [HTTP API](http-api.md).
 
 The page sends no request of its own: its frame has no origin, and Trap refuses such a page the bytes as it refuses
-it the UI API, see [Web UI](web-ui.md). The download is a link, which opens in a new tab.
+it the HTTP API, see [Web UI](web-ui.md). The download is a link, which opens in a new tab.
 
 The feed list `/api/events/preview` and the live feed carry only the card, so a large connection keeps the feed
 light; `/api/event/{uuid}`, which the page of the event loads, and `/api/events` carry the viewer with the bytes.
