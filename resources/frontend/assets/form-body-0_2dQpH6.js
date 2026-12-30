@@ -1,0 +1,1 @@
+const o=e=>e.toLowerCase().startsWith("x-buggregator-detected-"),a=e=>!!e?.includes("x-www-form-urlencoded"),n=e=>{const r=new URLSearchParams(e);return Object.fromEntries([...new Set(r.keys())].map(s=>{const t=r.getAll(s);return[s,t.length>1?t:t[0]]}))};export{a,n as f,o as i};

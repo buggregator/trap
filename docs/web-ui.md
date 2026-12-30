@@ -1,7 +1,7 @@
 # Web UI
 
 The `--ui` option of [`run`](cli.md#run) starts the web interface of the Buggregator Server inside Trap:
-the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.50.0. The CLI marks it experimental.
+the build of [buggregator/frontend](https://github.com/buggregator/frontend) 1.51.0. The CLI marks it experimental.
 
 ```bash
 vendor/bin/trap --ui
@@ -95,7 +95,13 @@ inbox» button of an email (Settings › Email relay says the server can't send 
 the proxy rules, replay and export of HTTP dumps; the Proxy rules tab of HTTP dumps opened by its address says the
 server has no proxy rules. The menu has no LLM calls page, as Trap has no such event type. Opened by its address,
 the page says the server answered 404, and a chat of it says its calls were deleted. The setup guides leave out OTLP
-over gRPC: Trap takes OTLP over HTTP only.
+over gRPC: Trap takes OTLP over HTTP only. The page of an event has no «Same request» section, the setup guide no
+«Connect an agent» step, and the menu no Plugins page; mock services and «Make a card» stay hidden too. The numbers
+in the menu count the events the page has loaded, not all the stored ones, and the «Recent» order of grouped errors
+lists them by count.
+
+Clear and Delete take effect when their «Undo» ends, some seconds later: the UI then deletes only what Trap stored
+until the click, so an event that came meanwhile stays (see [Changing events](http-api.md#changing-events)).
 
 ## Events updated in place
 

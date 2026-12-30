@@ -1,0 +1,1 @@
+import{B as s,C as t}from"./index-B0rnKbH6.js";import{d,o as n,g as l,V as c,b as e,j as p}from"./@vue-DulVp_9c.js";const u=d({__name:"header-toolbar-portal",setup(i){const o=s(),a=t();return(r,_)=>(n(),l(c,{defer:"",to:`#${e(a)}`,disabled:!e(o)},[p(r.$slots,"default")],8,["to","disabled"]))}});export{u as _};

@@ -1,0 +1,1 @@
+import{u as t}from"./use-xdebug-requests-DQD9EaDg.js";import{r as u}from"./@vue-DulVp_9c.js";const e=u(!1);let a=!1;const f=()=>(a||(a=!0,t().getConfig().then(s=>{e.value=!!s?.enabled}).catch(()=>{e.value=!1})),e);export{f as u};

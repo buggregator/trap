@@ -1,0 +1,1 @@
+import{i as a,h as i,I as n,l as o,Q as t}from"./@vue-DulVp_9c.js";const u=Symbol("page-sides"),l=s=>t(u,s),r=s=>{const e=a(u,void 0);return{isOn:o(()=>!!e?.isOn.value),place:o(()=>e?.isOn.value?e.places[s].value:null),use:()=>{e&&(i(()=>e.used[s].value+=1),n(()=>e.used[s].value-=1))}}};export{l as p,r as u};
