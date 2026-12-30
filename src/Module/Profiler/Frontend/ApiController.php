@@ -99,24 +99,31 @@ final class ApiController
     /**
      * @param string $base UUID of the base profile.
      * @param string $compare UUID of the profile to compare with it.
+     * @param string|null $limit The most functions shown: a positive integer, 1000 at most; 100 when null.
      */
     #[StaticRoute(Method::Get, 'api/profiler/compare')]
     #[AssertSuccess(
         Method::Get,
-        'api/profiler/compare?base=0190402f-7eb2&compare=0190402f-7eb3',
-        ['base' => '0190402f-7eb2', 'compare' => '0190402f-7eb3'],
+        'api/profiler/compare?base=0190402f-7eb2&compare=0190402f-7eb3&limit=1000',
+        ['base' => '0190402f-7eb2', 'compare' => '0190402f-7eb3', 'limit' => '1000'],
     ),]
     public function profilerCompare(
         #[QueryParam] string $base = '',
         #[QueryParam] string $compare = '',
+        #[QueryParam] ?string $limit = null,
     ): Message\Comparison|Error {
+        $count = $limit === null ? Message\Comparison::LIMIT : \filter_var($limit, \FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!\is_int($count)) {
+            return new Error('limit: a positive integer', 400);
+        }
+
         $a = $this->profile($base);
         $b = $this->profile($compare);
         if ($a === null || $b === null) {
             return Error::notFound('Profile not found');
         }
 
-        return $this->mapper->compare($a, $b);
+        return $this->mapper->compare($a, $b, \min($count, Message\Comparison::MAX_LIMIT));
     }
 
     /**
