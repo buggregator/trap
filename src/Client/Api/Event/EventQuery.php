@@ -63,6 +63,7 @@ final class EventQuery
     public function type(string ...$types): self
     {
         $types = Check::strings(\array_values($types), 'type');
+        \in_array('*', $types, true) and throw new \InvalidArgumentException('`type` takes no `*`: leave type() out for any type.');
 
         return $this->withFilter('type', \count($types) === 1 ? $types[0] : $types);
     }
@@ -81,7 +82,8 @@ final class EventQuery
 
     /**
      * Only the events whose fields match all of these. A string matches the whole value in any case, `*` standing
-     * for any characters; a number an equal number; a list when any of its values does.
+     * for any characters; a number the value written as that number, as `200` or `0.5`; a list when any of its values
+     * does.
      *
      * Another `where()` adds its fields: an event must match those of both.
      *

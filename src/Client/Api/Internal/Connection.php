@@ -166,7 +166,8 @@ final class Connection
     {
         return match (true) {
             \is_bool($value) => $value ? 'true' : 'false',
-            \is_float($value) => \json_encode($value, self::JSON),
+            // A whole number as the server writes it: a field is matched as text
+            \is_float($value) => \floor($value) === $value && \abs($value) < 1e15 ? (string) (int) $value : \json_encode($value, self::JSON),
             \is_int($value) => (string) $value,
             \is_string($value) => $value,
             default => throw new \InvalidArgumentException('A parameter of a query is a string, a number or a boolean.'),

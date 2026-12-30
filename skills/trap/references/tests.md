@@ -46,7 +46,8 @@ are some, `payload` or `payload_omitted` past 1 MiB; an asset is `{uri, name, mi
 `GET /api/event/{uuid}/assets/{asset}` (the bytes, the `uri` of `assets`, for every event type). A missing event or
 asset is `404`, a `max_length` that is no whole number from 100 of at most 18 digits `400`.
 
-`GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
+`GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; Trap's own
+`from` and `to` (Unix seconds or RFC 3339, once) bound the time the events were caught at; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
 at most, and answers `408` on it. With Trap's own `order=oldest` it waits for the first `count` events after `since`
 instead and always answers `{data, meta: {cursor, has_more}}`, its `408` too, with the events that came. Trap's own
@@ -109,10 +110,11 @@ self::assertStringContainsString('#42', $mail->read());
 ## The queries
 
 Every query: `since()`, `project(...)`, `search('words')`, `match('pcre')`, `from()`/`to()` (timestamp,
-`DateTimeInterface`, ISO 8601, or `5m`), `newest()`, `limit()`. Terminals: `page()`, `all()`, `first()`, `mark()`,
+`DateTimeInterface`, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00`, a date alone as `to()` takes the whole day, or
+`5m`; sent as timestamps), `newest()`, `limit()`. Terminals: `page()`, `all()`, `first()`, `mark()`,
 `wait()`, `waitFor()`.
 
-- `$api->events()`: `type(...)`, `where([field => value])` (`*` for any characters; the fields per type are in
+- `$api->events()`: `type(...)` (no `*`: leave it out for any), `where([field => value])` (`*` for any characters; the fields per type are in
   [mcp.md](mcp.md)), `withText(2_000)` (one more request per event), `limit(50)`, and `clear()`.
 - `$api->traces()`: `traceId(...)`, `source('sentry'|'otel')`, `hasErrors()`, `nPlusOne()`, `service(...)`,
   `name('GET /api/*')`, `minDurationMs()`, `spans(...)`, `minSpans()`, `hasRoot()`, `limit(20)`.
@@ -132,8 +134,9 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 ## Events
 
 `Event`: `uuid`, `type`, `project`, `timestamp`, `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`,
-`text` (with `withText()`). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
-`$api->event($uuid)` throws `NotFound`, `$api->findEvent($uuid)` returns `null`.
+`text` (with `withText()`; `null` for an event gone before it was read). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
+`$api->event($uuid)` throws `NotFound`, `$api->findEvent($uuid)` returns `null`; a UUID that is no lower-case hex
+with dashes is `NotFound` without a request.
 
 `payload()` gives the event as the web UI gets it, read once: `data` (the payload of the type, `null` with `omitted`
 when its JSON passes 1 MiB) and `assets`, the files of a mail, an upload or raw bytes. An `Asset` has `uri`, `name`,

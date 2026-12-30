@@ -301,11 +301,14 @@ $payments = $errors->where(['channel' => 'payments']);
 | `match($pattern)`          | Events whose summary or text matches the PCRE pattern, without delimiters, in any case                                   |
 | `from($time)`, `to($time)` | Events caught from or until the time                                                                                     |
 
-- A time is a timestamp, a `DateTimeInterface`, ISO 8601 (UTC without an offset) or a duration back from now:
-  `30s`, `5m`, `2h`, `1d`, `1w`. A duration counts back from the start of the method that calls the server, and
-  stays fixed for all its calls.
+- A time is a timestamp above 0, a `DateTimeInterface`, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00` (UTC
+  without an offset, or with `Z` or `+02:00`), or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w`. A date
+  alone is the start of its day as `from()` and the end of it as `to()`. The client sends every time as a timestamp,
+  a duration counted back from the start of the method that calls the server, fixed for all its requests.
 - A filter Trap would refuse fails at once with `InvalidArgumentException`: an empty list or string, a search
-  without words, an empty `where`, an empty string, a boolean or `null` in `where`, `5M`.
+  without words, an empty `where`, an empty string, a boolean or `null` in `where`, `type('*')` (leave `type()` out
+  for any type), a date that does not exist, `5M`.
+- A number in `where()` matches the field written as that number: `200` or `0.5`.
 - A condition only narrows a query. Another `where()` adds its fields, and an event must match all of them. A
   condition given again throws `LogicException`, as it would replace the first one and widen the query: a second
   `type()`, `project()`, `search()` or `match()`, `from()` or `to()`, or a `where()` field held already. Build a new
@@ -339,7 +342,7 @@ the page size), `first()` no `limit()`, `wait()` and `waitFor()` neither `newest
 
 An `Event` has the fields of [`GET /api/events`](http-api.md#lists): `uuid`, `type`, `project`, `timestamp` (Unix
 seconds, float), `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`, and `text` with `withText()`: the text of
-`read()` without its header line.
+`read()` without its header line, or `null` for an event gone before its text was read.
 
 ```php
 $event->read();        // the text of the event: a header line, the summary, an empty line, the body
@@ -355,7 +358,8 @@ $event->delete();
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$api->event($uuid)` reads one event by its UUID and throws `NotFound`; `$api->findEvent($uuid)` returns `null`
-  instead.
+  instead. A UUID of other characters than lower-case hex digits and dashes is `NotFound` without a request: Trap
+  would take that path for an HTTP dump.
 - An event calls Trap through the client it came from, with its timeout. A dump of an event shows its data only.
 
 ### Payload and assets
@@ -440,7 +444,8 @@ $client->request('POST', '/checkout');
   `rootStatus`, `timestamp`, `updatedTimestamp`, `durationMs`, `services`, `sources`, `projects`, `spanCount`,
   `errorCount`, `failedSpans`, `exceptions`, `errorLogs`, `nPlusOneCount`. `$row->tree()` reads its spans,
   `$row->read()` its text, as a reader sees it.
-- `$api->trace($traceId)` reads one tree and throws `NotFound`; `$api->findTrace($traceId)` returns `null` instead.
+- `$api->trace($traceId)` reads one tree and throws `NotFound`; `$api->findTrace($traceId)` returns `null` instead. An ID
+  of other characters than letters, digits, `_` and `-` is `NotFound` without a request.
 - A tree holds at most 2 000 spans, the earliest first, by default; `tree(maxSpans: 100)` and
   `trace($id, maxSpans: 100)` take fewer. A tree cut there has `spansOmitted`.
 - With one `project()`, the rows and the trees of a query hold the part of each trace sent to that project; with

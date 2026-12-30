@@ -12,6 +12,9 @@ namespace Buggregator\Trap\Client\Api\Internal;
  */
 final class Check
 {
+    /** The largest number the routes take: 18 digits. */
+    public const MAX_NUMBER = 999_999_999_999_999_999;
+
     /**
      * @param list<string> $values
      *
@@ -141,14 +144,14 @@ final class Check
     }
 
     /**
-     * @param int $max {@see \PHP_INT_MAX} for no upper bound.
+     * @param int $max {@see self::MAX_NUMBER} for no upper bound but the one of the routes.
      *
      * @throws \InvalidArgumentException
      */
     public static function range(int $value, int $min, int $max, string $name): int
     {
         $value >= $min && $value <= $max or throw new \InvalidArgumentException(
-            $max === \PHP_INT_MAX
+            $max === self::MAX_NUMBER
                 ? "`{$name}` takes {$min} or more, got {$value}."
                 : "`{$name}` takes {$min} to {$max}, got {$value}.",
         );

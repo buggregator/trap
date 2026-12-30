@@ -111,7 +111,7 @@ final class LogQueryTest
             'span_id' => 's1',
             'project' => ['shop', 'blog'],
             'match' => 'declin(ed|e)',
-            'from' => '1765102242.0',
+            'from' => '1765102242',
             'since' => 'l.1:1',
             'limit' => '200',
         ]));
@@ -371,9 +371,9 @@ final class LogQueryTest
     public function eventOfAMonologLineIsReadByItsId(): void
     {
         $api = $this->client(
-            self::logs([self::line('u1'), self::line('s1', source: 'sentry')], 'l.1:2'),
+            self::logs([self::line('e1'), self::line('s1', source: 'sentry')], 'l.1:2'),
             FakeTransport::json([
-                'uuid' => 'u1',
+                'uuid' => 'e1',
                 'type' => 'monolog',
                 'project' => 'default',
                 'timestamp' => 1765102242.5,
@@ -382,7 +382,7 @@ final class LogQueryTest
                 'fields' => [],
                 'payload' => [],
             ]),
-            FakeTransport::error(404, 'No event u1.', 'not_found'),
+            FakeTransport::error(404, 'No event e1.', 'not_found'),
         );
         [$monolog, $sentry] = $api->logs()->page()->items;
 
@@ -393,8 +393,17 @@ final class LogQueryTest
         Assert::same($event->summary, 'Payment declined');
         Assert::null($gone);
         Assert::null($sentry->event());
-        Assert::same($this->transport->calls()[1], ['method' => 'GET', 'path' => '/api/event/u1/payload', 'query' => [], 'body' => null]);
+        Assert::same($this->transport->calls()[1], ['method' => 'GET', 'path' => '/api/event/e1/payload', 'query' => [], 'body' => null]);
         Assert::count($this->transport->calls(), 3);
+    }
+
+    public function monologLineOfAnIdThatIsNoUuidHasNoEvent(): void
+    {
+        $api = $this->client(self::logs([self::line('L1')], 'l.1:1'));
+        [$monolog] = $api->logs()->page()->items;
+
+        Assert::null($monolog->event());
+        Assert::count($this->transport->calls(), 1);
     }
 
     /**

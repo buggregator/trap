@@ -12,8 +12,10 @@ use Buggregator\Trap\Client\Api\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Api\Exception\RequestFailed;
 use Buggregator\Trap\Client\Api\Exception\ScanIncomplete;
 use Buggregator\Trap\Client\Api\Exception\WaitTimeout;
+use Buggregator\Trap\Client\Api\Internal\Caller;
 use Buggregator\Trap\Client\Api\Internal\Reader;
 use Buggregator\Trap\Client\Api\Internal\Stream;
+use Buggregator\Trap\Client\Api\Internal\Time;
 use Buggregator\Trap\Client\Api\Internal\Transport\Request;
 use Buggregator\Trap\Client\Api\Internal\Transport\Response;
 use Buggregator\Trap\Client\Api\Mark;
@@ -21,6 +23,7 @@ use Buggregator\Trap\Tests\Unit\Client\Api\Stub\FakeTransport;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Data\DataProvider;
+use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Test;
 
@@ -28,6 +31,9 @@ use Testo\Test;
 #[Covers(EventQuery::class)]
 #[Covers(Reader::class)]
 #[Covers(Stream::class)]
+#[Covers(Event::class)]
+#[Covers(Caller::class)]
+#[Covers(Time::class)]
 final class EventQueryTest
 {
     private const LIST = ['order' => 'oldest', 'limit' => '50'];
@@ -68,6 +74,10 @@ final class EventQueryTest
         yield 'over 100 years' => [static fn(EventQuery $q): EventQuery => $q->from('6000w')];
         yield 'digits as a string' => [static fn(EventQuery $q): EventQuery => $q->from('1765102242')];
         yield 'negative timestamp' => [static fn(EventQuery $q): EventQuery => $q->to(-1)];
+        yield 'zero timestamp' => [static fn(EventQuery $q): EventQuery => $q->to(0)];
+        yield 'date that does not exist' => [static fn(EventQuery $q): EventQuery => $q->from('2026-02-30')];
+        yield 'time of no form' => [static fn(EventQuery $q): EventQuery => $q->from('yesterday')];
+        yield 'wildcard type' => [static fn(EventQuery $q): EventQuery => $q->type('*')];
         yield 'empty time' => [static fn(EventQuery $q): EventQuery => $q->to('')];
         yield 'limit 0' => [static fn(EventQuery $q): EventQuery => $q->limit(0)];
         yield 'limit 201' => [static fn(EventQuery $q): EventQuery => $q->limit(201)];
@@ -148,7 +158,7 @@ final class EventQueryTest
             ],
             'body' => null,
         ]);
-        Assert::string($from)->matchesRegex('/^\d+\.\d+$/');
+        Assert::string($from)->matchesRegex('/^\d+(?:\.\d+)?$/');
         Assert::float((float) $from)->greaterThanOrEqual($before - 300.0)->lessThanOrEqual(\microtime(true) - 300.0);
         Assert::same($text, [
             'method' => 'GET',
@@ -191,6 +201,33 @@ final class EventQueryTest
         Assert::same([$page->items[0]->text, $page->items[1]->text], ['first', '']);
         Assert::same(\array_slice(\array_column($this->transport->calls(), 'path'), 1), ['/api/event/u1/text', '/api/event/u2/text']);
         Assert::same($this->transport->calls()[1]['query'], ['max_length' => '2000']);
+    }
+
+    public function withTextGivesNoTextOfAnEventGoneBeforeItWasRead(): void
+    {
+        $api = $this->client(
+            self::page([self::event('e1'), self::event('e2')], 'e.1:2'),
+            FakeTransport::text("header 1\nfirst"),
+            FakeTransport::error(404, 'No event e2.', 'not_found'),
+        );
+
+        $page = $api->events()->withText()->page();
+
+        Assert::same([$page->items[0]->uuid, $page->items[1]->uuid], ['e1', 'e2']);
+        Assert::same([$page->items[0]->text, $page->items[1]->text], ['first', null]);
+        Assert::same($page->cursor, 'e.1:2');
+    }
+
+    public function withTextFailsOnAnotherFailureOfAText(): never
+    {
+        $api = $this->client(
+            self::page([self::event('e1')], 'e.1:1'),
+            FakeTransport::error(500, 'Broken.', 'internal'),
+        );
+
+        Expect::exception(RequestFailed::class)->withMessageContaining('`GET /api/event/e1/text` failed: Broken.');
+
+        $api->events()->withText()->page();
     }
 
     public function matchIsSentAsItsOwnParameter(): void
@@ -258,8 +295,69 @@ final class EventQueryTest
 
         Assert::same($this->transport->calls()[0]['query'], [
             'from' => '1765102242.25',
-            'to' => '2026-12-07T10:00',
+            'to' => '1796637600',
         ] + self::LIST);
+    }
+
+    public function dateAloneIsItsWholeDay(): void
+    {
+        $api = $this->client(self::page([], 'e.1:0'));
+
+        $api->events()->from('2026-12-07')->to('2026-12-07')->page();
+
+        Assert::same($this->transport->calls()[0]['query'], [
+            'from' => '1796601600',
+            'to' => '1796687999.999999',
+        ] + self::LIST);
+    }
+
+    public function isoWithAnOffsetIsSentInUtc(): void
+    {
+        $api = $this->client(self::page([], 'e.1:0'));
+
+        $api->events()->from('2026-12-07T10:00:00+02:00')->to('2026-12-07T10:00:00.5Z')->page();
+
+        Assert::same($this->transport->calls()[0]['query'], [
+            'from' => '1796630400',
+            'to' => '1796637600.5',
+        ] + self::LIST);
+    }
+
+    public function durationBeforeTheEpochIsSentAsOneSecond(): void
+    {
+        $api = $this->client(self::page([], 'e.1:0'));
+
+        $api->events()->from('3000w')->page();
+
+        Assert::same($this->transport->calls()[0]['query']['from'], '1');
+    }
+
+    public function timeThatIsNoTimeIsRefusedWithoutARequest(): void
+    {
+        $query = Api::create(transport: $this->transport = new FakeTransport())->events();
+
+        foreach ([
+            static fn(): EventQuery => $query->to('2026-02-30'),
+            static fn(): EventQuery => $query->from('2026-12-07T24:00'),
+            static fn(): EventQuery => $query->to(0),
+            static fn(): EventQuery => $query->from(0.0),
+            static fn(): EventQuery => $query->from('60y'),
+        ] as $i => $build) {
+            try {
+                $build();
+                Assert::fail("No exception for #{$i}.");
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        Assert::same($this->transport->requests, []);
+    }
+
+    public function typeTakesNoWildcard(): never
+    {
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessageContaining('`type` takes no `*`: leave type() out for any type.');
+
+        Api::create(transport: new FakeTransport())->events()->type('smtp', '*');
     }
 
     public function serverRefusalIsInvalidArgument(): never
@@ -436,6 +534,54 @@ final class EventQueryTest
         } catch (RequestFailed $e) {
             Assert::same([$e->status, $e->kind, $e->path], [408, 'internal', '/api/events/wait']);
         }
+    }
+
+    #[DataSet([new Response(408, ['Content-Type' => 'text/plain'], 'Request Timeout')], 'not JSON')]
+    #[DataSet([new Response(408, ['Content-Type' => 'application/json'], '"timeout"')], 'JSON other than an object')]
+    public function status408ThatIsNoErrorOfTheApiIsAConnectionFailure(Response $answer): void
+    {
+        $api = $this->client($answer);
+
+        try {
+            $api->events()->since('e.1:0')->wait(timeout: 1);
+            Assert::fail('No exception.');
+        } catch (ConnectionFailed $e) {
+            Assert::string($e->getMessage())->contains('answered HTTP 408');
+            Assert::same($e->status, 408);
+        }
+    }
+
+    public function status408WithoutAKindIsAnError(): void
+    {
+        $api = $this->client(FakeTransport::json(['message' => 'Slow.', 'code' => 408, 'data' => [], 'meta' => ['cursor' => 'e.1:1', 'has_more' => false]], 408));
+
+        try {
+            $api->events()->since('e.1:0')->wait(timeout: 1);
+            Assert::fail('No exception.');
+        } catch (RequestFailed $e) {
+            Assert::same([$e->status, $e->kind, $e->getMessage()], [408, 'internal', '`GET /api/events/wait` failed: Slow.']);
+        }
+    }
+
+    public function firstWaitReadsTheSettingsWithinTheClientsTimeout(): void
+    {
+        $api = $this->client(self::page([self::event('e1')], 'e.1:1'));
+
+        $api->events()->since('e.1:0')->wait(timeout: 5);
+
+        Assert::same(FakeTransport::describe($this->transport->requests[0])['path'], '/api/settings');
+        Assert::same($this->transport->requests[0]->timeout, 5.0);
+        Assert::same($this->transport->requests[1]->timeout, 20.0);
+    }
+
+    public function firstListReadsTheSettingsWithinTheClientsTimeout(): void
+    {
+        $api = $this->client(self::page([], 'e.1:1'));
+
+        $api->events()->page();
+
+        Assert::same($this->transport->requests[0]->timeout, 5.0);
+        Assert::same($this->transport->requests[1]->timeout, 15.0);
     }
 
     public function waitOfNoTimeReadsTheList(): void

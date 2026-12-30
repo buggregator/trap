@@ -127,7 +127,7 @@ final class Trace
      */
     public function read(int $maxLength = 50_000): string
     {
-        $query = ['max_length' => Check::range($maxLength, 100, \PHP_INT_MAX, 'maxLength')];
+        $query = ['max_length' => Check::range($maxLength, 100, Check::MAX_NUMBER, 'maxLength')];
         $this->project === null or $query['project'] = $this->project;
 
         return $this->client->body(TraceTree::path($this->traceId, '/text'), $query);

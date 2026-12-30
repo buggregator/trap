@@ -73,10 +73,12 @@ final class Caller
      */
     public function wait(string $path, array $query, float $serverTime): array
     {
+        $this->connection->ready($this->timeout);
         $response = $this->connection->send('GET', $path, $query, null, $this->timeout + $serverTime);
         if ($response->status === 408) {
-            $answer = $this->connection->decode($response, "GET {$path}");
-            if (($answer['kind'] ?? null) === RequestFailed::TIMEOUT) {
+            /** @var mixed $answer */
+            $answer = \json_decode($response->body, true);
+            if (\is_array($answer) && ($answer['kind'] ?? null) === RequestFailed::TIMEOUT) {
                 return [$answer, true];
             }
         }
@@ -109,6 +111,8 @@ final class Caller
      */
     private function send(string $method, string $path, array $query, ?array $body, float $serverTime): Response
     {
+        // The settings within the client's timeout, not the time a wait may take
+        $this->connection->ready($this->timeout);
         $response = $this->connection->send($method, $path, $query, $body, $this->timeout + $serverTime);
         $response->status >= 200 && $response->status < 300 or throw $this->failure($response, $method, $path, $query);
 

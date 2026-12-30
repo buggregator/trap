@@ -240,13 +240,46 @@ final class TraceTreeTest
         ]);
     }
 
-    public function traceEncodesItsIdInThePath(): void
+    public function traceOfLettersDigitsUnderscoresAndDashesIsRead(): void
     {
         $transport = new FakeTransport(FakeTransport::settings(), FakeTransport::json(self::data()));
 
-        Api::create(transport: $transport)->trace('a/b c#?');
+        Api::create(transport: $transport)->trace('Ab_9-z');
 
-        Assert::string($transport->requests[1]->url)->endsWith('/api/traces/a%2Fb%20c%23%3F/spans?max_spans=2000');
+        Assert::same($transport->requests[1]->url, 'http://127.0.0.1:8000/api/traces/Ab_9-z/spans?max_spans=2000');
+    }
+
+    #[DataSet(['a/b c?'], 'slash, space and question mark')]
+    #[DataSet(['a#b'], 'hash')]
+    #[DataSet(['.ab'], 'text before')]
+    #[DataSet(['ab.'], 'text after')]
+    public function traceOfAnIdOtherThanWordCharactersIsNotFoundWithoutARequest(string $traceId): void
+    {
+        $transport = new FakeTransport();
+        $caller = new Caller(new Connection('http://127.0.0.1:8000', $transport), 5.0);
+
+        try {
+            TraceTree::get($caller, $traceId, 'shop', 7);
+            Assert::fail('No exception.');
+        } catch (NotFound $e) {
+            Assert::same(
+                [$e->method, $e->path, $e->parameters, $e->kind, $e->status],
+                ['GET', '/api/traces/' . \rawurlencode($traceId) . '/spans', [], NotFound::NOT_FOUND, 404],
+            );
+            Assert::same(
+                $e->getMessage(),
+                "No trace of the ID `{$traceId}`: the ID of a trace is letters, digits, `_` and `-`.",
+            );
+        }
+        Assert::same($transport->requests, []);
+    }
+
+    public function traceOfAnIdOtherThanWordCharactersIsNoneToFind(): void
+    {
+        $transport = new FakeTransport();
+
+        Assert::null(Api::create(transport: $transport)->findTrace('a/b c?'));
+        Assert::same($transport->requests, []);
     }
 
     public function getSendsTheProject(): void
@@ -259,9 +292,18 @@ final class TraceTreeTest
         Assert::same($transport->calls()[0]['query'], ['max_spans' => '7', 'project' => 'shop']);
     }
 
-    public function pathEncodesTheTraceId(): void
+    public function pathTakesTheTraceIdAsItIs(): void
     {
-        Assert::same(TraceTree::path('a/b c', '/text'), '/api/traces/a%2Fb%20c/text');
+        Assert::same(TraceTree::path('Ab_9-z', '/text'), '/api/traces/Ab_9-z/text');
+    }
+
+    #[DataSet(["abc\n"], 'line break after')]
+    #[DataSet(['a/b c'], 'slash and space')]
+    public function pathOfAnIdOtherThanWordCharactersIsNotFound(string $traceId): never
+    {
+        Expect::exception(NotFound::class)->withMessageContaining("No trace of the ID `{$traceId}`");
+
+        TraceTree::path($traceId, '/text');
     }
 
     public function traceOfUnknownIdIsNotFound(): void

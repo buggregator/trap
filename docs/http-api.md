@@ -228,6 +228,8 @@ curl -sf "localhost:8000/api/events/wait?type=smtp&since=$CURSOR&timeout=20s" | 
 - `since`: a cursor or a time, as above. Without it, a stored event matches at once.
 - `project`, the feed filters as `level=error`, `not.channel=doctrine` or `tag=release:1.2` (a tag as `name:value`),
   `q`, and Trap's own `where`, `search` and `match`: as on `/api/events`.
+- Trap's own `from` and `to`: the time the events were caught at, Unix seconds or RFC 3339, as on `/api/events`; one
+  given twice or that is no time is `400` here.
 - `count`: how many matching events to wait for, 1 to 100. Without it the answer is the event itself, with it
   `{"data": [...]}`: the newest `count` matching events, the first stored first.
 - `order=oldest`, Trap's own: the first `count` events changed after `since` instead, in the order of their changes,

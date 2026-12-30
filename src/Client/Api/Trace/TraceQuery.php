@@ -181,7 +181,7 @@ final class TraceQuery
      */
     public function minSpans(int $count): self
     {
-        return $this->withFilter('min_spans', Check::range($count, 1, \PHP_INT_MAX, 'minSpans'));
+        return $this->withFilter('min_spans', Check::range($count, 1, Check::MAX_NUMBER, 'minSpans'));
     }
 
     /**

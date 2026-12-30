@@ -10,6 +10,7 @@ use Buggregator\Trap\Client\Api\Exception\InvalidArgument;
 use Buggregator\Trap\Client\Api\Exception\NotFound;
 use Buggregator\Trap\Client\Api\Exception\ScanIncomplete;
 use Buggregator\Trap\Client\Api\Exception\WaitTimeout;
+use Buggregator\Trap\Client\Api\Internal\Check;
 use Buggregator\Trap\Client\Api\Internal\QueryState;
 use Buggregator\Trap\Client\Api\Internal\Reader;
 use Buggregator\Trap\Client\Api\Internal\Stream;
@@ -36,6 +37,7 @@ use Testo\Test;
 #[Covers(Reader::class)]
 #[Covers(Stream::class)]
 #[Covers(QueryState::class)]
+#[Covers(Check::class)]
 final class TraceQueryTest
 {
     private FakeTransport $transport;
@@ -202,7 +204,7 @@ final class TraceQueryTest
                 'n_plus_one' => 'true',
                 'service' => 'shop*',
                 'name' => 'POST /checkout',
-                'min_duration_ms' => '100.0',
+                'min_duration_ms' => '100',
                 'spans' => '[{"op":"http.server"},{"op":"db*","attributes":{"db.system":"mysql"}}]',
                 'min_spans' => '3',
                 'has_root' => 'true',
@@ -471,6 +473,20 @@ final class TraceQueryTest
         Expect::exception(\InvalidArgumentException::class)->withMessage('`minSpans` takes 1 or more, got 0.');
 
         $query->minSpans(0);
+    }
+
+    public function minSpansTakesUpToTheLargestNumberOfTheRoutes(): void
+    {
+        $api = $this->client(FakeTransport::page([], 't.1:0'));
+
+        $api->traces()->minSpans(Check::MAX_NUMBER)->page();
+
+        Assert::same($this->transport->calls()[0]['query'], ['min_spans' => '999999999999999999']);
+
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('`minSpans` takes 1 or more, got 1000000000000000000.');
+
+        $api->traces()->minSpans(Check::MAX_NUMBER + 1);
     }
 
     public function waitForReadsTheTreeOfEachTraceForUntil(): void
@@ -768,11 +784,39 @@ final class TraceQueryTest
         Assert::same($read['query'], ['max_length' => '50000']);
     }
 
-    public function rowEncodesItsTraceIdInThePath(): void
+    public function rowOfAnIdOtherThanWordCharactersHasNoText(): void
+    {
+        $api = $this->client(FakeTransport::page([self::trace('a/b c?')], 't.1:1'));
+        [$row] = $api->traces()->page()->items;
+
+        try {
+            $row->read();
+            Assert::fail('No exception.');
+        } catch (NotFound $notFound) {
+            Assert::same($notFound->path, '/api/traces/a%2Fb%20c%3F/text');
+        }
+        Assert::count($this->transport->requests, 2);
+    }
+
+    public function rowOfAnIdOtherThanWordCharactersHasNoTree(): void
+    {
+        $api = $this->client(FakeTransport::page([self::trace('a/b c?')], 't.1:1'));
+        [$row] = $api->traces()->page()->items;
+
+        try {
+            $row->tree();
+            Assert::fail('No exception.');
+        } catch (NotFound $notFound) {
+            Assert::same($notFound->path, '/api/traces/a%2Fb%20c%3F/spans');
+        }
+        Assert::count($this->transport->requests, 2);
+    }
+
+    public function rowOfAWordIdReadsItsTreeAndText(): void
     {
         $api = $this->client(
-            FakeTransport::page([self::trace('a/b c?')], 't.1:1'),
-            self::tree('a/b c?', ['x']),
+            FakeTransport::page([self::trace('Ab_9-z')], 't.1:1'),
+            self::tree('Ab_9-z', ['x']),
             FakeTransport::text('trace'),
         );
         [$row] = $api->traces()->page()->items;
@@ -780,8 +824,21 @@ final class TraceQueryTest
         $row->tree();
         $row->read();
 
-        Assert::string($this->transport->requests[2]->url)->contains('/api/traces/a%2Fb%20c%3F/spans?max_spans=2000');
-        Assert::string($this->transport->requests[3]->url)->contains('/api/traces/a%2Fb%20c%3F/text?max_length=50000');
+        Assert::same($this->transport->requests[2]->url, 'http://127.0.0.1:8000/api/traces/Ab_9-z/spans?max_spans=2000');
+        Assert::same($this->transport->requests[3]->url, 'http://127.0.0.1:8000/api/traces/Ab_9-z/text?max_length=50000');
+    }
+
+    public function readTakesALengthUpToTheLargestNumberOfTheRoutes(): void
+    {
+        $api = $this->client(FakeTransport::page([self::trace('a')], 't.1:1'), FakeTransport::text('trace'));
+        [$row] = $api->traces()->page()->items;
+
+        Assert::same($row->read(Check::MAX_NUMBER), 'trace');
+        Assert::same($this->transport->calls()[1]['query'], ['max_length' => '999999999999999999']);
+
+        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('maxLength');
+
+        $row->read(Check::MAX_NUMBER + 1);
     }
 
     public function readRefusesALengthBelowAHundred(): never

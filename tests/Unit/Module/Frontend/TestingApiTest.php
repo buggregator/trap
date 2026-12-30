@@ -113,6 +113,22 @@ final class TestingApiTest
         Assert::same($wait('type=monolog&search=a&match=b')->httpCode(), 400);
     }
 
+    /**
+     * Trap's own, as on `/api/events`: the time the events were caught at.
+     */
+    #[DataSet(['from=1.5', 'late'])]
+    #[DataSet(['to=1.5', 'early'])]
+    #[DataSet(['from=1970-01-01T00:00:02Z&to=1970-01-01T00:00:03Z', 'late'], 'RFC 3339')]
+    public function testWaitTakesTheTimeOfTheEvents(string $query, string $uuid): void
+    {
+        $this->events->add(new Event('early', 'smtp', [], 1.0));
+        $this->events->add(new Event('late', 'smtp', [], 2.0));
+
+        $answer = $this->api->eventsWait(self::request("/api/events/wait?type=smtp&{$query}"));
+
+        Assert::same(self::json($answer)['uuid'], $uuid);
+    }
+
     public function testWaitWithAPatternThatHitsALimitIsRefused(): void
     {
         $this->events->add(self::monolog('long', 'ERROR', \str_repeat('a', 40) . 'b'));
@@ -196,6 +212,9 @@ final class TestingApiTest
     #[DataSet(['type=smtp&since=soon', 'since: not a cursor or a time: "soon" (a cursor, RFC 3339 or Unix seconds)'])]
     #[DataSet(['type=smtp&order=first', 'order: newest or oldest'])]
     #[DataSet(['type=smtp&order=oldest&order=oldest', 'order: newest or oldest'])]
+    #[DataSet(['type=smtp&from=soon', 'from: once, as Unix seconds above 0 or an RFC 3339 time, as 2026-12-25T10:00:00Z'])]
+    #[DataSet(['type=smtp&to=0', 'to: once, as Unix seconds above 0 or an RFC 3339 time, as 2026-12-25T10:00:00Z'])]
+    #[DataSet(['type=smtp&to=1&to=2', 'to: once, as Unix seconds above 0 or an RFC 3339 time, as 2026-12-25T10:00:00Z'])]
     public function testWaitRefusesWhatItCannotRead(string $query, string $message): void
     {
         $answer = $this->api->eventsWait(self::request("/api/events/wait?{$query}"));

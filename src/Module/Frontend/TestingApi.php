@@ -113,7 +113,9 @@ final class TestingApi implements StoreListener
      * Waits for the events of `type` (`*` for any; Trap's own: a repeated one for any of them) with the filters of
      * the feed and `q`, after `since`, and Trap's own `where`, `search` and `match` of {@see EventViewApi}: the newest
      * `count` of them, the first stored first. Without `count` the answer is the one event, with it `{"data": [...]}`.
-     * `timeout` is `15s` by default, `60s` at most; on it the answer is `408`.
+     * `timeout` is `15s` by default, `60s` at most; on it the answer is `408`. Trap's own `from` and `to` bound the time
+     * the events were caught at, as on `/api/events`; one given twice or not read as a time is refused, as it would
+     * widen the wait.
      *
      * Trap's own `order=oldest` waits for the first `count` events changed after `since`, in the order of their changes,
      * as a reader by cursor takes them, and always answers `{"data": [...], "meta": {"cursor", "has_more"}}`: the
@@ -129,7 +131,14 @@ final class TestingApi implements StoreListener
         $params = EventQuery::params($query);
         try {
             $match = $this->views->take($params);
-            LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count', 'order'], self::FILTERS);
+            LongPoll::check($params, ['type', 'project', 'since', 'q', 'timeout', 'count', 'order', 'from', 'to'], self::FILTERS);
+            foreach (['from', 'to'] as $bound) {
+                $values = $params[$bound] ?? null;
+                $values === null || \count($values) === 1 && EventQuery::time($values[0]) !== null
+                    or throw new \InvalidArgumentException(
+                        "{$bound}: once, as Unix seconds above 0 or an RFC 3339 time, as 2026-12-25T10:00:00Z",
+                    );
+            }
             $order = $params['order'] ?? ['newest'];
             $order === ['newest'] || $order === ['oldest'] or throw new \InvalidArgumentException('order: newest or oldest');
             $oldest = $order === ['oldest'];

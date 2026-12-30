@@ -23,9 +23,9 @@ use Testo\Test;
 #[Covers(Event::class)]
 final class PayloadTest
 {
-    private const URI = '/api/event/u1/assets/a1';
+    private const URI = '/api/event/e1/assets/a1';
     private const EVENT = [
-        'uuid' => 'u1',
+        'uuid' => 'e1',
         'type' => 'smtp',
         'project' => 'default',
         'timestamp' => 1765102242.5,
@@ -33,7 +33,7 @@ final class PayloadTest
         'summary' => 'Order confirmed',
     ];
     private const ASSET = ['uri' => self::URI, 'name' => 'invoice.pdf', 'mime_type' => 'application/pdf', 'size' => 4];
-    private const PAYLOAD_CALL = ['method' => 'GET', 'path' => '/api/event/u1/payload', 'query' => [], 'body' => null];
+    private const PAYLOAD_CALL = ['method' => 'GET', 'path' => '/api/event/e1/payload', 'query' => [], 'body' => null];
 
     private FakeTransport $transport;
 
@@ -43,7 +43,7 @@ final class PayloadTest
             self::EVENT + ['payload' => ['subject' => 'Order confirmed', 'link' => self::URI], 'assets' => [self::ASSET]],
         ));
 
-        $payload = $api->event('u1')->payload();
+        $payload = $api->event('e1')->payload();
 
         Assert::same($payload->data, ['subject' => 'Order confirmed', 'link' => self::URI]);
         Assert::null($payload->omitted);
@@ -60,7 +60,7 @@ final class PayloadTest
         $api = $this->client(
             FakeTransport::page([[
                 'source' => 'monolog',
-                'id' => 'u1',
+                'id' => 'e1',
                 'level' => 'error',
                 'level_name' => 'ERROR',
                 'body' => 'Order confirmed',
@@ -78,7 +78,7 @@ final class PayloadTest
         $payload = $api->logs()->page()->items[0]->event()?->payload();
 
         Assert::same($payload?->data, ['message' => 'Order confirmed']);
-        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/logs', '/api/event/u1/payload']);
+        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/logs', '/api/event/e1/payload']);
     }
 
     public function listedEventReadsItsPayloadOnce(): void
@@ -101,16 +101,16 @@ final class PayloadTest
     {
         $api = $this->client(
             FakeTransport::json(self::EVENT + ['payload' => ['v' => 1]]),
-            FakeTransport::json(['uuid' => 'u0', 'is_pinned' => true]),
-            FakeTransport::json(['uuid' => 'u0', 'is_pinned' => false]),
+            FakeTransport::json(['uuid' => 'e0', 'is_pinned' => true]),
+            FakeTransport::json(['uuid' => 'e0', 'is_pinned' => false]),
         );
-        $event = $api->event('u1');
+        $event = $api->event('e1');
 
         $pinned = $event->pin();
         $unpinned = $pinned->unpin();
 
-        Assert::same([$pinned->uuid, $pinned->payload()->data, $unpinned->payload()->data], ['u0', ['v' => 1], ['v' => 1]]);
-        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/event/u1/payload', '/api/event/u1/pin', '/api/event/u0/pin']);
+        Assert::same([$pinned->uuid, $pinned->payload()->data, $unpinned->payload()->data], ['e0', ['v' => 1], ['v' => 1]]);
+        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/event/e1/payload', '/api/event/e1/pin', '/api/event/e0/pin']);
     }
 
     public function payloadTooLargeIsOmitted(): void
@@ -119,7 +119,7 @@ final class PayloadTest
             self::EVENT + ['payload_omitted' => ['reason' => 'too_large', 'size' => 13002342, 'limit' => 1048576], 'assets' => [self::ASSET]],
         ));
 
-        $payload = $api->event('u1')->payload();
+        $payload = $api->event('e1')->payload();
 
         Assert::null($payload->data);
         Assert::instanceOf($payload->omitted, PayloadOmitted::class);
@@ -131,7 +131,7 @@ final class PayloadTest
     {
         $event = $this->client(FakeTransport::json(
             self::EVENT + ['payload_omitted' => ['reason' => 'too_large', 'size' => 2]],
-        ))->event('u1');
+        ))->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`limit` of `payload_omitted`');
 
@@ -142,13 +142,13 @@ final class PayloadTest
     {
         $api = $this->client(FakeTransport::json(self::EVENT + ['payload' => []]));
 
-        Assert::same($api->event('u1')->payload()->data, []);
+        Assert::same($api->event('e1')->payload()->data, []);
     }
 
     public function answerWithoutPayloadOrOmittedIsAProtocolError(): never
     {
         $api = $this->client(FakeTransport::json(self::EVENT));
-        $event = $api->event('u1');
+        $event = $api->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`payload` and `payload_omitted`');
 
@@ -159,9 +159,9 @@ final class PayloadTest
     {
         $api = $this->client(
             FakeTransport::json(self::EVENT + ['payload' => ['v' => 1]]),
-            FakeTransport::json(['uuid' => 'u1', 'is_pinned' => true]),
+            FakeTransport::json(['uuid' => 'e1', 'is_pinned' => true]),
         );
-        $event = $api->event('u1');
+        $event = $api->event('e1');
         $payload = $event->payload();
 
         $pinned = $event->pin();
@@ -175,7 +175,7 @@ final class PayloadTest
         $api = $this->client(FakeTransport::json(
             self::EVENT + ['payload' => [], 'payload_omitted' => ['reason' => 'too_large', 'size' => 2, 'limit' => 1]],
         ));
-        $event = $api->event('u1');
+        $event = $api->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`payload` and `payload_omitted`');
 
@@ -187,7 +187,7 @@ final class PayloadTest
         $api = $this->client(FakeTransport::json(
             self::EVENT + ['payload' => [], 'assets' => [['uri' => self::URI, 'name' => 'a', 'mime_type' => null]]],
         ));
-        $event = $api->event('u1');
+        $event = $api->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('`size` of an asset');
 
@@ -197,7 +197,7 @@ final class PayloadTest
     public function assetWithEmptyUriIsAProtocolError(): never
     {
         $api = $this->client(FakeTransport::json(self::EVENT + ['payload' => [], 'assets' => [['uri' => ''] + self::ASSET]]));
-        $event = $api->event('u1');
+        $event = $api->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining('no path as its `uri`');
 
@@ -208,11 +208,11 @@ final class PayloadTest
     {
         $api = $this->client(
             FakeTransport::page([self::EVENT], 'e.1:1'),
-            FakeTransport::error(404, 'No event u1.', 'not_found'),
+            FakeTransport::error(404, 'No event e1.', 'not_found'),
         );
         [$event] = $api->events()->page()->items;
 
-        Expect::exception(NotFound::class)->withMessageContaining('`GET /api/event/u1/payload` failed');
+        Expect::exception(NotFound::class)->withMessageContaining('`GET /api/event/e1/payload` failed');
 
         $event->payload();
     }

@@ -5,26 +5,30 @@ declare(strict_types=1);
 namespace Buggregator\Trap\Client\Api\Internal;
 
 /**
- * The time arguments `from` and `to`: checked as the server would, and with a duration turned into a timestamp
- * once per terminal method, so that a loop of calls keeps one window.
+ * The time arguments `from` and `to`, sent as timestamps: the routes of events, traces and logs read other forms of a
+ * time each their own way. A duration turns into a timestamp once per terminal method, so that a loop of calls keeps
+ * one window.
  *
  * @internal
  */
 final class Time
 {
-    /** Seconds of a duration unit; lower case only, as the server takes them. */
+    /** Seconds of a duration unit; lower case only. */
     private const UNITS = ['s' => 1.0, 'm' => 60.0, 'h' => 3600.0, 'd' => 86400.0, 'w' => 604800.0];
 
-    /** Seconds of the longest duration the server takes: 100 years of 365.25 days. */
+    /** Seconds of the longest duration: 100 years of 365.25 days. */
     private const MAX_DURATION = 3_155_760_000.0;
 
     /** The last second of the year 9999. */
     private const MAX_TIMESTAMP = 253_402_300_799.0;
 
+    /** ISO 8601 as a date, or a date and a time in UTC or with an offset. */
+    private const ISO = '/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,6}))?)?(Z|[+-](?:0\d|1[0-4]):[0-5]\d)?)?\z/';
+
     /**
-     * @param string $name The argument, for the message.
+     * @param 'from'|'to' $name The argument: a date alone is the start of its day as `from`, the end as `to`.
      *
-     * @return float|non-empty-string A timestamp, or a string of ISO 8601 or a duration.
+     * @return float|non-empty-string A timestamp, or a duration to fix with {@see fix()}.
      *
      * @throws \InvalidArgumentException
      */
@@ -35,8 +39,8 @@ final class Time
         }
 
         if (!\is_string($time)) {
-            \is_finite((float) $time) && $time >= 0 && $time <= self::MAX_TIMESTAMP
-                or throw new \InvalidArgumentException("`{$name}` must be a Unix timestamp from 0 to the year 9999.");
+            \is_finite((float) $time) && $time > 0 && $time <= self::MAX_TIMESTAMP
+                or throw new \InvalidArgumentException("`{$name}` must be a Unix timestamp above 0 to the year 9999.");
 
             return (float) $time;
         }
@@ -48,27 +52,31 @@ final class Time
             "`{$name}` takes a timestamp as a number, not as the string `{$time}`.",
         );
         if (\preg_match('/^\d+(?:\.\d+)?\s*[a-z]+$/i', $time) === 1) {
-            self::duration($time) ?? throw new \InvalidArgumentException(
+            $seconds = self::duration($time) ?? throw new \InvalidArgumentException(
                 "`{$name}` takes a duration with a unit of s, m, h, d or w in lower case, as `5m`; got `{$time}`.",
             );
-            self::duration($time) <= self::MAX_DURATION or throw new \InvalidArgumentException(
+            $seconds <= self::MAX_DURATION or throw new \InvalidArgumentException(
                 "`{$name}` takes a duration of at most 100 years; got `{$time}`.",
             );
+
+            return $time;
         }
 
-        return $time;
+        return self::iso($time, $name === 'to') ?? throw new \InvalidArgumentException(
+            "`{$name}` takes a timestamp, a DateTimeInterface, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00` (UTC"
+            . " without an offset), or a duration as `5m`; got `{$time}`.",
+        );
     }
 
     /**
-     * A duration as the timestamp it counts back to from `$now`; any other time as it is.
+     * A duration as the timestamp it counts back to from `$now`, one second after 1970 at the earliest; a timestamp
+     * as it is.
      *
      * @param float $now Unix time, in seconds.
      */
-    public static function fix(float|string $time, float $now): float|string
+    public static function fix(float|string $time, float $now): float
     {
-        $seconds = \is_string($time) ? self::duration($time) : null;
-
-        return $seconds === null ? $time : \max(0.0, $now - $seconds);
+        return \is_string($time) ? \max(1.0, $now - (float) self::duration($time)) : $time;
     }
 
     /**
@@ -79,5 +87,39 @@ final class Time
         return \preg_match('/^(\d+(?:\.\d+)?)\s*([smhdw])$/', $time, $match) === 1
             ? (float) $match[1] * self::UNITS[$match[2]]
             : null;
+    }
+
+    /**
+     * The timestamp of ISO 8601; null for another string or a date that does not exist.
+     *
+     * @param bool $end A date alone is the last microsecond of its day.
+     */
+    private static function iso(string $time, bool $end): ?float
+    {
+        if (\preg_match(self::ISO, $time, $m, \PREG_UNMATCHED_AS_NULL) !== 1) {
+            return null;
+        }
+
+        [, $year, $month, $day, $hour, $minute, $second, $fraction, $offset] = $m;
+        if (!\checkdate((int) $month, (int) $day, (int) $year) || (int) $hour > 23 || (int) $minute > 59 || (int) $second > 59) {
+            return null;
+        }
+
+        $date = new \DateTimeImmutable(\sprintf(
+            '%s-%s-%sT%s:%s:%s.%s%s',
+            (string) $year,
+            (string) $month,
+            (string) $day,
+            $hour ?? '00',
+            $minute ?? '00',
+            $second ?? '00',
+            \str_pad($fraction ?? '', 6, '0'),
+            $offset ?? 'Z',
+        ));
+        $stamp = (float) $date->format('U.u');
+        $hour === null && $end and $stamp += 86_400.0 - 0.000_001;
+
+        // The end of the last day is the last second the routes take
+        return $stamp > 0 && $stamp <= self::MAX_TIMESTAMP + 1.0 ? \min($stamp, self::MAX_TIMESTAMP) : null;
     }
 }

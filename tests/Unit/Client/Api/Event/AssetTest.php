@@ -22,10 +22,10 @@ use Testo\Test;
 #[Covers(Caller::class)]
 final class AssetTest
 {
-    private const URI = '/api/event/u1/assets/a1';
+    private const URI = '/api/event/e1/assets/a1';
     private const ASSET = ['uri' => self::URI, 'name' => 'a.bin', 'mime_type' => null, 'size' => 3];
     private const EVENT = [
-        'uuid' => 'u1',
+        'uuid' => 'e1',
         'type' => 'http-dump',
         'project' => 'default',
         'timestamp' => 1765102242.5,
@@ -59,7 +59,7 @@ final class AssetTest
         $asset = $this->asset(FakeTransport::text('one'), FakeTransport::text('two'));
 
         Assert::same([$asset->read(), $asset->read()], ['one', 'two']);
-        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/event/u1/payload', self::URI, self::URI]);
+        Assert::same(\array_column($this->transport->calls(), 'path'), ['/api/event/e1/payload', self::URI, self::URI]);
     }
 
     public function readWaitsTheTimeoutOfTheClient(): void
@@ -69,7 +69,7 @@ final class AssetTest
             FakeTransport::json(self::EVENT),
             FakeTransport::text(''),
         );
-        $asset = Api::create(transport: $this->transport)->withTimeout(30.0)->event('u1')->payload()->assets[0];
+        $asset = Api::create(transport: $this->transport)->withTimeout(30.0)->event('e1')->payload()->assets[0];
 
         $asset->read();
 
@@ -78,7 +78,7 @@ final class AssetTest
 
     public function assetOfEventGoneIsNotFound(): void
     {
-        $asset = $this->asset(FakeTransport::error(404, 'No asset a1 of the event u1.', 'not_found'));
+        $asset = $this->asset(FakeTransport::error(404, 'No asset a1 of the event e1.', 'not_found'));
 
         try {
             $asset->read();
@@ -88,12 +88,12 @@ final class AssetTest
                 [$notFound->method, $notFound->path, $notFound->parameters, $notFound->kind, $notFound->status],
                 ['GET', self::URI, [], NotFound::NOT_FOUND, 404],
             );
-            Assert::same($notFound->getMessage(), '`GET ' . self::URI . '` failed: No asset a1 of the event u1.');
+            Assert::same($notFound->getMessage(), '`GET ' . self::URI . '` failed: No asset a1 of the event e1.');
         }
     }
 
-    #[DataSet(['buggregator://events/u1/assets/a1'], 'resource URI')]
-    #[DataSet(['api/event/u1/assets/a1'], 'relative path')]
+    #[DataSet(['buggregator://events/e1/assets/a1'], 'resource URI')]
+    #[DataSet(['api/event/e1/assets/a1'], 'relative path')]
     #[DataSet([''], 'empty')]
     public function uriThatIsNoPathIsAProtocolError(string $uri): never
     {
@@ -101,7 +101,7 @@ final class AssetTest
             FakeTransport::settings(),
             FakeTransport::json(['assets' => [['uri' => $uri] + self::ASSET]] + self::EVENT),
         );
-        $event = Api::create(transport: $this->transport)->event('u1');
+        $event = Api::create(transport: $this->transport)->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining("An asset has no path as its `uri`: `{$uri}`.");
 
@@ -117,7 +117,7 @@ final class AssetTest
             FakeTransport::settings(),
             FakeTransport::json(['assets' => [[$key => $value] + self::ASSET]] + self::EVENT),
         );
-        $event = Api::create(transport: $this->transport)->event('u1');
+        $event = Api::create(transport: $this->transport)->event('e1');
 
         Expect::exception(ProtocolError::class)->withMessageContaining($message);
 
@@ -140,6 +140,6 @@ final class AssetTest
     {
         $this->transport = new FakeTransport(FakeTransport::settings(), FakeTransport::json(self::EVENT), ...$answers);
 
-        return Api::create(transport: $this->transport)->event('u1')->payload()->assets[0];
+        return Api::create(transport: $this->transport)->event('e1')->payload()->assets[0];
     }
 }

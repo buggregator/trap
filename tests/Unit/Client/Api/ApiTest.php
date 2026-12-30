@@ -279,23 +279,68 @@ final class ApiTest
 
     public function eventIsReadByItsPayload(): void
     {
-        $transport = new FakeTransport(FakeTransport::settings(), FakeTransport::json(self::payload('a b')));
+        $uuid = '0198c2d4-7a54-7b81-9b8e-3cf7c6c3a6b1';
+        $transport = new FakeTransport(FakeTransport::settings(), FakeTransport::json(self::payload($uuid)));
 
-        $event = Api::create(transport: $transport)->event('a b');
+        $event = Api::create(transport: $transport)->event($uuid);
 
-        Assert::same($event->uuid, 'a b');
-        Assert::same($transport->calls()[0]['path'], '/api/event/a b/payload');
-        Assert::string($transport->requests[1]->url)->contains('/api/event/a%20b/payload');
+        Assert::same($event->uuid, $uuid);
+        Assert::same($transport->calls()[0]['path'], "/api/event/{$uuid}/payload");
+        Assert::same($transport->requests[1]->url, "http://127.0.0.1:8000/api/event/{$uuid}/payload");
     }
 
     public function findEventIsNullForAnEventThatIsNotThere(): void
     {
-        $api = Api::create(transport: new FakeTransport(
-            FakeTransport::settings(),
-            FakeTransport::error(404, 'No event', 'not_found'),
-        ));
+        $transport = new FakeTransport(FakeTransport::settings(), FakeTransport::error(404, 'No event', 'not_found'));
 
-        Assert::null($api->findEvent('u1'));
+        Assert::null(Api::create(transport: $transport)->findEvent('e1'));
+        Assert::same(\array_column($transport->calls(), 'path'), ['/api/event/e1/payload']);
+    }
+
+    #[DataSet(['U1'], 'upper case')]
+    #[DataSet(['0198C2D4-7A54'], 'upper-case hex')]
+    #[DataSet(['a b'], 'space')]
+    #[DataSet(['../settings'], 'another path')]
+    public function eventOfAUuidOtherThanLowerCaseHexIsNotFoundWithoutARequest(string $uuid): void
+    {
+        $transport = new FakeTransport();
+        $api = Api::create(transport: $transport);
+
+        try {
+            $api->event($uuid);
+            Assert::fail('No exception.');
+        } catch (NotFound $e) {
+            Assert::same($e->method, 'GET');
+            Assert::same($e->path, '/api/event/' . \rawurlencode($uuid) . '/payload');
+            Assert::same($e->parameters, []);
+            Assert::same($e->kind, 'not_found');
+            Assert::same($e->status, 404);
+            Assert::string($e->getMessage())->contains("No event of the UUID `{$uuid}`");
+        }
+        Assert::null($api->findEvent($uuid));
+        Assert::same($transport->requests, []);
+    }
+
+    #[DataSet(['a/b c?'], 'slash, space and question mark')]
+    #[DataSet(['a.b'], 'dot')]
+    public function traceOfAnIdOtherThanWordCharactersIsNotFoundWithoutARequest(string $traceId): void
+    {
+        $transport = new FakeTransport();
+        $api = Api::create(transport: $transport);
+
+        try {
+            $api->trace($traceId);
+            Assert::fail('No exception.');
+        } catch (NotFound $e) {
+            Assert::same($e->method, 'GET');
+            Assert::same($e->path, '/api/traces/' . \rawurlencode($traceId) . '/spans');
+            Assert::same($e->parameters, []);
+            Assert::same($e->kind, 'not_found');
+            Assert::same($e->status, 404);
+            Assert::string($e->getMessage())->contains("No trace of the ID `{$traceId}`");
+        }
+        Assert::null($api->findTrace($traceId));
+        Assert::same($transport->requests, []);
     }
 
     public function findTraceIsNullForATraceThatIsNotThere(): void
@@ -312,7 +357,10 @@ final class ApiTest
     }
 
     #[DataSet([['a' => 'x'], 'a=x'], 'string')]
-    #[DataSet([['a' => 1, 'b' => 1.5, 'c' => 2.0], 'a=1&b=1.5&c=2.0'], 'numbers')]
+    #[DataSet([['a' => 1, 'b' => 1.5, 'c' => 2.0, 'd' => -3.0, 'e' => 0.0], 'a=1&b=1.5&c=2&d=-3&e=0'], 'numbers')]
+    #[DataSet([['a' => 1765102242.0, 'b' => 1765102242.5], 'a=1765102242&b=1765102242.5'], 'timestamps')]
+    #[DataSet([['a' => 1.0e15, 'b' => -1.0e15, 'c' => 999999999999999.0], 'a=1000000000000000.0&b=-1000000000000000.0&c=999999999999999'], 'whole floats from 1e15 as JSON')]
+    #[DataSet([['where' => ['status' => 200.0, 'ratio' => 0.5]], 'where%5Bstatus%5D=200&where%5Bratio%5D=0.5'], 'where of floats')]
     #[DataSet([['a' => true, 'b' => false], 'a=true&b=false'], 'booleans')]
     #[DataSet([['type' => ['smtp', 'sentry']], 'type=smtp&type=sentry'], 'list')]
     #[DataSet([['where' => ['to' => '*@x.test', 'level' => ['error', 'warning']]], 'where%5Bto%5D=%2A%40x.test&where%5Blevel%5D=error&where%5Blevel%5D=warning'], 'object of fields')]

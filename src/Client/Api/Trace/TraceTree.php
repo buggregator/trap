@@ -108,10 +108,23 @@ final class TraceTree
      * @param non-empty-string $traceId
      *
      * @return non-empty-string
+     *
+     * @throws NotFound For an ID of other characters than the routes take: the path would be an HTTP dump on the
+     *         server.
      */
     public static function path(string $traceId, string $route): string
     {
-        return '/api/traces/' . \rawurlencode($traceId) . $route;
+        $path = '/api/traces/' . \rawurlencode($traceId) . $route;
+        \preg_match('/^[\w-]+\z/', $traceId) === 1 or throw new NotFound(
+            "No trace of the ID `{$traceId}`: the ID of a trace is letters, digits, `_` and `-`.",
+            'GET',
+            $path,
+            [],
+            NotFound::NOT_FOUND,
+            404,
+        );
+
+        return $path;
     }
 
     /**

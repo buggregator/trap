@@ -84,7 +84,7 @@ final class Event
             Data::optionalString($data, 'replace_key', $where),
             Data::string($data, 'summary', $where),
             $fields,
-            $maxLength === null ? null : self::body($client->body(self::path($uuid, '/text'), ['max_length' => $maxLength])),
+            $maxLength === null ? null : self::text($client, $uuid, $maxLength),
             $client,
         );
     }
@@ -98,6 +98,15 @@ final class Event
     public static function get(Caller $client, string $uuid): self
     {
         $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
+        // Another path would be an HTTP dump on the server
+        \preg_match('/^[a-f0-9-]+\z/', $uuid) === 1 or throw new NotFound(
+            "No event of the UUID `{$uuid}`: the UUID of an event is lower-case hex digits and dashes.",
+            'GET',
+            self::path($uuid, '/payload'),
+            [],
+            NotFound::NOT_FOUND,
+            404,
+        );
 
         // The object of the payload gives the fields of the list, and the payload with them
         $data = $client->json('GET', self::path($uuid, '/payload'));
@@ -131,7 +140,7 @@ final class Event
      */
     public function read(int $maxLength = 50_000): string
     {
-        Check::range($maxLength, 100, \PHP_INT_MAX, 'maxLength');
+        Check::range($maxLength, 100, Check::MAX_NUMBER, 'maxLength');
 
         return $this->texts[$maxLength] ??= $this->client->body(self::path($this->uuid, '/text'), ['max_length' => $maxLength]);
     }
@@ -211,6 +220,22 @@ final class Event
             'fields' => $this->fields,
             'text' => $this->text,
         ];
+    }
+
+    /**
+     * The text of a listed event without its header line; null for an event gone before it was read.
+     *
+     * @param non-empty-string $uuid
+     *
+     * @throws ApiException
+     */
+    private static function text(Caller $client, string $uuid, int $maxLength): ?string
+    {
+        try {
+            return self::body($client->body(self::path($uuid, '/text'), ['max_length' => $maxLength]));
+        } catch (NotFound) {
+            return null;
+        }
     }
 
     /**
