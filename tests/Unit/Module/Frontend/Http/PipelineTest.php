@@ -62,6 +62,18 @@ final class PipelineTest
         Assert::same($response->getHeaderLine('Content-Type'), 'application/json');
     }
 
+    #[DataSet(['POST', '/api/shop/store/', 418], 'the test event of the UI goes on to the modules')]
+    #[DataSet(['GET', '/api/shop/store/', 404], 'a read of that path')]
+    #[DataSet(['POST', '/api/shop/x/store/', 404], 'a deeper path')]
+    public function testTestEventOfUiPageGoesOnToTheModules(string $method, string $path, int $status): void
+    {
+        $request = new ServerRequest($method, $path, ['Sec-Fetch-Site' => 'same-origin']);
+
+        $response = self::pipeline()->handle($request, static fn(): Response => new Response(418));
+
+        Assert::same($response->getStatusCode(), $status);
+    }
+
     public function testUnknownApiCallOfOtherPageGoesFurther(): void
     {
         $request = new ServerRequest('GET', '/api/update', ['Sec-Fetch-Site' => 'cross-site']);

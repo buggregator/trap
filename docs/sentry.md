@@ -55,6 +55,9 @@ the exceptions; the search of the web UI finds the event by the text and by the 
 The `X-Buggregator-Project` header puts the event and the data of the request into that project of the web UI;
 without it they land in `default`.
 
+The «Send a test event» button of the [web UI](web-ui.md) posts a Sentry error from its own page to
+`/api/{project}/store/`, with no header of an SDK: Trap takes it into the project of the path.
+
 ## User feedback
 
 What users write in the Sentry feedback widget (a `feedback` item of the User Feedback API) and legacy `user_report`

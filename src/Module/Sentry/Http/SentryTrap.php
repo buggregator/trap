@@ -49,6 +49,11 @@ final class SentryTrap implements Middleware
             ) {
                 return $this->processStore($request);
             }
+
+            $project = self::uiTestProject($request);
+            if ($project !== null) {
+                return $this->processStore($request, $project);
+            }
         } catch (\Throwable $e) {
             $this->logger?->warning('Sentry: request rejected with 400: %s', $e->getMessage());
             return new Response(400);
@@ -63,6 +68,24 @@ final class SentryTrap implements Middleware
     private static function project(ServerRequestInterface $request): ?string
     {
         $project = \trim($request->getHeaderLine('X-Buggregator-Project'));
+        return $project === '' ? null : $project;
+    }
+
+    /**
+     * The project of the test event the web UI sends from its own page to `POST /api/{project}/store/`, with no
+     * header of a Sentry SDK; null for another request.
+     */
+    private static function uiTestProject(ServerRequestInterface $request): ?string
+    {
+        if ($request->getMethod() !== 'POST'
+            || $request->getHeaderLine('Sec-Fetch-Site') !== 'same-origin'
+            || \preg_match('#^/api/([^/]++)/store/$#', $request->getUri()->getPath(), $m) !== 1
+        ) {
+            return null;
+        }
+
+        $project = \trim(\rawurldecode($m[1]));
+
         return $project === '' ? null : $project;
     }
 
@@ -158,7 +181,10 @@ final class SentryTrap implements Middleware
         }
     }
 
-    private function processStore(ServerRequestInterface $request): ResponseInterface
+    /**
+     * @param string|null $project The project of the event; of the `X-Buggregator-Project` header when null.
+     */
+    private function processStore(ServerRequestInterface $request, ?string $project = null): ResponseInterface
     {
         $size = $request->getBody()->getSize();
         if ($size === null || $size > self::MAX_BODY_SIZE) {
@@ -177,7 +203,7 @@ final class SentryTrap implements Middleware
             new Frame\SentryStore(
                 message: $payload,
                 time: $time,
-                project: self::project($request),
+                project: $project ?? self::project($request),
             ),
         );
 
