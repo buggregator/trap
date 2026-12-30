@@ -79,6 +79,7 @@ final class StaticFilesTest
     #[DataSet(['/http-dump/rules'])]
     #[DataSet(['/llm-calls'])]
     #[DataSet(['/llm-calls/chat/0198c2d4'])]
+    #[DataSet(['/plugins'])]
     public function testUiPageOpenedInBrowserGetsIndex(string $path): void
     {
         $response = $this->runInFiber(

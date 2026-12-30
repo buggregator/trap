@@ -1,0 +1,1 @@
+import{cp as i}from"./index-B0rnKbH6.js";import{l,r as t}from"./@vue-DulVp_9c.js";const a=e=>{const r=t(null),n=l(()=>{if(!e.value)return null;try{return r.value=null,JSON.parse(e.value)}catch(s){return r.value=String(s),null}}),u=l(()=>n.value!==null);return{parsed:n,parseError:r,isJson:u}};export{i as JsonTreeView,a as useJsonTree};

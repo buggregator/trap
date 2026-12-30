@@ -1,0 +1,1 @@
+import{i as t}from"./index-B0rnKbH6.js";import{u as e,c as o}from"./use-rule-list-BbT8cHU3.js";const p="/smtp/rules",l=()=>e(`${t}/api/smtp/rules`),s=o(()=>l().list()),n=s.on,m=s.load;export{p as S,m as l,n as s,l as u};

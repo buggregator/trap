@@ -32,7 +32,7 @@ final class StaticFiles implements Middleware
      * Pages of the UI router besides the event ones.
      */
     private const UI_PAGES = 'settings|login|favorites|metrics|logs|traces|xdebug|mock-server|404|profiler/compare|sentry(?:/.*)?'
-        . '|llm-calls(?:/chat/[^/]++)?';
+        . '|llm-calls(?:/chat/[^/]++)?|plugins';
 
     private array $earlyResponse = [];
 

@@ -1,0 +1,1 @@
+const r=({summary:e,spans:t})=>e?.span_count??t.length,n=e=>`${e} ${e===1?"span":"spans"}`,s=e=>e>0?`Open, ${n(e)}`:"Open",o=e=>e==="ok"?"ok":!e||e==="unset"?"neutral":"error",a=e=>{const t=/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(.+)$/.exec(e.trim());return t?{method:t[1],route:t[2]}:{method:"",route:e}};export{n as a,r as b,s as c,a as s,o as t};

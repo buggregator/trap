@@ -1,0 +1,1 @@
+let e=!0;const s=()=>{const[t]=performance.getEntriesByType?.("navigation")??[],n=e&&!!t&&new URL(t.name).pathname===window.location.pathname;if(e=!1,n)return[];const{forward:o,back:r}=window.history.state??{};return[o,r].map(a=>typeof a=="string"?a:"")};export{s as w};
