@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.32.0](https://github.com/buggregator/trap/compare/1.31.0...1.32.0) (2026-12-30)
+
+
+### Features
+
+* **profiler:** give the comparison of two profiles the totals of each, `total` of its functions and a `limit` of up to 1000 ([894f2b2](https://github.com/buggregator/trap/commit/894f2b235a5ec1e378d52b145c3bc472ddee2b3e))
+* **sentry:** take the test event the web UI sends from its own page to `/api/{project}/store/` into the project of the path ([d05a81b](https://github.com/buggregator/trap/commit/d05a81b2434678fa8ebd52d3baec7b64599890e8))
+* **ui:** delete only what Trap stored until a moment: `until` in the body of `DELETE /api/events` and in the query of `DELETE /api/sentry/all` ([22e225c](https://github.com/buggregator/trap/commit/22e225c43604f69d637d4543bb39a7cebea4344b))
+* **ui:** update the web UI to buggregator/frontend 1.51.0 ([f1e2755](https://github.com/buggregator/trap/commit/f1e275547a030cd8d7e70d4be8acd9a89a5f17ce))
+
 ## [1.31.0](https://github.com/buggregator/trap/compare/1.30.0...1.31.0) (2026-12-30)
 
 
