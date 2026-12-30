@@ -303,7 +303,7 @@ $payments = $errors->where(['channel' => 'payments']);
 
 - A time is a timestamp above 0, a `DateTimeInterface`, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00` (UTC
   without an offset, or with `Z` or `+02:00`), or a duration back from now: `30s`, `5m`, `2h`, `1d`, `1w`. A date
-  alone is the start of its day as `from()` and the end of it as `to()`. The client sends every time as a timestamp,
+  alone is the start of its day as `from()` and the end of it as `to()`; a time is that instant. The client sends every time as a timestamp,
   a duration counted back from the start of the method that calls the server, fixed for all its requests.
 - A filter Trap would refuse fails at once with `InvalidArgumentException`: an empty list or string, a search
   without words, an empty `where`, an empty string, a boolean or `null` in `where`, `type('*')` (leave `type()` out
@@ -358,7 +358,7 @@ $event->delete();
   `isPinned`.
 - `delete()` of an event gone already throws `NotFound`.
 - `$api->event($uuid)` reads one event by its UUID and throws `NotFound`; `$api->findEvent($uuid)` returns `null`
-  instead. A UUID of other characters than lower-case hex digits and dashes is `NotFound` without a request: Trap
+  instead. A UUID of other characters than hex digits and dashes is `NotFound` without a request: Trap
   would take that path for an HTTP dump.
 - An event calls Trap through the client it came from, with its timeout. A dump of an event shows its data only.
 

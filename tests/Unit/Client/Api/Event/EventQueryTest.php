@@ -513,6 +513,29 @@ final class EventQueryTest
         Assert::same($this->transport->calls()[0]['query']['timeout'], '1ms');
     }
 
+    #[DataSet([0.0014, '1ms'], 'rounded down')]
+    #[DataSet([0.0016, '2ms'], 'rounded up')]
+    public function waitIsSentInWholeMilliseconds(float $timeout, string $expected): void
+    {
+        $api = $this->client(self::page([], 'e.1:4'));
+
+        $api->events()->since('e.1:0')->wait(timeout: $timeout);
+
+        Assert::same($this->transport->calls()[0]['query']['timeout'], $expected);
+    }
+
+    public function waitAnsweredWithAStatusOf300Fails(): void
+    {
+        $api = $this->client(FakeTransport::error(300, 'Moved.', 'internal'));
+
+        try {
+            $api->events()->since('e.1:0')->wait(timeout: 1);
+            Assert::fail('No exception.');
+        } catch (RequestFailed $e) {
+            Assert::same([$e->status, $e->getMessage()], [300, '`GET /api/events/wait` failed: Moved.']);
+        }
+    }
+
     public function waitThatRanOutGivesWhatCame(): void
     {
         $api = $this->client(FakeTransport::timedOut([self::event('u5')], 'e.1:5', hasMore: true));

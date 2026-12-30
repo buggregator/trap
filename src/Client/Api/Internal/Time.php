@@ -23,7 +23,7 @@ final class Time
     private const MAX_TIMESTAMP = 253_402_300_799.0;
 
     /** ISO 8601 as a date, or a date and a time in UTC or with an offset. */
-    private const ISO = '/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,6}))?)?(Z|[+-](?:0\d|1[0-4]):[0-5]\d)?)?\z/';
+    private const ISO = '/^(\d{4})-(\d\d)-(\d\d)(?:T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,6}))?)?(Z|[+-](?:0\d|1[0-4]):[0-5]\d)?)?\z/';
 
     /**
      * @param 'from'|'to' $name The argument: a date alone is the start of its day as `from`, the end as `to`.
@@ -42,7 +42,7 @@ final class Time
             \is_finite((float) $time) && $time > 0 && $time <= self::MAX_TIMESTAMP
                 or throw new \InvalidArgumentException("`{$name}` must be a Unix timestamp above 0 to the year 9999.");
 
-            return (float) $time;
+            return $time;
         }
 
         $time = \trim($time);
@@ -62,10 +62,15 @@ final class Time
             return $time;
         }
 
-        return self::iso($time, $name === 'to') ?? throw new \InvalidArgumentException(
+        $stamp = self::iso($time, $name === 'to') ?? throw new \InvalidArgumentException(
             "`{$name}` takes a timestamp, a DateTimeInterface, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00` (UTC"
-            . " without an offset), or a duration as `5m`; got `{$time}`.",
+            . " unless it has `Z` or an offset), or a duration as `5m`; got `{$time}`.",
         );
+        $stamp > 0 && $stamp <= self::MAX_TIMESTAMP or throw new \InvalidArgumentException(
+            "`{$name}` must be a time after the start of 1970 up to the year 9999; got `{$time}`.",
+        );
+
+        return $stamp;
     }
 
     /**
@@ -76,7 +81,14 @@ final class Time
      */
     public static function fix(float|string $time, float $now): float
     {
-        return \is_string($time) ? \max(1.0, $now - (float) self::duration($time)) : $time;
+        if (!\is_string($time)) {
+            return $time;
+        }
+
+        /** @var float $seconds A duration {@see check()} took */
+        $seconds = self::duration($time);
+
+        return \max(1.0, $now - $seconds);
     }
 
     /**
@@ -84,13 +96,13 @@ final class Time
      */
     private static function duration(string $time): ?float
     {
-        return \preg_match('/^(\d+(?:\.\d+)?)\s*([smhdw])$/', $time, $match) === 1
-            ? (float) $match[1] * self::UNITS[$match[2]]
+        return \preg_match('/\A(?<amount>\d+(?:\.\d+)?)\s*(?<unit>[smhdw])\z/', $time, $match) === 1
+            ? \floatval($match['amount']) * self::UNITS[$match['unit']]
             : null;
     }
 
     /**
-     * The timestamp of ISO 8601; null for another string or a date that does not exist.
+     * The timestamp of ISO 8601, whatever its range; null for another string or a date that does not exist.
      *
      * @param bool $end A date alone is the last microsecond of its day.
      */
@@ -101,7 +113,7 @@ final class Time
         }
 
         [, $year, $month, $day, $hour, $minute, $second, $fraction, $offset] = $m;
-        if (!\checkdate((int) $month, (int) $day, (int) $year) || (int) $hour > 23 || (int) $minute > 59 || (int) $second > 59) {
+        if (!\checkdate((int) $month, (int) $day, (int) $year)) {
             return null;
         }
 
@@ -113,13 +125,13 @@ final class Time
             $hour ?? '00',
             $minute ?? '00',
             $second ?? '00',
-            \str_pad($fraction ?? '', 6, '0'),
+            $fraction ?? '0',
             $offset ?? 'Z',
         ));
         $stamp = (float) $date->format('U.u');
         $hour === null && $end and $stamp += 86_400.0 - 0.000_001;
 
         // The end of the last day is the last second the routes take
-        return $stamp > 0 && $stamp <= self::MAX_TIMESTAMP + 1.0 ? \min($stamp, self::MAX_TIMESTAMP) : null;
+        return $stamp <= self::MAX_TIMESTAMP + 1.0 ? \min($stamp, self::MAX_TIMESTAMP) : $stamp;
     }
 }

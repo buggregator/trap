@@ -40,7 +40,8 @@ final class Event
      * @param string $summary One line about the event.
      * @param array<string, string|int|float|list<string|int|float>> $fields The fields `where` filters by.
      * @param string|null $text The text of the event, as {@see read()} gives it without the header line, cut at the
-     *        length of `withText()` with the header line; null when the query asked for no text.
+     *        length of `withText()` with the header line; null when the query asked for no text, or for an event gone
+     *        before its text was read.
      */
     public function __construct(
         public readonly string $uuid,
@@ -99,8 +100,8 @@ final class Event
     {
         $uuid === '' and throw new \InvalidArgumentException('The UUID of an event must not be empty.');
         // Another path would be an HTTP dump on the server
-        \preg_match('/^[a-f0-9-]+\z/', $uuid) === 1 or throw new NotFound(
-            "No event of the UUID `{$uuid}`: the UUID of an event is lower-case hex digits and dashes.",
+        \preg_match('/^[a-f0-9-]+\z/i', $uuid) === 1 or throw new NotFound(
+            "No event of the UUID `{$uuid}`: the UUID of an event is hex digits and dashes.",
             'GET',
             self::path($uuid, '/payload'),
             [],

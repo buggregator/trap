@@ -135,8 +135,8 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 
 `Event`: `uuid`, `type`, `project`, `timestamp`, `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`,
 `text` (with `withText()`; `null` for an event gone before it was read). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
-`$api->event($uuid)` throws `NotFound`, `$api->findEvent($uuid)` returns `null`; a UUID that is no lower-case hex
-with dashes is `NotFound` without a request.
+`$api->event($uuid)` throws `NotFound`, `$api->findEvent($uuid)` returns `null`; a UUID that is no hex with dashes is
+`NotFound` without a request.
 
 `payload()` gives the event as the web UI gets it, read once: `data` (the payload of the type, `null` with `omitted`
 when its JSON passes 1 MiB) and `assets`, the files of a mail, an upload or raw bytes. An `Asset` has `uri`, `name`,

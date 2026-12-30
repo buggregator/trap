@@ -95,8 +95,8 @@ final class TraceTree
      */
     public static function get(Caller $client, string $traceId, ?string $project, int $maxSpans): self
     {
-        $path = self::path(Check::string($traceId, 'traceId'), '/spans');
         $query = ['max_spans' => Check::range($maxSpans, 1, 2_000, 'maxSpans')];
+        $path = self::path(Check::string($traceId, 'traceId'), '/spans');
         $project === null or $query['project'] = $project;
 
         return self::fromArray($client->json('GET', $path, $query));

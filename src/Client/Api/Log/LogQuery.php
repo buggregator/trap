@@ -153,8 +153,9 @@ final class LogQuery
     }
 
     /**
-     * Only the lines made at this time or later: a timestamp, a date, ISO 8601 (UTC without an offset), or a
-     * duration back from the start of the terminal method, as `5m`. A line without a time is left out.
+     * Only the lines made at this time or later: a timestamp above 0, a `DateTimeInterface`, ISO 8601 as `2026-12-07`
+     * or `2026-12-07T10:00:00` (UTC unless it has `Z` or an offset), or a duration back from the start of the terminal
+     * method, as `5m`. A date alone is the start of its day here and the end of it in {@see to()}; a time is that instant. A line without a time is left out.
      *
      * @throws \LogicException For a query that has a `from` already.
      */

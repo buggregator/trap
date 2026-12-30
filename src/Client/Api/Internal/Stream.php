@@ -183,6 +183,7 @@ final class Stream
      */
     private static function duration(mixed $seconds): string
     {
-        return \max(1, (int) \round((\is_int($seconds) || \is_float($seconds) ? (float) $seconds : 0.0) * 1000.0)) . 'ms';
+        /** @var float $seconds The queries hold `timeout` in seconds */
+        return \sprintf('%dms', \max(1.0, \round($seconds * 1000.0)));
     }
 }

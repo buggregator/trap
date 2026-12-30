@@ -59,6 +59,7 @@ final class TimeTest
     #[DataSet(['1.5h'], 'fraction')]
     #[DataSet(['2 d'], 'space before the unit')]
     #[DataSet(['100w'], 'weeks')]
+    #[DataSet(['36525d'], '100 years')]
     public function durationIsKeptUntilFixed(string $time): void
     {
         Assert::same(Time::check($time, 'from'), $time);
@@ -120,6 +121,7 @@ final class TimeTest
     #[DataSet(['2026-12-07T10:00-01:30', 'to', 1_796_643_000.0], 'offset behind UTC')]
     #[DataSet(['2026-12-07T23:59:59', 'from', 1_796_687_999.0], 'last second of a day')]
     #[DataSet(['9999-12-31T23:59:59Z', 'to', 253_402_300_799.0], 'last second of 9999')]
+    #[DataSet(['9999-12-31T23:00:00-01:00', 'to', 253_402_300_799.0], 'start of 10000 by its offset: the last second of 9999')]
     #[DataSet([' 2026-12-07 ', 'from', 1_796_601_600.0], 'spaces around')]
     public function isoIsItsTimestamp(string $time, string $name, float $expected): void
     {
@@ -149,11 +151,9 @@ final class TimeTest
     #[DataSet(['x2026-12-07'], 'text before')]
     #[DataSet(['2026-12-07x'], 'text after')]
     #[DataSet(['yesterday'], 'relative words')]
-    #[DataSet(['1970-01-01T00:00:00Z'], 'the epoch')]
     #[DataSet(['2026-12-07T10:00+99:99'], 'offset out of range')]
     #[DataSet(['2026-12-07T10:00+15:00'], 'offset past 14 hours')]
     #[DataSet(['2026-12-07T10:00+02:60'], 'offset minutes past 59')]
-    #[DataSet(['1969-12-31T23:59:59Z'], 'before 1970')]
     public function isoThatIsNoTimeIsRefused(string $time): void
     {
         foreach (['from', 'to'] as $name) {
@@ -168,12 +168,38 @@ final class TimeTest
         }
     }
 
+    public function stringThatIsNoTimeRaisesNoWarning(): void
+    {
+        \set_error_handler(static fn(int $level, string $message): never => throw new \ErrorException($message, 0, $level));
+        try {
+            Time::check('yesterday', 'from');
+            Assert::fail('No exception.');
+        } catch (\InvalidArgumentException $e) {
+            Assert::string($e->getMessage())->contains('got `yesterday`');
+        } finally {
+            \restore_error_handler();
+        }
+    }
+
     public function epochDateIsRefusedAsFromOnly(): void
     {
         Assert::same(Time::check('1970-01-01', 'to'), 86_399.999999);
 
-        Expect::exception(\InvalidArgumentException::class)->withMessageContaining('ISO 8601');
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage('`from` must be a time after the start of 1970 up to the year 9999; got `1970-01-01`.');
 
         Time::check('1970-01-01', 'from');
+    }
+
+    #[DataSet(['1970-01-01T00:00:00Z'], 'the epoch')]
+    #[DataSet(['1969-12-31T23:59:59Z'], 'before 1970')]
+    #[DataSet(['1970-01-01T01:00:00+02:00'], 'before 1970 by its offset')]
+    #[DataSet(['9999-12-31T23:00:01-01:00'], 'after 9999 by its offset')]
+    public function timeOutOfRangeIsRefusedAsOutOfRange(string $time): never
+    {
+        Expect::exception(\InvalidArgumentException::class)
+            ->withMessage("`to` must be a time after the start of 1970 up to the year 9999; got `{$time}`.");
+
+        Time::check($time, 'to');
     }
 }

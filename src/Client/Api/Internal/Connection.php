@@ -139,7 +139,7 @@ final class Connection
     {
         try {
             /** @var mixed $data */
-            $data = \json_decode($response->body, true, 512, \JSON_THROW_ON_ERROR);
+            $data = \json_decode($response->body, true, flags: \JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             $data = null;
         }
@@ -167,7 +167,7 @@ final class Connection
         return match (true) {
             \is_bool($value) => $value ? 'true' : 'false',
             // A whole number as the server writes it: a field is matched as text
-            \is_float($value) => \floor($value) === $value && \abs($value) < 1e15 ? (string) (int) $value : \json_encode($value, self::JSON),
+            \is_float($value) => \fmod($value, 1.0) === 0.0 && \abs($value) < 1e15 ? (string) (int) $value : \json_encode($value, self::JSON),
             \is_int($value) => (string) $value,
             \is_string($value) => $value,
             default => throw new \InvalidArgumentException('A parameter of a query is a string, a number or a boolean.'),
@@ -177,6 +177,22 @@ final class Connection
     private static function start(string $body): string
     {
         return \strlen($body) > 200 ? \substr($body, 0, 200) . '...' : $body;
+    }
+
+    /**
+     * The path and the query of a request, after the root: a path of an answer, as of an asset, names no other host.
+     *
+     * @param non-empty-string $path
+     *
+     * @return non-empty-string
+     *
+     * @psalm-taint-escape ssrf
+     */
+    private static function target(string $path, string $query): string
+    {
+        $path[0] === '/' or throw new \InvalidArgumentException("A path of the API starts with `/`, got `{$path}`.");
+
+        return $path . ($query === '' ? '' : "?{$query}");
     }
 
     /**
@@ -194,14 +210,6 @@ final class Connection
             $content = \json_encode($body === [] ? new \stdClass() : $body, self::JSON);
         }
 
-        $query = self::query($query);
-
-        return new Request(
-            $method,
-            $this->url . $path . ($query === '' ? '' : "?{$query}"),
-            $headers,
-            $content,
-            $timeout,
-        );
+        return new Request($method, $this->url . self::target($path, self::query($query)), $headers, $content, $timeout);
     }
 }

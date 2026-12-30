@@ -87,6 +87,7 @@ final class ApiTest
     #[DataSet([null, 'http://127.0.0.1:8000/api/settings'], 'default')]
     #[DataSet(['http://trap.test/', 'http://trap.test/api/settings'], 'trailing slash')]
     #[DataSet(['https://proxy.test/trap/', 'https://proxy.test/trap/api/settings'], 'path of a proxy')]
+    #[DataSet(['HTTP://trap.test', 'HTTP://trap.test/api/settings'], 'upper-case scheme')]
     public function routesGoUnderTheRoot(?string $url, string $settings): void
     {
         $transport = new FakeTransport(FakeTransport::settings());
@@ -165,18 +166,22 @@ final class ApiTest
     {
         $api = Api::create(transport: new FakeTransport(new Response(404)));
 
-        Expect::exception(UnsupportedServer::class)->withMessageContaining('no Trap HTTP API is there');
+        Expect::exception(UnsupportedServer::class)->withMessage(
+            'http://127.0.0.1:8000 answered `404` to `GET /api/settings`: no Trap HTTP API is there. A Trap before'
+            . ' 1.31 serves it only with `--ui`, Trap 1.31 and later on every port unless `--api` keeps it to one.',
+        );
 
         $api->isReady();
     }
 
-    #[DataSet([null, 'tells no version of the HTTP API'], 'no version')]
-    #[DataSet(['2', 'implements version 2 of the HTTP API'], 'other version')]
-    public function otherApiVersionIsUnsupported(?string $version, string $message): never
+    #[DataSet([['version' => '1.31.0-trap'], 'The server 1.31.0-trap at http://127.0.0.1:8000 tells no version of the HTTP API'], 'no API version')]
+    #[DataSet([['version' => '1.31.0-trap', 'api' => ['version' => '2']], 'The server 1.31.0-trap at http://127.0.0.1:8000 implements version 2 of the HTTP API'], 'other API version')]
+    #[DataSet([['api' => ['version' => '2']], 'The server (no version) at http://127.0.0.1:8000 implements version 2 of the HTTP API'], 'no server version')]
+    public function otherApiVersionIsUnsupported(array $settings, string $server): never
     {
-        $api = Api::create(transport: new FakeTransport(FakeTransport::settings($version)));
+        $api = Api::create(transport: new FakeTransport(FakeTransport::json($settings)));
 
-        Expect::exception(UnsupportedServer::class)->withMessageContaining($message);
+        Expect::exception(UnsupportedServer::class)->withMessage("{$server}; the client reads 1. Use a Trap that implements it.");
 
         $api->isReady();
     }
@@ -185,7 +190,8 @@ final class ApiTest
     {
         $api = Api::create(transport: new FakeTransport(new Response(200, ['Content-Type' => 'text/html'], '<html>')));
 
-        Expect::exception(ProtocolError::class)->withMessageContaining('no JSON object: <html>');
+        Expect::exception(ProtocolError::class)
+            ->withMessage('http://127.0.0.1:8000 answered `GET /api/settings` with no JSON object: <html>');
 
         $api->isReady();
     }
@@ -268,6 +274,77 @@ final class ApiTest
         }
     }
 
+    #[DataSet([" \n\t", 'http://127.0.0.1:8000 answered HTTP 500.'], 'blank body')]
+    #[DataSet([" Oops\n", 'http://127.0.0.1:8000 answered HTTP 500: Oops'], 'body in blanks')]
+    public function otherStatusTellsTheBodyInBlanks(string $body, string $message): never
+    {
+        $api = Api::create(transport: new FakeTransport(new Response(500, [], $body)));
+
+        Expect::exception(ConnectionFailed::class)->withMessage($message);
+
+        $api->isReady();
+    }
+
+    #[DataSet([198, 'c'], '200 bytes')]
+    #[DataSet([199, '...'], '201 bytes')]
+    public function otherStatusTellsTheFirst200BytesOfTheBody(int $middle, string $end): never
+    {
+        $api = Api::create(transport: new FakeTransport(new Response(500, [], 'a' . \str_repeat('b', $middle) . 'c')));
+
+        Expect::exception(ConnectionFailed::class)
+            ->withMessage('http://127.0.0.1:8000 answered HTTP 500: a' . \str_repeat('b', $middle) . $end);
+
+        $api->isReady();
+    }
+
+    public function answerThatIsNoJsonObjectTellsTheStartOfTheBody(): never
+    {
+        $body = 'a' . \str_repeat('b', 199) . 'c';
+        $api = Api::create(transport: new FakeTransport(new Response(200, [], $body)));
+
+        Expect::exception(ProtocolError::class)->withMessage(
+            'http://127.0.0.1:8000 answered `GET /api/settings` with no JSON object: a' . \str_repeat('b', 199) . '...',
+        );
+
+        $api->isReady();
+    }
+
+    public function statusOf300IsAFailure(): void
+    {
+        $api = Api::create(transport: new FakeTransport(FakeTransport::settings(), FakeTransport::error(300, 'Moved.', 'internal')));
+
+        try {
+            $api->mark();
+            Assert::fail('No exception.');
+        } catch (RequestFailed $e) {
+            Assert::same([$e->status, $e->getMessage()], [300, '`GET /api/events/cursor` failed: Moved.']);
+        }
+    }
+
+    public function connectionReadsTheSettingsBeforeItsFirstRequest(): void
+    {
+        $transport = new FakeTransport(FakeTransport::settings(), FakeTransport::json([]), FakeTransport::json([]));
+        $connection = new Connection('http://trap.test', $transport);
+
+        $connection->send('GET', '/api/a', [], null, 1.0);
+        $connection->send('GET', '/api/b', [], null, 1.0);
+
+        Assert::same(\array_column($transport->requests, 'url'), [
+            'http://trap.test/api/settings',
+            'http://trap.test/api/a',
+            'http://trap.test/api/b',
+        ]);
+    }
+
+    public function connectionRefusesAPathWithoutALeadingSlash(): never
+    {
+        $connection = new Connection('http://trap.test', new FakeTransport(FakeTransport::settings()));
+
+        Expect::exception(\InvalidArgumentException::class)->withMessage('A path of the API starts with `/`, got `api/a`.');
+
+        $connection->send('GET', 'api/a', [], null, 1.0);
+    }
+
     public function errorWithoutMessageIsConnectionFailed(): never
     {
         $api = Api::create(transport: new FakeTransport(FakeTransport::settings(), new Response(500, [], 'Oops')));
@@ -297,11 +374,9 @@ final class ApiTest
         Assert::same(\array_column($transport->calls(), 'path'), ['/api/event/e1/payload']);
     }
 
-    #[DataSet(['U1'], 'upper case')]
-    #[DataSet(['0198C2D4-7A54'], 'upper-case hex')]
     #[DataSet(['a b'], 'space')]
     #[DataSet(['../settings'], 'another path')]
-    public function eventOfAUuidOtherThanLowerCaseHexIsNotFoundWithoutARequest(string $uuid): void
+    public function eventOfAUuidOtherThanHexIsNotFoundWithoutARequest(string $uuid): void
     {
         $transport = new FakeTransport();
         $api = Api::create(transport: $transport);

@@ -105,13 +105,12 @@ final class EventTest
         Assert::same($this->transport->calls()[0]['path'], "/api/event/{$uuid}/payload");
     }
 
-    #[DataSet(['E1'], 'upper case')]
     #[DataSet(['g1'], 'letter after f')]
     #[DataSet(['xe1'], 'text before')]
     #[DataSet(['e1x'], 'text after')]
     #[DataSet(['e1/pin'], 'another route')]
     #[DataSet(['e 1'], 'space')]
-    public function eventOfAUuidOtherThanLowerCaseHexIsNotFoundWithoutARequest(string $uuid): void
+    public function eventOfAUuidOtherThanHexIsNotFoundWithoutARequest(string $uuid): void
     {
         $this->transport = new FakeTransport();
 
@@ -125,7 +124,7 @@ final class EventTest
             );
             Assert::same(
                 $notFound->getMessage(),
-                "No event of the UUID `{$uuid}`: the UUID of an event is lower-case hex digits and dashes.",
+                "No event of the UUID `{$uuid}`: the UUID of an event is hex digits and dashes.",
             );
         }
         Assert::same($this->transport->requests, []);
