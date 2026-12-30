@@ -14,7 +14,7 @@ claude mcp add --transport http trap http://127.0.0.1:8000/mcp
 ```
 
 Other clients take the same URL with the `http` (Streamable HTTP) transport type. PHP code, as a test that waits
-for the mail it sent, reads the same tools with the [MCP client](mcp-client.md) of Trap.
+for the mail it sent, reads the same data with the [client](client.md) of Trap, over the HTTP API.
 
 ## Tools
 

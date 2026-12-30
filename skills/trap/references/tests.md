@@ -1,12 +1,12 @@
 # Tests that read Trap
 
-The MCP client, `trap()::client()`, reads what the code under test sent to Trap, from PHP: a test of the project
-asserts on the mail, dump, log record, Sentry event, trace or log line. It ships with Trap and needs a Trap started
-with `--mcp`; `trap()::serve()` starts one for the suite. Full docs:
-<https://github.com/buggregator/trap/blob/master/docs/mcp-client.md>.
+The client, `trap()::client()`, reads what the code under test sent to Trap, from PHP: a test of the project asserts
+on the mail, dump, log record, Sentry event, trace or log line. It ships with Trap and reads its HTTP API, which every
+port of Trap answers, `--ui` or not; `trap()::serve()` starts a Trap for the suite. It reads Trap only: a Buggregator
+Server is an `UnsupportedServer`. Full docs: <https://github.com/buggregator/trap/blob/master/docs/client.md>.
 
-The client is `Buggregator\Trap\Client\Mcp`; `trap()::serve()` returns `Mcp\Process`. What the client returns lives
-under `Buggregator\Trap\Client\Mcp\`: `Mark`, `Page`, `WaitResult`, `ServerInfo` there, events in `Event\`, traces in
+The client is `Buggregator\Trap\Client\Api`; `trap()::serve()` returns `Api\Process`. What the client returns lives
+under `Buggregator\Trap\Client\Api\`: `Mark`, `Page`, `WaitResult`, `ServerInfo` there, events in `Event\`, traces in
 `Trace\`, log lines in `Log\`, exceptions in `Exception\`. The client has no method for the profiler and Xdebug tools:
 a test doesn't call them.
 
@@ -46,7 +46,8 @@ are some, `payload` or `payload_omitted` past 1 MiB; an asset is `{uri, name, mi
 `GET /api/event/{uuid}/assets/{asset}` (the bytes, the `uri` of `assets`, for every event type). A missing event or
 asset is `404`, a `max_length` that is no whole number from 100 of at most 18 digits `400`.
 
-`GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; `count`
+`GET /api/events/wait?type=smtp&since=<cursor>` holds the request until the event comes: `type=*` for any; Trap's own
+`from` and `to` (Unix seconds or RFC 3339, once) bound the time the events were caught at; `count`
 1–100 answers `{data}`, the newest matching events, the first stored first; `timeout` is `15s` by default, `60s`
 at most, and answers `408` on it. With Trap's own `order=oldest` it waits for the first `count` events after `since`
 instead and always answers `{data, meta: {cursor, has_more}}`, its `408` too, with the events that came. Trap's own
@@ -78,21 +79,20 @@ Full docs: <https://github.com/buggregator/trap/blob/master/docs/http-api.md>.
 Mark, run, wait:
 
 ```php
-use Buggregator\Trap\Client\Mcp\Event\Event;
+use Buggregator\Trap\Client\Api\Event\Event;
 
-$mcp = trap()::client();                     // TRAP_MCP_URL, TRAP_MCP_TOKEN from $_SERVER, $_ENV or getenv(); no I/O yet
-$mark = $mcp->mark();                        // before the code runs: the cursors of events, traces and logs
+$api = trap()::client();                     // TRAP_URL (http://127.0.0.1:8000) from $_SERVER, $_ENV or getenv(); no I/O yet
+$mark = $api->mark();                        // before the code runs: one cursor of events, traces and logs
 
 $checkout->placeOrder($order);               // the code under test
 
-[$mail] = $mcp->events()->since($mark)->type('smtp')->where(['to' => 'ann@example.com'])->waitFor();
+[$mail] = $api->events()->since($mark)->type('smtp')->where(['to' => 'ann@example.com'])->waitFor();
 self::assertStringContainsString('Order confirmed', $mail->summary);
 self::assertStringContainsString('#42', $mail->read());
 ```
 
-- `trap()::client()` without arguments is one client per process, built from the variables at the first call; with
-  any argument (`url`, `token`, `timeout`) it builds a new client on each call, reading unset ones from the variables
-  then.
+- `trap()::client()` without arguments is one client per process, built from `TRAP_URL` at the first call; with any
+  argument (`url`, the root of any port of Trap, `timeout`) it builds a new client on each call. It sends no token.
 - Take the mark before the code runs: a wait without `since()` counts only what comes after the wait starts.
 - `waitFor()` blocks on the server until the items come, so the test needs no sleep or retry loop. It returns a list
   and throws `WaitTimeout` whose message names the filter and each item that came; let it fail the test as it is.
@@ -101,25 +101,26 @@ self::assertStringContainsString('#42', $mail->read());
 - `waitFor(count: 2, timeout: 20, until: fn(Event $e): bool => ...)`: `count` distinct items; the client's timeout
   (5 s) by default; `until` for what no filter expresses. Each version of an item updated in place goes through
   `until`: passing, it replaces the older one; failing, the item leaves the matched ones for the rejected ones.
-  The timeout is soft: past it, items already stored are read on; the overrun is at most the call in flight, the
-  client's timeout and one more server check (5 s in Trap), plus the `trace_get` calls of a trace wait.
+  The timeout is soft: past it, items already stored are read on; the overrun is at most the request in flight and
+  the client's timeout, plus the reads of the trees of a trace wait.
 - To assert that nothing came, wait a moment and check the wait is empty:
-  `$mcp->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
+  `$api->events()->since($mark)->type('smtp')->wait(timeout: 1)->items === []`. Trap stores what it receives on its
   own loop, so an item sent just before the check may not be listed yet: a read with `all()` races with delivery.
 
 ## The queries
 
 Every query: `since()`, `project(...)`, `search('words')`, `match('pcre')`, `from()`/`to()` (timestamp,
-`DateTimeInterface`, ISO 8601, or `5m`), `newest()`, `limit()`. Terminals: `page()`, `all()`, `first()`, `mark()`,
+`DateTimeInterface`, ISO 8601 as `2026-12-07` or `2026-12-07T10:00:00`, a date alone as `to()` takes the whole day, or
+`5m`; sent as timestamps), `newest()`, `limit()`. Terminals: `page()`, `all()`, `first()`, `mark()`,
 `wait()`, `waitFor()`.
 
-- `$mcp->events()`: `type(...)`, `where([field => value])` (`*` for any characters; the fields per type are in
-  `events_list`), `withText(2_000)`, `limit(50)`, and `clear()`.
-- `$mcp->traces()`: `traceId(...)`, `source('sentry'|'otel')`, `hasErrors()`, `nPlusOne()`, `service(...)`,
+- `$api->events()`: `type(...)` (no `*`: leave it out for any), `where([field => value])` (`*` for any characters; the fields per type are in
+  [mcp.md](mcp.md)), `withText(2_000)` (one more request per event), `limit(50)`, and `clear()`.
+- `$api->traces()`: `traceId(...)`, `source('sentry'|'otel')`, `hasErrors()`, `nPlusOne()`, `service(...)`,
   `name('GET /api/*')`, `minDurationMs()`, `spans(...)`, `minSpans()`, `hasRoot()`, `limit(20)`.
-- `$mcp->logs()`: `source('monolog', 'sentry', 'otel')`, `level('error', 'fatal')` (`trace` to `fatal`; Monolog
+- `$api->logs()`: `source('monolog', 'sentry', 'otel')`, `level('error', 'fatal')` (`trace` to `fatal`; Monolog
   `WARNING` is `warn`, `CRITICAL` and above `fatal`), `channel()`, `service()`, `traceId()`, `spanId()`,
-  `limit(50)`.
+  `limit()` (1–200, 100 by default; a wait takes up to 100 lines).
 
 Conditions only narrow: another `where()` or `spans()` adds to the held ones, and a condition given again throws
 `LogicException` (a second `type()`, `level()`, `search()`/`match()`, `from()`...). Build a new query for another
@@ -133,12 +134,14 @@ A filter Trap would refuse throws `InvalidArgumentException` at the line that bu
 ## Events
 
 `Event`: `uuid`, `type`, `project`, `timestamp`, `isPinned`, `isSticky`, `replaceKey`, `summary`, `fields`,
-`text` (with `withText()`). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
-`$mcp->event($uuid)` throws `NotFound`, `$mcp->findEvent($uuid)` returns `null`.
+`text` (with `withText()`; `null` for an event gone before it was read). `read()` gives the full text; `pin()` and `unpin()` return a new `Event`; `delete()`.
+`$api->event($uuid)` throws `NotFound`, `$api->findEvent($uuid)` returns `null`; a UUID that is no hex with dashes is
+`NotFound` without a request.
 
 `payload()` gives the event as the web UI gets it, read once: `data` (the payload of the type, `null` with `omitted`
 when its JSON passes 1 MiB) and `assets`, the files of a mail, an upload or raw bytes. An `Asset` has `uri`, `name`,
-`mimeType`, `size`; `read()` gives its bytes, `TooLarge` past Trap's 32 MiB. A test asserts on an attachment so:
+`mimeType`, `size`; `uri` is the path of its bytes, `/api/event/{uuid}/assets/{asset}`, and `read()` gives them. A
+test asserts on an attachment so:
 
 ```php
 [$asset] = $mail->payload()->assets;
@@ -151,15 +154,15 @@ self::assertStringStartsWith('%PDF', $asset->read());
 A trace comes in parts, so wait for the filter that says it is whole, and check the spans in `until`:
 
 ```php
-use Buggregator\Trap\Client\Mcp\Trace\SpanCondition;
-use Buggregator\Trap\Client\Mcp\Trace\TraceTree;
+use Buggregator\Trap\Client\Api\Trace\SpanCondition;
+use Buggregator\Trap\Client\Api\Trace\TraceTree;
 
-[$tree] = $mcp->traces()->since($mark)->name('POST /checkout')->hasRoot()
+[$tree] = $api->traces()->since($mark)->name('POST /checkout')->hasRoot()
     ->spans(new SpanCondition(op: 'db*', attributes: ['db.system' => 'mysql']))
     ->waitFor(until: fn(TraceTree $t): bool => count($t->findAll(op: 'db*')) >= 3);
 ```
 
-- `traces()->waitFor()` returns `TraceTree`s: it reads each trace that came with `trace_get`, at most 2 000 spans,
+- `traces()->waitFor()` returns `TraceTree`s: it reads each trace that came with `GET /api/traces/{id}/spans`, at most 2 000 spans,
   and hands the tree to `until`; a trace that grows comes again. `page()`, `all()`, `first()`, `wait()` return
   `Trace` rows (`traceId`, `transactionName`, `status`, `spanCount`, `errorCount`, `nPlusOneCount`...) with
   `tree()` and `read()`.
@@ -169,29 +172,31 @@ use Buggregator\Trap\Client\Mcp\Trace\TraceTree;
   built from `transaction` when no span has its ID, with its `parentSpanId`, `isError` and `attributes`; `spans`
   stays as Trap sent it.
 - A `SpanCondition` takes `op`, `description`, `serviceName`, `source`, `peerType`, `isError`, `attributes`; or pass
-  its array by the contract's keys, `['op' => 'db*', 'service_name' => 'shop']`. A trace matches when each condition
+  its array by the keys of the trace filter, `['op' => 'db*', 'service_name' => 'shop']`. A trace matches when each condition
   is met by a span.
-- `$mcp->trace($traceId)` throws `NotFound`, `$mcp->findTrace($traceId)` returns `null`.
+- `$api->trace($traceId)` throws `NotFound`, `$api->findTrace($traceId)` returns `null`.
 
 ## Log lines
 
 `LogLine`: `source`, `id`, `level`, `levelName`, `body`, `channel`, `serviceName`, `traceId`, `spanId`,
-`timestamp`, `project`, `attributes` (`context` and `extra` of a Monolog record). `event()` gives the `Event` of a
-Monolog record. `logs()->page()` and `wait()` add `total`, the matching lines of the whole stream. The errors of one
-request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')->waitFor()`.
+`timestamp` (a float or `null`), `project`, `attributes` (`context` and `extra` of a Monolog record). `event()` gives
+the `Event` of a Monolog record. `logs()->page()` adds `total`, the matching lines after `since`. The errors of one
+request: `$api->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')->waitFor()`.
 
 ## Setup and cleanup
 
-- Start Trap once for the suite with `trap()::serve()`, which returns an `Mcp\Process`:
+- Start Trap once for the suite with `trap()::serve()`, which returns an `Api\Process`:
 
   ```php
-  $trap = trap()::serve(logger: $logger);      // a free port; returns once MCP answers
-  $mcp = $trap->client();                       // send everything to $trap->host:$trap->port
+  $trap = trap()::serve(logger: $logger);      // a free port; returns once the HTTP API answers
+  $api = $trap->client();                       // send everything to $trap->host:$trap->port
   $trap->stop();                                // after the suite; the destructor stops it too
   ```
 
-  One port takes all traffic and MCP; no senders and no UI by default. Arguments: `port`, `host` (`0.0.0.0` for
-  containers), `token`, `senders: ['console']` to see what came in its output (not `ui` or `xdebug`), `ui: true`,
+  One port takes all traffic and the HTTP API, `$trap->url`; no senders, no UI and no MCP server by default.
+  Arguments: `port`, `host` (`0.0.0.0` for containers), `senders: ['console']` to see what came in its output (not
+  `ui` or `xdebug`), `ui: true`, `mcp: true` (the MCP server at `$trap->mcpUrl`, for an agent) with `token` (refused
+  without it),
   `options`, `env`, `command`, `outputFile`, `logger` (gets the output at debug level on `stop()`), `startTimeout`
   (10 s), `timeout` (of the client), `stopWithParent` (true). The ports, hosts, token and senders go as arguments:
   `env` refuses their `TRAP_*` variables, `TRAP_API_PORT`, `TRAP_API_HOST`, `TRAP_LIFELINE` and `SHELL_VERBOSITY`, and
@@ -212,12 +217,12 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   ports in all. The client reaches `localhost` and `0.0.0.0` at `127.0.0.1`; `$trap->host` is that address without
   brackets, for an application on this machine; one in a container needs the host as the container sees it, as
   `host.docker.internal`. Under phpdbg Trap runs with `php` of `PATH`. `stop()` and the destructor do nothing in a
-  child the suite forked, and `isRunning()` there checks that the process lives and answers MCP; a `Process` can't
+  child the suite forked, and `isRunning()` there checks that the process lives and its API answers; a `Process` can't
   be cloned. Inside the phar of another tool it needs `command`.
 - A plugin that also takes a Trap already running starts its own only when none answers. `isReady()` is `false`
-  when nothing listens and throws when something else answers: rethrow `AuthenticationFailed` (the user's Trap wants
-  `TRAP_MCP_TOKEN`), and take any other `McpException` (a Trap without `--mcp`, another server) as none running.
-  Then `$trap = $running ? null : trap()::serve(logger: $logger);` and `$mcp = $trap?->client() ?? $mcp;`.
+  when nothing listens and throws when something else answers: take an `ApiException` (an older Trap, another
+  server) as none running. Then `$trap = $running ? null : trap()::serve(logger: $logger);` and
+  `$api = $trap?->client() ?? $api;`.
 - A suite killed outright (`SIGKILL`, an IDE's stop, a cancelled CI job) takes its Trap with it: as soon as Trap
   listens, `serve()` opens a connection to it, the lifeline, presenting the random token Trap runs with as
   `--lifeline=<token>` (an option, so a wrapper passes it on), and Trap exits with code 0 once it closes
@@ -231,18 +236,17 @@ request: `$mcp->logs()->since($mark)->traceId($traceId)->level('error', 'fatal')
   throws `StartFailed` too; with `stopWithParent: false` a killed suite leaves Trap on its port: find it
   (`lsof -i :<port>`, `netstat -ano | findstr :<port>`) and end it. Trap inherits the suite's open sockets, so a port
   the suite listened on at `serve()` stays held while Trap runs.
-- Or start it by hand: `vendor/bin/trap --mcp=<port>` on a free port, with
-  `TRAP_MCP_URL=http://127.0.0.1:<port>/mcp` for the tests, then poll `$mcp->isReady()`: `false` while Trap starts
-  or the network comes up (refused, unreachable, a name lookup that fails for now, told from English system messages
-  only, so not on Windows), an exception for a wrong token,
-  path, an unknown host, a TLS failure or an old Trap. The client reads the whole URL only: `TRAP_MCP_PORT`
-  and `TRAP_MCP_HOST` move Trap's server, not the client.
+- Or start it by hand: `vendor/bin/trap -p<port>` on a free port, with `TRAP_URL=http://127.0.0.1:<port>` for the
+  tests, then poll `$api->isReady()`: `false` while Trap starts or the network comes up (refused, unreachable, a name
+  lookup that fails for now, told from English system messages only, so not on Windows), an exception for an unknown
+  host, a TLS failure, a port without the API (`UnsupportedServer`: a Trap before 1.31 without `--ui`, or `--api`
+  elsewhere) or another `api.version`.
 - Point the application at the same Trap: its dump, Monolog, mailer, Sentry or OpenTelemetry settings, see
   [integrations.md](integrations.md).
-- Clean the events of a test with `$mcp->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
+- Clean the events of a test with `$api->events()->since($mark)->clear()`; `clear()` without `since()` or a filter
   needs `all: true`.
-- A slow CI: `trap()::client(timeout: 20.0)`, or `$mcp->withTimeout(30.0)` for some calls.
+- A slow CI: `trap()::client(timeout: 20.0)`, or `$api->withTimeout(30.0)` for some calls.
 
-Exceptions implement `Mcp\Exception\McpException`: `ConnectionFailed`, `AuthenticationFailed`, `ProtocolError`,
-`UnsupportedServer`, `CallFailed` with `NotFound`, `InvalidArgument`, `UnsupportedTool`, `ToolFailed`, `TooLarge`,
-`ScanIncomplete`; `WaitTimeout`; and `StartFailed`.
+Exceptions implement `Api\Exception\ApiException`: `ConnectionFailed`, `ProtocolError`, `UnsupportedServer`,
+`RequestFailed` (`kind`, `status`, `method`, `path`) with `NotFound`, `InvalidArgument`, `ScanIncomplete`;
+`WaitTimeout`; and `StartFailed`.

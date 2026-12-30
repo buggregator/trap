@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Client;
 
+use Buggregator\Trap\Client\Api\Exception\StartFailed;
+use Buggregator\Trap\Client\Api\Process;
 use Buggregator\Trap\Client\Caster\Trace;
 use Buggregator\Trap\Client\Log\TrapLogger;
-use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
-use Buggregator\Trap\Client\Mcp\Process;
 use Buggregator\Trap\Client\Profiler\Excimer;
 use Buggregator\Trap\Client\Profiler\Internal\Driver;
 use Buggregator\Trap\Client\Profiler\Profiling;
@@ -33,7 +33,7 @@ final class TrapHandle
     /** @var array<string, TrapLogger> */
     private static array $loggers = [];
 
-    private static ?Mcp $client = null;
+    private static ?Api $client = null;
 
     private function __construct(
         private array $values,
@@ -105,8 +105,8 @@ final class TrapHandle
     }
 
     /**
-     * A client of the Trap or Buggregator Server MCP endpoint, for tests and scripts that read what an application
-     * sent there. Connects on the first call that needs the server.
+     * A client of Trap's HTTP API, for tests and scripts that read what an application sent to Trap. Reads the
+     * server on the first call that needs it.
      *
      * ```php
      * $mark = trap()::client()->mark();
@@ -114,31 +114,31 @@ final class TrapHandle
      * $mails = trap()::client()->events()->since($mark)->type('smtp')->waitFor();
      * ```
      *
-     * Called without arguments, it returns one client for the whole process, built from `TRAP_MCP_URL` and
-     * `TRAP_MCP_TOKEN` as they are at the first call; later changes of them reach only a client built with arguments.
+     * Called without arguments, it returns one client for the whole process, built from `TRAP_URL` as it is at the
+     * first call; a later change of it reaches only a client built with arguments.
      * Called with any argument, even one equal to its default, it builds a new client each time.
      *
-     * @param string|null $url The MCP endpoint; else `TRAP_MCP_URL`, else {@see Mcp::DEFAULT_URL}.
-     * @param string|null $token The token the server asks for; else `TRAP_MCP_TOKEN`, the variable Trap reads it from.
+     * @param string|null $url The root of Trap's HTTP API, as `http://127.0.0.1:8000`; else `TRAP_URL`, else
+     *        {@see Api::DEFAULT_URL}.
      * @param float $timeout Seconds to wait for an answer beyond the time the server is asked to spend, and the
      *        default length of a wait.
      *
      * @throws \InvalidArgumentException For a URL other than http:// or https://, or a timeout of 0 or less.
      */
-    public static function client(?string $url = null, ?string $token = null, float $timeout = 5.0): Mcp
+    public static function client(?string $url = null, float $timeout = 5.0): Api
     {
         if (\func_num_args() > 0) {
             /** @psalm-suppress InternalMethod */
-            return Mcp::create($url, $token, $timeout);
+            return Api::create($url, $timeout);
         }
 
         /** @psalm-suppress InternalMethod */
-        return self::$client ??= Mcp::create();
+        return self::$client ??= Api::create();
     }
 
     /**
-     * Starts a Trap of the caller's own, as of a test suite: `trap --mcp` on one port, which takes every kind of
-     * traffic and answers MCP. Returns once its MCP server answers.
+     * Starts a Trap of the caller's own, as of a test suite: `trap` on one port, which takes every kind of traffic
+     * and answers the HTTP API {@see Process::client()} reads. Returns once the API answers.
      *
      * ```php
      * $trap = trap()::serve();
@@ -154,15 +154,16 @@ final class TrapHandle
      * traces only in `TRAP_XDEBUG_PATH` and `TRAP_XDEBUG_TRACE_PATH`; `--xdebug` in `$options` still turns the
      * debugger on.
      *
-     * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and MCP alike;
+     * @param int|null $port The one port Trap listens on, for dumps, mails, Sentry, OTLP and the API alike;
      *        null picks a free one, and picks another if a different process takes it before Trap does.
      * @param string $host Where the port listens; `0.0.0.0` lets containers reach it. The client
      *        connects to `127.0.0.1` then.
-     * @param string|null $token The token the MCP server asks for; null asks for none, whatever
-     *        `TRAP_MCP_TOKEN` says.
+     * @param string|null $token The token the MCP server asks for, with `$mcp` only; null asks for none, whatever
+     *        `TRAP_MCP_TOKEN` says. The HTTP API asks for none.
      * @param list<string> $senders Where else Trap sends what it gets, as `console` to see it in the
      *        output; none by default.
      * @param bool $ui Turns on the web UI on the same port.
+     * @param bool $mcp Turns on the MCP server at `/mcp` of the same port, as for an agent: {@see Process::$mcpUrl}.
      * @param list<string> $options More options of `trap run`, as `--xdebug=9013`; not the port ones.
      * @param array<non-empty-string, string|null> $env Variables to add; null removes one. The variables of the
      *        arguments above are refused here.
@@ -175,7 +176,7 @@ final class TrapHandle
      * @param string|null $outputFile Where Trap's output goes; kept after {@see Process::stop()}. By default a
      *        temporary file, removed then.
      * @param LoggerInterface|null $logger Gets the output at debug level when Trap stops, as one message.
-     * @param float $startTimeout Seconds to wait for the MCP server to answer, per port tried.
+     * @param float $startTimeout Seconds to wait for the HTTP API to answer, per port tried.
      * @param float $timeout The timeout of {@see Process::client()}.
      * @param bool $stopWithParent Trap stops by itself when this process ends without {@see Process::stop()}, as
      *        when it is killed: it holds a connection open to Trap, with the token Trap gets as `--lifeline`. An
@@ -191,6 +192,7 @@ final class TrapHandle
         ?string $token = null,
         array $senders = [],
         bool $ui = false,
+        bool $mcp = false,
         array $options = [],
         array $env = [],
         ?array $command = null,
@@ -207,6 +209,7 @@ final class TrapHandle
             token: $token,
             senders: $senders,
             ui: $ui,
+            mcp: $mcp,
             options: $options,
             env: $env,
             command: $command,

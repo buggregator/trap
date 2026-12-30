@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Unit\Client;
 
-use Buggregator\Trap\Client\Mcp\Process;
+use Buggregator\Trap\Client\Api\Process;
 use Buggregator\Trap\Client\TrapHandle;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -26,6 +26,21 @@ final class TrapServeTest
         Assert::true($serve->isStatic());
         Assert::same((string) $serve->getReturnType(), Process::class);
         Assert::same(self::describe($serve), self::describe($start));
+    }
+
+    /**
+     * The HTTP API answers on the port anyway: the MCP server runs only when asked for, right after the UI.
+     */
+    public function runsTheMcpServerOnlyWhenAskedFor(): void
+    {
+        $parameters = self::describe(new \ReflectionMethod(TrapHandle::class, 'serve'));
+        $names = \array_column($parameters, 0);
+        $ui = \array_search('ui', $names, true);
+        $token = \array_search('token', $names, true);
+        \assert(\is_int($ui) && \is_int($token));
+
+        Assert::same($parameters[$ui + 1], ['mcp', 'bool', false, false]);
+        Assert::same($parameters[$token], ['token', '?string', false, null]);
     }
 
     /**
