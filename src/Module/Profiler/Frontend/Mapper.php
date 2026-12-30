@@ -258,8 +258,9 @@ final class Mapper implements EventMapper
     /**
      * @param Event<ProfilerPayload> $base
      * @param Event<ProfilerPayload> $compare
+     * @param int<1, max> $limit
      */
-    public function compare(Event $base, Event $compare): Comparison
+    public function compare(Event $base, Event $compare, int $limit = Comparison::LIMIT): Comparison
     {
         $a = $base->payload->getProfile();
         $b = $compare->payload->getProfile();
@@ -267,6 +268,9 @@ final class Mapper implements EventMapper
         return new Comparison(
             TopFunctions\Func::aggregate($a->calls, $a->peaks),
             TopFunctions\Func::aggregate($b->calls, $b->peaks),
+            $a->peaks,
+            $b->peaks,
+            $limit,
         );
     }
 

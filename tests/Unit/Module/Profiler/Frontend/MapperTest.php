@@ -688,6 +688,20 @@ final class MapperTest
         Assert::same(\array_column(\array_slice($functions, 2), 'diff_excl_wt'), [0, 0, 0, 0]);
     }
 
+    public function testComparisonTellsTheTotalsOfEachProfileAndHowManyFunctionsThereAre(): void
+    {
+        $base = self::event();
+        $compare = self::event(self::XHPROF_STUB + ['main()==>baz' => ['ct' => 1, 'wt' => 50, 'cpu' => 0, 'mu' => 100, 'pmu' => 0]]);
+
+        $comparison = self::json((new Mapper())->compare($base, $compare, limit: 2));
+
+        Assert::count($comparison['functions'], 2);
+        Assert::same($comparison['total'], 6);
+        Assert::same($comparison['base_totals'], $base->payload->getProfile()->peaks->jsonSerialize());
+        Assert::same($comparison['compare_totals'], $compare->payload->getProfile()->peaks->jsonSerialize());
+        Assert::same(\array_keys($comparison['base_totals']), ['ct', 'wt', 'cpu', 'mu', 'pmu']);
+    }
+
     public function testCallGraphLinksThroughHiddenFunctionsByExactTree(): void
     {
         $graph = self::json((new Mapper())->callGraph(self::xdebugEvent(self::BYPASS_CACHEGRIND), threshold: 8, percentage: 100));
