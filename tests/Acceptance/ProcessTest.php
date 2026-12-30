@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Buggregator\Trap\Tests\Acceptance;
 
-use Buggregator\Trap\Client\Mcp;
-use Buggregator\Trap\Client\Mcp\Exception\AuthenticationFailed;
-use Buggregator\Trap\Client\Mcp\Exception\StartFailed;
-use Buggregator\Trap\Client\Mcp\Process;
+use Buggregator\Trap\Client\Api;
+use Buggregator\Trap\Client\Api\Exception\StartFailed;
+use Buggregator\Trap\Client\Api\Process;
 use Buggregator\Trap\Server\Info;
 use Buggregator\Trap\Tests\Acceptance\Support\RecordingLogger;
 use Buggregator\Trap\Tests\Acceptance\Support\TrapProcess;
@@ -36,38 +35,41 @@ final class ProcessTest
         $this->trap = null;
     }
 
-    public function startsOnAFreePortThatTakesTrafficAndAnswersMcp(): void
+    public function startsOnAFreePortThatTakesTrafficAndAnswersTheApi(): void
     {
         $this->trap = $trap = Process::start();
-        $mcp = $trap->client();
-        $mark = $mcp->mark();
+        $api = $trap->client();
+        $mark = $api->mark();
 
         [$status] = TrapProcess::http($trap->port, 'GET', '/orders?id=42');
-        [$event] = $mcp->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
+        [$event] = $api->events()->since($mark)->type('http-dump')->waitFor(timeout: 10);
+        [$mcpStatus] = TrapProcess::http($trap->port, 'POST', '/mcp', '{}', ['Content-Type' => 'application/json']);
 
-        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}");
+        Assert::null($trap->mcpUrl);
         Assert::same($trap->host, '127.0.0.1');
-        Assert::same($mcp, $trap->client());
+        Assert::same($api, $trap->client());
         Assert::same($status, 404);
         Assert::string($event->summary)->contains('/orders');
-        Assert::same($mcp->server()->version, Info::version());
+        Assert::same($api->server()->version, Info::version() . '-trap');
+        // No MCP server: the request is an HTTP dump like any other
+        Assert::same($mcpStatus, 404);
     }
 
     public function trapServeStartsAndStopsTrap(): void
     {
         $logger = new RecordingLogger();
-        $this->trap = $trap = trap()::serve(token: 'secret', logger: $logger, timeout: 7.0);
+        $this->trap = $trap = trap()::serve(token: 'secret', mcp: true, logger: $logger, timeout: 7.0);
 
         Assert::instanceOf($trap, Process::class);
         Assert::true($trap->isRunning());
         Assert::true($trap->client()->isReady());
-        $caller = (new \ReflectionProperty(Mcp::class, 'caller'))->getValue($trap->client());
+        $caller = (new \ReflectionProperty(Api::class, 'caller'))->getValue($trap->client());
         Assert::same($caller->timeout, 7.0);
-        try {
-            trap()::client($trap->url, token: '')->isReady();
-            Assert::fail('The token was not passed on to Trap.');
-        } catch (AuthenticationFailed) {
-        }
+        Assert::same($trap->mcpUrl, "{$trap->url}/mcp");
+        // The token was passed on to Trap: its MCP server asks for it
+        Assert::same(self::mcpStatus($trap, null), 401);
+        Assert::same(self::mcpStatus($trap, 'secret'), 200);
 
         $trap->stop();
 
@@ -93,6 +95,7 @@ final class ProcessTest
                 token: 'secret',
                 senders: ['console'],
                 ui: true,
+                mcp: true,
                 options: ['--verbose'],
                 env: ['TRAP_ECHO' => 'passed'],
                 command: [\PHP_BINARY, Info::TRAP_ROOT . '/tests/Stub/trap-echo.php'],
@@ -103,7 +106,7 @@ final class ProcessTest
             );
             Assert::fail('The stand-in for Trap started.');
         } catch (StartFailed $e) {
-            Assert::string($e->getMessage())->contains("at http://127.0.0.1:{$port}/mcp within 1.5 s");
+            Assert::string($e->getMessage())->contains("at http://127.0.0.1:{$port} within 1.5 s");
             $output = $e->output;
         }
 
@@ -111,7 +114,7 @@ final class ProcessTest
         \unlink($file);
         /** @var array{argv: list<string>, env: array<string, string|false>} $started */
         $started = \json_decode(\trim($output), true, flags: \JSON_THROW_ON_ERROR);
-        Assert::same($started['argv'], ["--port={$port}", "--mcp={$port}", "--ui={$port}", '--sender=console', '--verbose']);
+        Assert::same($started['argv'], ["--port={$port}", "--ui={$port}", "--mcp={$port}", '--sender=console', '--verbose']);
         Assert::same($started['env'], [
             'TRAP_TCP_PORTS' => (string) $port,
             'TRAP_TCP_HOST' => 'localhost',
@@ -157,14 +160,16 @@ final class ProcessTest
         Assert::false(TrapProcess::isListening($port));
     }
 
-    public function aTokenIsAskedOfOtherClients(): void
+    /**
+     * The token guards the MCP server only: the HTTP API asks for none.
+     */
+    public function aTokenIsAskedOfMcpClientsOnly(): void
     {
-        $this->trap = $trap = Process::start(token: 'secret');
+        $this->trap = $trap = Process::start(token: 'secret', mcp: true);
 
         Assert::true($trap->client()->isReady());
-        Expect::exception(AuthenticationFailed::class);
-
-        Mcp::create($trap->url, token: '')->isReady();
+        Assert::true(Api::create($trap->url)->isReady());
+        Assert::same(self::mcpStatus($trap, null), 401);
     }
 
     public function theWebUiSharesThePort(): void
@@ -308,7 +313,7 @@ final class ProcessTest
         $this->trap = $trap = Process::start(host: '::');
 
         Assert::same($trap->host, '::1');
-        Assert::same($trap->url, "http://[::1]:{$trap->port}/mcp");
+        Assert::same($trap->url, "http://[::1]:{$trap->port}");
         Assert::true($trap->client()->isReady());
     }
 
@@ -316,7 +321,7 @@ final class ProcessTest
     {
         $this->trap = $trap = Process::start(host: 'localhost');
 
-        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}/mcp");
+        Assert::same($trap->url, "http://127.0.0.1:{$trap->port}");
         Assert::same($trap->host, '127.0.0.1');
         Assert::true($trap->client()->isReady());
     }
@@ -484,6 +489,23 @@ final class ProcessTest
         Expect::exception(StartFailed::class)->withMessageContaining("Port {$other->port} is taken");
 
         Process::start(port: $other->port);
+    }
+
+    /**
+     * The status of an MCP `ping` to the MCP server of the Trap.
+     */
+    private static function mcpStatus(Process $trap, ?string $token): int
+    {
+        [$status] = TrapProcess::http(
+            $trap->port,
+            'POST',
+            '/mcp',
+            '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+            ['Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream']
+                + ($token === null ? [] : ['Authorization' => "Bearer {$token}"]),
+        );
+
+        return $status;
     }
 
     /**

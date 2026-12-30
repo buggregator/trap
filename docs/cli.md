@@ -8,15 +8,15 @@ Depending on how you [installed](installation.md) Trap, call it as `vendor/bin/t
 Starts the server. It listens on the TCP ports, detects the protocol of each connection and passes what it receives
 to the senders. `run` is the default command, so `vendor/bin/trap` equals `vendor/bin/trap run`.
 
-| Option       | Short | Default                                | Meaning                                                                                                                                                            |
-| ------------ | ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--port`     | `-p`  | `1025`, `4318`, `8000`, `9912`, `9913` | A port to listen on. Repeat the option for more ports: `-p9912 -p8000`.                                                                                            |
-| `--sender`   | `-s`  | `console`                              | Where to send what Trap receives. Repeat the option for more [senders](senders.md).                                                                                |
-| `--api`      |       | every port                             | Keeps the [HTTP API](http-api.md) to one port: `--api=8001`. Without it the API answers on every port.                                                             |
-| `--ui`       |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.                                                                              |
-| `--mcp`      |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.                                                                            |
-| `--xdebug`   |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`.                                                                       |
-| `--lifeline` |       | none                                   | A token: Trap stops once the last connection that presented it closes, or with none in 60 s. [`trap()::serve()`](mcp-client.md#starting-trap-from-tests) sends it. |
+| Option       | Short | Default                                | Meaning                                                                                                                                                        |
+| ------------ | ----- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--port`     | `-p`  | `1025`, `4318`, `8000`, `9912`, `9913` | A port to listen on. Repeat the option for more ports: `-p9912 -p8000`.                                                                                        |
+| `--sender`   | `-s`  | `console`                              | Where to send what Trap receives. Repeat the option for more [senders](senders.md).                                                                            |
+| `--api`      |       | every port                             | Keeps the [HTTP API](http-api.md) to one port: `--api=8001`. Without it the API answers on every port.                                                         |
+| `--ui`       |       | off                                    | Turns on the [web UI](web-ui.md) (experimental). Takes an optional port: `--ui=8080`.                                                                          |
+| `--mcp`      |       | off                                    | Turns on the [MCP server](mcp.md) (experimental). Takes an optional port: `--mcp=8080`.                                                                        |
+| `--xdebug`   |       | off                                    | Turns on the [Xdebug debugger](xdebug.md) (experimental) on port `9003`, or `--xdebug=9013`.                                                                   |
+| `--lifeline` |       | none                                   | A token: Trap stops once the last connection that presented it closes, or with none in 60 s. [`trap()::serve()`](client.md#starting-trap-from-tests) sends it. |
 
 A port Trap can't listen on, as one another process holds, it reports once with the reason, as
 `Can't listen on port 4318: Socket bind failed: Address already in use. Retrying every second.`, and keeps retrying

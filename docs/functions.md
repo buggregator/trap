@@ -145,9 +145,9 @@ $result = trap()::profile()->run(fn() => $app->handle($request));
 
 ## `trap()::client()` and `trap()::serve()`
 
-`trap()::client()` is a client of Trap's MCP server, for tests that wait for and assert on what the application sent;
+`trap()::client()` is a client of Trap's [HTTP API](http-api.md), for tests that wait for and assert on what the application sent;
 `trap()::serve()` starts a Trap of the test suite's own and returns the process, which gives a client of it. See
-[MCP client](mcp-client.md).
+[Client](client.md).
 
 ```php
 $mark = trap()::client()->mark();
