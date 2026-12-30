@@ -478,6 +478,8 @@ final class UiControllersTest
     #[DataSet([['keep_pinned' => null]], 'keep_pinned of null')]
     #[DataSet([['keep_pinned' => 'maybe']], 'keep_pinned of a word')]
     #[DataSet([['keep_pinned' => '']], 'keep_pinned of an empty string')]
+    #[DataSet([['until' => null]], 'until of null, which would read as no bound')]
+    #[DataSet([['until' => 0]], 'until of zero')]
     public function testRpcDeleteOfBadDataIsBadRequestAndDeletesNothing(mixed $data): void
     {
         $container = self::twoEvents();

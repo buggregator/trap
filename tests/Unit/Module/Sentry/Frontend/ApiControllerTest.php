@@ -931,6 +931,33 @@ final class ApiControllerTest
         Assert::notBlank($this->events->get('other'));
     }
 
+    public function testClearsWhatTrapReceivedUntilAMoment(): void
+    {
+        $now = 100.0;
+        $clock = static function () use (&$now): float {
+            return $now;
+        };
+        $events = new EventStore(clock: $clock);
+        $telemetry = new TelemetryStore(clock: $clock);
+        $clear = new ClearController(new Logger(), $events, $telemetry);
+        $events->add(new Event('old', 'sentry', ['exception' => ['values' => [['type' => 'E']]]], 1.0));
+        $old = new Batch('default');
+        $old->logs = [new Log('l1', 'default', 'error', 'old', 1.0, Source::Sentry)];
+        $telemetry->add($old);
+        $now = 200.0;
+        $events->add(new Event('new', 'sentry', ['exception' => ['values' => [['type' => 'E']]]], 1.0));
+        $new = new Batch('default');
+        $new->logs = [new Log('l2', 'default', 'error', 'new', 1.0, Source::Sentry)];
+        $telemetry->add($new);
+
+        $answer = $clear->clear(until: '150');
+        $refused = $clear->clear(until: 'soon');
+
+        Assert::same([$answer->httpCode(), $refused->httpCode()], [200, 400]);
+        Assert::same(\array_keys(\iterator_to_array($events)), ['new']);
+        Assert::same(\array_map(static fn(Log $log): string => $log->id, $telemetry->logs()), ['l2']);
+    }
+
     public function testClearsEverything(): void
     {
         $this->fill();

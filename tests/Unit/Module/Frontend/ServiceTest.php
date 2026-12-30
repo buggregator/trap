@@ -510,6 +510,29 @@ final class ServiceTest
         Assert::same(self::cleared($service->eventsDelete(__request: $request(" \n"))), [3, 0]);
     }
 
+    public function testDeleteOfEventsUntilAMomentKeepsWhatTrapStoredLater(): void
+    {
+        $now = 100.0;
+        $storage = new EventStore(clock: static function () use (&$now): float {
+            return $now;
+        });
+        // The times of the events are older still: the time Trap stored them decides
+        $storage->add(new Event('a', 'smtp', [], 1.0));
+        $now = 200.0;
+        $storage->add(new Event('b', 'smtp', [], 1.0));
+        $now = 300.0;
+        $storage->add(new Event('c', 'var-dump', [], 1.0));
+        $service = self::create($storage);
+        $request = static fn(string $body): ServerRequest => new ServerRequest('DELETE', '/api/events', [], $body);
+
+        Assert::same(self::cleared($service->eventsDelete(__request: $request('{"uuids":["a","c"],"until":250}'))), [1, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['b', 'c']);
+        Assert::same(self::cleared($service->eventsDelete(__request: $request('{"keep_pinned":true,"until":250.5}'))), [1, 0]);
+        Assert::same(\array_keys(\iterator_to_array($storage)), ['c']);
+        Assert::same(self::cleared($service->eventsDelete(__request: $request('{"until":"1970-01-01T00:05:00Z"}'))), [1, 0]);
+        Assert::same(\count($storage), 0);
+    }
+
     public function testDeleteOfAllClearsTheStoreAndOfTheRestDeletesEachListedOneOnItsOwn(): void
     {
         [$service, $storage] = self::service();
@@ -629,6 +652,12 @@ final class ServiceTest
     #[DataSet(['tag=a:%00', ''], 'a tag of a NUL value')]
     #[DataSet(['not.tag=%00:b', ''], 'a tag of a NUL name')]
     #[DataSet(['window=15m&to=2030-01-01', ''], 'a window with to')]
+    #[DataSet(['', '{"until":null}'], 'an until of null')]
+    #[DataSet(['', '{"until":0}'], 'an until of zero')]
+    #[DataSet(['', '{"until":-1}'], 'a negative until')]
+    #[DataSet(['', '{"until":"soon"}'], 'an until of no time')]
+    #[DataSet(['', '{"until":""}'], 'an empty until')]
+    #[DataSet(['', '{"until":true}'], 'an until of a boolean')]
     public function testDeleteOfEventsRefusesWhatItCannotReadAndDeletesNothing(string $query, string $body): void
     {
         [$service, $storage] = self::service();

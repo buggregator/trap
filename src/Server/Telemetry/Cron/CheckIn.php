@@ -25,6 +25,8 @@ final class CheckIn
      * @param float|null $timeoutAt When a run in progress times out.
      * @param float|null $expectedAt The slot of a row Trap made.
      * @param int $maxRuntime Minutes, as the monitor had them when the run started.
+     * @param float|null $changedAt Unix seconds by the clock of Trap when a check-in or Trap last made or changed the
+     *        run: the time a clear `until` a moment compares, unlike {@see self::$startedAt} of a run sent finished.
      */
     public function __construct(
         public readonly string $id,
@@ -40,6 +42,7 @@ final class CheckIn
         public ?float $timeoutAt = null,
         public readonly ?float $expectedAt = null,
         public readonly int $maxRuntime = MonitorConfig::DEFAULT_MAX_RUNTIME,
+        public ?float $changedAt = null,
     ) {}
 
     public function serverMade(): bool

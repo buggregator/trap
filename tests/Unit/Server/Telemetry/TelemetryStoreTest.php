@@ -134,6 +134,37 @@ final class TelemetryStoreTest
         Assert::same($store->metrics(), []);
     }
 
+    public function testClearsWhatCameUntilAMomentByTheClockOfTrap(): void
+    {
+        $now = 100.0;
+        $store = new TelemetryStore(clock: static function () use (&$now): float {
+            return $now;
+        });
+        // The times of the senders are far in the past: the clock of Trap decides
+        $early = self::batch('a', transactions: [self::transaction('t1', 'x', 'a')], spans: [self::span('t1', 's1', '', 'a')], logs: [self::log(1, 'a')], metrics: [self::metric('m1', 'a')]);
+        $early->feedback = [self::feedback('f1', 'a', time: 100.0)];
+        $store->add($early);
+        $store->add(self::batch('b', logs: [self::log(2, 'b')]));
+        $now = 200.0;
+        $late = self::batch('a', spans: [self::span('t1', 's2', '', 'a')], logs: [self::log(3, 'a')], metrics: [self::metric('m2', 'a')]);
+        $late->feedback = [self::feedback('f2', 'a', time: 200.0)];
+        $store->add($late);
+
+        $store->clear('a', until: 150.0);
+
+        Assert::same($store->trace('t1')?->transactions, []);
+        Assert::same(\array_keys($store->trace('t1')?->spans ?? []), ['s2']);
+        Assert::same(\array_map(static fn(Log $log): string => $log->id, $store->logs()), ['l2', 'l3']);
+        Assert::same(\array_map(static fn(Metric $metric): string => $metric->name, $store->metrics()), ['m2']);
+        Assert::same(\array_map(static fn(Feedback $feedback): string => $feedback->id, $store->feedback()), ['f2']);
+
+        $store->clear(until: 200.0);
+
+        Assert::same($store->traces(), []);
+        Assert::same($store->logs(), []);
+        Assert::same($store->feedback(), []);
+    }
+
     public function testClearsEverything(): void
     {
         $store = new TelemetryStore();
@@ -303,8 +334,8 @@ final class TelemetryStoreTest
      * @param non-empty-string $id
      * @param non-empty-string $project
      */
-    private static function feedback(string $id, string $project = 'default', string $eventId = ''): Feedback
+    private static function feedback(string $id, string $project = 'default', string $eventId = '', float $time = 1.0): Feedback
     {
-        return new Feedback($id, $project, $eventId, '', '', '', 'Hi', '', Feedback::SOURCE_FEEDBACK, 1.0);
+        return new Feedback($id, $project, $eventId, '', '', '', 'Hi', '', Feedback::SOURCE_FEEDBACK, $time);
     }
 }

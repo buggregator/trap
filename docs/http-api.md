@@ -121,7 +121,7 @@ or `oldest`, or given twice.
   [Event summary, fields and conditions](#event-summary-fields-and-conditions).
 - `GET /api/event/{uuid}`: one event; `DELETE` deletes it, `POST` and `DELETE /api/event/{uuid}/pin` pin and unpin it.
   Trap's own text, object and asset bytes of an event: see [One event](#one-event).
-- `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned}`, all without one. See
+- `DELETE /api/events`: deletes the events of a JSON body `{type, project, uuids, keep_pinned, until}`, all without one. See
   [Changing events](#changing-events) for Trap's own filters and answers.
 - `GET /api/traces`: one row per trace, see [Sentry pages](web-ui.md#sentry-pages). `since` takes the traces that
   got a span, a transaction or a change of their errors (see [Cursors](#cursors)) after the cursor, while `from` and
@@ -178,16 +178,21 @@ The answers of buggregator/server, `{code, status}`, with Trap's own fields:
   the ones of `GET /api/events`: `type` and `project` (repeated for any), the feed filters (with `not.`), `q`,
   `window` (`all` or a period of more than zero) or `from` and `to`, `where`, `search`, `match` and `since`, as
   `DELETE /api/events?where[level]=error&since=<cursor>`; the body then narrows them by its `type` and `project`.
+  `until` of the body keeps the events Trap stored or changed after it, listed ones too: Unix seconds by Trap's clock,
+  as the `timestamp` of `/api/events/cursor` the UI sends when its «Undo» ends, or a cursor or a time `since` takes.
+  `DELETE /api/sentry/all`, which the UI calls when it clears all the events, takes `until` in its query and keeps
+  the Sentry errors, traces, logs, metrics, feedback and cron runs that came or changed after it.
   A delete refuses with `400` and deletes nothing, as read as absent any of these would widen it:
   - a page or an order (`limit`, `offset`, `page`, `order`), a parameter it does not know, `not.` before one that is
     no feed filter, an empty value or one that is not UTF-8, a `tag` that is no `name:value`;
   - `q`, `window`, `from`, `to` or `since` given twice, or a value of them it can't read, as a `q` of no word;
     a `window` other than `all` with `from` or `to`, which a list takes over it;
-  - `uuids` with filters of the query; a field of the body other than these four, or of another type. With `uuids`,
+  - `uuids` with filters of the query; a field of the body other than these five, or of another type, as an `until`
+    of null, zero or no time. With `uuids`,
     the `type` and `project` of the body are not read, as buggregator/server does; `keep_pinned` goes in the body.
     An empty or null `type` or `project` of the body is any, as buggregator/server reads it.
 
-  The WebSocket of the UI takes the four fields in its data or in the query of its path, and no filter of Trap's own
+  The WebSocket of the UI takes the five fields in its data or in the query of its path, and no filter of Trap's own
   query. On any route of the WebSocket a name the route does not take is `400` and changes nothing, and so is a field
   given empty or twice in the query, or in both the query and the data; the `token` the UI adds to every call is ignored, and so is its
   `project` where the route reads no project.
