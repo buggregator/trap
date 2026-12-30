@@ -24,6 +24,7 @@ use Buggregator\Trap\Server\Handler\Router\Attribute\RegexpRoute;
 use Buggregator\Trap\Server\Handler\Router\Attribute\StaticRoute;
 use Buggregator\Trap\Server\Handler\Router\Method;
 use Buggregator\Trap\Server\Logger;
+use Buggregator\Trap\Server\Stream\Since;
 use Buggregator\Trap\Server\Stream\Streams;
 use Buggregator\Trap\Server\Telemetry\LogJournal;
 use Buggregator\Trap\Server\Telemetry\TelemetryStore;
@@ -137,10 +138,13 @@ final class Service
     }
 
     /**
-     * Deletes the events of the body of buggregator/server, `{type, project, uuids, keep_pinned}`, all without one,
+     * Deletes the events of the body of buggregator/server, `{type, project, uuids, keep_pinned, until}`, all without one,
      * among the events of Trap's own filters of the query: the ones of {@see eventsList()} with `since`, as
      * `?where[level]=error&since=<cursor>`. Answers Trap's own `removed`, the number of deleted events, and
      * `kept_pinned`, the matching pinned events `keep_pinned` kept.
+     *
+     * `until` bounds the delete to the events Trap stored at that time or before, as the UI sends it when its «Undo»
+     * ends: an event that came or changed later stays, a listed one too.
      *
      * A value it can't read answers 400 and deletes nothing: read as absent, it would widen the delete. So does a
      * field of the body it does not take, and a page of the query: `limit`, `offset`, `page`, `order`.
@@ -150,6 +154,7 @@ final class Service
      * @param string|null $type Event type; any when null.
      * @param string|null $project Project key; any when null.
      * @param mixed $keep_pinned Whether the pinned events stay; the UI sends a JSON boolean.
+     * @param mixed $until Unix seconds by the clock of Trap, a positive number, or a cursor; no bound when not given.
      */
     #[StaticRoute(Method::Delete, 'api/events')]
     #[StaticRoute(Method::Delete, 'api/events/preview')]
@@ -164,16 +169,22 @@ final class Service
         ?string $type = null,
         ?string $project = null,
         mixed $keep_pinned = false,
+        // Not null: a null given, as the WebSocket passes it, must not read as no bound
+        mixed $until = new \stdClass(),
         ?ServerRequestInterface $__request = null,
     ): Success|Error {
-        if ($__request !== null) {
-            // The fields of the body only: the query gives Trap's own filters, its `type` a list of any
-            try {
-                /** @var mixed $keep_pinned */
-                [$uuids, $type, $project, $keep_pinned] = self::deleteBody($__request);
-            } catch (\InvalidArgumentException $e) {
-                return Error::refused($e);
+        try {
+            if ($__request !== null) {
+                // The fields of the body only: the query gives Trap's own filters, its `type` a list of any
+                /**
+                 * @var mixed $keep_pinned
+                 * @var mixed $until
+                 */
+                [$uuids, $type, $project, $keep_pinned, $until] = self::deleteBody($__request);
             }
+            $until = $this->until($until);
+        } catch (\InvalidArgumentException $e) {
+            return Error::refused($e);
         }
 
         // FILTER_VALIDATE_BOOL reads a blank string as false
@@ -193,7 +204,7 @@ final class Service
             } else {
                 $type === '' and $type = null;
                 $project === '' and $project = null;
-                if ($query === null && $type === null && $project === null && !$keepPinned) {
+                if ($query === null && $type === null && $project === null && !$keepPinned && $until === null) {
                     $removed = \count($this->eventsStorage);
                     $this->eventsStorage->clear();
 
@@ -212,6 +223,9 @@ final class Service
 
         $removed = $kept = 0;
         foreach ($events as $event) {
+            if ($until?->holdsEvent($event) === false) {
+                continue;
+            }
             if ($keepPinned && $this->eventsStorage->isPinned($event->uuid)) {
                 ++$kept;
                 continue;
@@ -222,7 +236,7 @@ final class Service
             ++$removed;
         }
         // Only the pinned events are left
-        !\is_array($uuids) && $query === null && $type === null && $project === null
+        !\is_array($uuids) && $query === null && $type === null && $project === null && $until === null
             and $this->eventsStorage->forgetPushedOut();
 
         return self::cleared($removed, $kept);
@@ -404,8 +418,8 @@ final class Service
     /**
      * The fields of the JSON body of a delete of events, the ones buggregator/server takes.
      *
-     * @return array{array<array-key, mixed>|\stdClass, string|null, string|null, mixed} The UUIDs, a `\stdClass`
-     *         when not given; the type; the project; `keep_pinned`.
+     * @return array{array<array-key, mixed>|\stdClass, string|null, string|null, mixed, mixed} The UUIDs, a
+     *         `\stdClass` when not given; the type; the project; `keep_pinned`; `until`, a `\stdClass` when not given.
      *
      * @throws \InvalidArgumentException For another field, as a filter of Trap goes in the query; for a field of
      *         another type.
@@ -417,8 +431,8 @@ final class Service
         $body = $json === '' ? [] : \json_decode($json, true);
         \is_array($body) or throw new \InvalidArgumentException('The body must be a JSON object.');
         foreach (\array_keys($body) as $key) {
-            \in_array($key, ['uuids', 'type', 'project', 'keep_pinned'], true) or throw new \InvalidArgumentException(
-                "{$key}: not a field of the body, which takes uuids, type, project and keep_pinned; Trap's own filters go in the query",
+            \in_array($key, ['uuids', 'type', 'project', 'keep_pinned', 'until'], true) or throw new \InvalidArgumentException(
+                "{$key}: not a field of the body, which takes uuids, type, project, keep_pinned and until; Trap's own filters go in the query",
             );
         }
 
@@ -433,7 +447,13 @@ final class Service
         $project === null || \is_string($project) or throw new \InvalidArgumentException('project: a project key');
 
         // A null given is refused, not read as absent
-        return [$uuids, $type, $project, \array_key_exists('keep_pinned', $body) ? $body['keep_pinned'] : false];
+        return [
+            $uuids,
+            $type,
+            $project,
+            \array_key_exists('keep_pinned', $body) ? $body['keep_pinned'] : false,
+            \array_key_exists('until', $body) ? $body['until'] : new \stdClass(),
+        ];
     }
 
     /**
@@ -443,6 +463,23 @@ final class Service
     private static function cleared(int $removed, int $kept): Success
     {
         return new Success(data: ['removed' => $removed, 'kept_pinned' => $kept]);
+    }
+
+    /**
+     * Reads `until` of a delete: Unix seconds as the UI sends them, a number, or what `since` takes as a string.
+     *
+     * @throws \InvalidArgumentException With the message for the client.
+     */
+    private function until(mixed $until): ?Since
+    {
+        if ($until instanceof \stdClass) {
+            return null;
+        }
+
+        \is_int($until) || \is_float($until) and $until = \sprintf('%.6F', $until);
+        \is_string($until) or throw new \InvalidArgumentException('until: Unix seconds, a positive number, or a cursor');
+
+        return $this->streams->until($until);
     }
 
     /**

@@ -36,7 +36,8 @@ values of context, extra and attributes; `400` as for events) and a repeated `pr
 Changes answer Trap's own fields after `{code, status}`: `POST`/`DELETE /api/event/{uuid}/pin` gives `uuid` and
 `is_pinned` (`404` for no event), `DELETE /api/event/{uuid}` gives `deleted` (`1` or `0`), `DELETE /api/events` gives
 `removed` and `kept_pinned`. That delete takes the filters of `GET /api/events` in its query, `since` and `where`
-included, and buggregator/server's body `{type, project, uuids, keep_pinned}`; a page, an unknown parameter or body
+included, and buggregator/server's body `{type, project, uuids, keep_pinned, until}`, where `until` (Unix seconds or a
+cursor) keeps what Trap stored after it; a page, an unknown parameter or body
 field, an empty or unreadable value, `q`, `window`, `from`, `to` or `since` given twice, or `uuids` with query filters
 is `400` and deletes nothing.
 

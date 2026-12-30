@@ -62,7 +62,7 @@ final class TelemetryStore implements Processable
     /** @var list<Log> From the oldest */
     private array $logs = [];
 
-    /** @var \WeakMap<Log, float> Unix seconds each log of {@see self::$logs} was received at */
+    /** @var \WeakMap<Log|Metric|Span|Transaction, float> Unix seconds each stored item was received at */
     private \WeakMap $received;
 
     /**
@@ -109,7 +109,7 @@ final class TelemetryStore implements Processable
         $this->maxMetrics = \max(1, $config->maxMetrics >= 1 ? $config->maxMetrics : $defaults->maxMetrics);
         $this->clock = $clock ?? static fn(): float => \microtime(true);
         $this->id = \bin2hex(\random_bytes(4));
-        /** @var \WeakMap<Log, float> $received */
+        /** @var \WeakMap<Log|Metric|Span|Transaction, float> $received */
         $received = new \WeakMap();
         $this->received = $received;
         $this->crons = new Crons(function (string $project): void {
@@ -151,6 +151,7 @@ final class TelemetryStore implements Processable
             $trace = $this->touch($transaction->traceId, $now, spans: true);
             isset($trace->transactions[$transaction->id]) or ++$this->size;
             $trace->transactions[$transaction->id] = $transaction;
+            $this->received[$transaction] = $now;
         }
 
         foreach ($batch->spans as $span) {
@@ -158,6 +159,7 @@ final class TelemetryStore implements Processable
             isset($trace->spans[$span->spanId]) or ++$this->size;
             unset($trace->spans[$span->spanId]);
             $trace->spans[$span->spanId] = $span;
+            $this->received[$span] = $now;
         }
 
         $this->evictTraces();
@@ -179,6 +181,9 @@ final class TelemetryStore implements Processable
 
         if ($batch->metrics !== []) {
             $this->metrics = self::trim([...$this->metrics, ...$batch->metrics], $this->maxMetrics);
+            foreach ($batch->metrics as $metric) {
+                $this->received[$metric] = $now;
+            }
         }
 
         if ($batch->feedback !== []) {
@@ -288,14 +293,15 @@ final class TelemetryStore implements Processable
     /**
      * @param string|null $project Only the data of this project; everything when null.
      * @param list<string> $keepFeedbackOn Sentry event IDs of errors whose feedback stays, as of pinned errors.
+     * @param float|null $until Only the data Trap received at this Unix time or before, by its clock; any when null.
      */
-    public function clear(?string $project = null, array $keepFeedbackOn = []): void
+    public function clear(?string $project = null, array $keepFeedbackOn = [], ?float $until = null): void
     {
-        $this->crons->clear($project);
+        $this->crons->clear($project, $until);
         $this->feedback = \array_values(\array_filter(
             $this->feedback,
-            static function (Feedback $feedback) use ($project, $keepFeedbackOn): bool {
-                if ($project !== null && $feedback->project !== $project) {
+            static function (Feedback $feedback) use ($project, $keepFeedbackOn, $until): bool {
+                if (($project !== null && $feedback->project !== $project) || ($until !== null && $feedback->time > $until)) {
                     return true;
                 }
                 foreach ($keepFeedbackOn as $eventId) {
@@ -307,13 +313,16 @@ final class TelemetryStore implements Processable
             },
         ));
 
-        if ($project === null) {
+        if ($project === null && $until === null) {
             $this->traces = $this->logs = $this->metrics = $this->logCounts = [];
             $this->size = 0;
             return;
         }
 
-        $other = static fn(Log|Metric|Span|Transaction $item): bool => $item->project !== $project;
+        $received = $this->received;
+        // Stays: of another project, or received after the bound
+        $other = static fn(Log|Metric|Span|Transaction $item): bool => ($project !== null && $item->project !== $project)
+            || ($until !== null && ($received[$item] ?? \INF) > $until);
         $removed = \array_values(\array_filter($this->logs, static fn(Log $log): bool => !$other($log)));
         $this->logs = \array_values(\array_filter($this->logs, $other));
         $this->metrics = \array_values(\array_filter($this->metrics, $other));

@@ -533,6 +533,24 @@ final class CronsTest
         Assert::count($this->crons->monitor('billing', 'billing-job')?->checkIns ?? [], 1);
     }
 
+    public function testClearUntilAMomentKeepsTheRunsTrapReceivedLater(): void
+    {
+        $this->crons->record(self::checkIn('12:00', id: 'early'));
+        $this->crons->record(self::checkIn('12:10', id: 'late'));
+        // Sent finished after the moment: it started before it, by its duration
+        $this->crons->record(self::checkIn('12:10', id: 'long', duration: 900.0, slug: 'report'));
+
+        $this->crons->clear(until: (float) self::at('12:05'));
+
+        Assert::same(\array_map(static fn(CheckIn $run): string => $run->id, $this->monitor()->history()), ['late']);
+        Assert::same(\array_map(static fn(CheckIn $run): string => $run->id, $this->crons->monitor('default', 'report')?->history() ?? []), ['long']);
+        Assert::same($this->monitor()->lastCheckInAt, (float) self::at('12:10'));
+
+        $this->crons->clear(until: (float) self::at('12:10'));
+
+        Assert::same([$this->monitor()->checkIns, $this->monitor()->lastCheckInAt], [[], null]);
+    }
+
     public function testDeletesAMonitorOfAProject(): void
     {
         $this->crons->record(self::checkIn('12:00', project: 'billing'));

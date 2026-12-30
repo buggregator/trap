@@ -85,6 +85,7 @@ final class Crons
             $message->output === '' or $run->output = $message->output;
         }
 
+        $run->changedAt = $now;
         $monitor->lastCheckInAt = $now;
         $this->expect($monitor, $now);
         $message->output === '' or $this->trimOutput();
@@ -166,14 +167,20 @@ final class Crons
      * Deletes the runs. The monitors stay, with their schedules, and keep expecting their slots.
      *
      * @param string|null $project Null for every project.
+     * @param float|null $until Only the runs Trap last made or changed at this Unix time or before; any when null.
      */
-    public function clear(?string $project = null): void
+    public function clear(?string $project = null, ?float $until = null): void
     {
         foreach ($this->monitors as $monitor) {
-            if ($project === null || $monitor->project === $project) {
-                $monitor->checkIns = [];
-                $monitor->lastCheckInAt = null;
+            if ($project !== null && $monitor->project !== $project) {
+                continue;
             }
+
+            $monitor->checkIns = $until === null ? [] : \array_filter(
+                $monitor->checkIns,
+                static fn(CheckIn $run): bool => ($run->changedAt ?? $run->startedAt) > $until,
+            );
+            $monitor->checkIns === [] and $monitor->lastCheckInAt = null;
         }
     }
 
@@ -368,6 +375,7 @@ final class Crons
         foreach ($monitor->checkIns as $run) {
             if ($run->status === CheckInMessage::IN_PROGRESS && $run->timeoutAt !== null && $now > $run->timeoutAt) {
                 $run->status = CheckIn::TIMEOUT;
+                $run->changedAt = $now;
                 $changed = true;
             }
         }
@@ -399,13 +407,13 @@ final class Crons
             $changed = true;
             $downtime = $this->downtimeOf((float) $slot, (float) $slot + $margin);
             if ($downtime !== null) {
-                $downtime[0] === $monitor->unknownSince or $this->mark($monitor, CheckIn::UNKNOWN, $slot);
+                $downtime[0] === $monitor->unknownSince or $this->mark($monitor, CheckIn::UNKNOWN, $slot, $now);
                 $monitor->unknownSince = $downtime[0];
                 $next = $monitor->slotAfter(\max((float) $slot, $downtime[1] - 1.0));
             } elseif ($marked >= self::MAX_MISSED) {
                 $next = $monitor->slotAfter($now - $margin);
             } else {
-                $this->mark($monitor, CheckIn::MISSED, $slot);
+                $this->mark($monitor, CheckIn::MISSED, $slot, $now);
                 ++$marked;
                 $next = $monitor->slotAfter((float) $slot);
             }
@@ -417,7 +425,7 @@ final class Crons
         return $changed;
     }
 
-    private function mark(Monitor $monitor, string $status, int $slot): void
+    private function mark(Monitor $monitor, string $status, int $slot, float $now): void
     {
         $this->add($monitor, new CheckIn(
             id: self::id(),
@@ -426,6 +434,7 @@ final class Crons
             seq: ++$this->seq,
             source: $monitor->source,
             expectedAt: (float) $slot,
+            changedAt: $now,
         ));
     }
 

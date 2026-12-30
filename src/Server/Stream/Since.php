@@ -54,6 +54,16 @@ final class Since
     }
 
     /**
+     * Whether the stored event is not after the cursor, read as `until`; false for an event the store does not hold.
+     */
+    public function holdsEvent(Event $event): bool
+    {
+        $record = $this->events->record($event->uuid);
+
+        return $record !== null && $this->holdsRecord($record);
+    }
+
+    /**
      * Whether the record is not after the cursor, read as `until`: stored at its time or before, or up to its number.
      */
     public function holdsRecord(Record $record): bool
