@@ -54,11 +54,15 @@ final class Pipeline implements Middleware
 
     /**
      * A call of the API from a page of this origin: only the UI has pages here.
-     * Not an HTTP dump, even when no route takes it.
+     * Not an HTTP dump, even when no route takes it. Its test event, a Sentry error posted to
+     * `/api/{project}/store/`, goes on to the modules that take events on this port.
      */
     private static function isUiApiCall(ServerRequestInterface $request): bool
     {
-        return \str_starts_with($request->getUri()->getPath(), '/api/')
-            && $request->getHeaderLine('Sec-Fetch-Site') === 'same-origin';
+        $path = $request->getUri()->getPath();
+
+        return \str_starts_with($path, '/api/')
+            && $request->getHeaderLine('Sec-Fetch-Site') === 'same-origin'
+            && !($request->getMethod() === 'POST' && \preg_match('#^/api/[^/]++/store/$#', $path) === 1);
     }
 }

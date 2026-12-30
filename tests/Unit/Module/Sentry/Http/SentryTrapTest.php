@@ -62,6 +62,21 @@ final class SentryTrapTest
             '/api/sentry/store/',
         ];
 
+        yield 'store of another site without identifiers' => [
+            ['Sec-Fetch-Site' => 'cross-site'],
+            '/api/shop/store/',
+        ];
+
+        yield 'a page of the UI on a deeper path' => [
+            ['Sec-Fetch-Site' => 'same-origin'],
+            '/api/shop/x/store/',
+        ];
+
+        yield 'a page of the UI with no project' => [
+            ['Sec-Fetch-Site' => 'same-origin'],
+            '/api/%20/store/',
+        ];
+
         yield 'text/plain outside envelope path' => [
             ['Content-Type' => 'text/plain;charset=UTF-8'],
             '/api/sentry/store/',
@@ -217,6 +232,21 @@ final class SentryTrapTest
         Assert::same($response->getStatusCode(), 200);
         Assert::instanceOf($frames[0], SentryStore::class);
         Assert::same($frames[0]->message, $storeData);
+    }
+
+    public function testTakesTheTestEventOfTheWebUiIntoTheProjectOfItsPath(): void
+    {
+        $request = $this->request(
+            uri: '/api/my%20shop/store/',
+            headers: ['Sec-Fetch-Site' => 'same-origin', 'X-Buggregator-Project' => 'other'],
+            body: ['event_id' => 'test123', 'level' => 'info'],
+        );
+
+        [$response, $frames] = $this->handleInFiber($request);
+
+        Assert::same($response->getStatusCode(), 200);
+        Assert::instanceOf($frames[0], SentryStore::class);
+        Assert::same($frames[0]->project, 'my shop');
     }
 
     #[DataProvider('provideNonSentryRequests')]
